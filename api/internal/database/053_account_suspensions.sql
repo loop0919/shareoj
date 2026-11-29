@@ -52,3 +52,9 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
           OR EXISTS(SELECT 1 FROM contest_setters s WHERE s.contest_id=source.contest AND s.owner_id=viewer AND s.left_at IS NULL))
  )
 $$;
+
+-- When a burst of publications was last reported, so the periodic job tells each subject at most once an hour.
+CREATE TABLE publication_alerts (
+    subject text PRIMARY KEY CHECK (subject <> ''),  -- an owner ID, or 'site'
+    alerted_at timestamptz NOT NULL
+);
