@@ -175,6 +175,9 @@ def checkpoint(directory, state, step, **values):
     state.pop('error', None)
     state.update(step=step, status='running')
     state.update(values)
+    # The completion time orders runs against the published record in S3.
+    if state['status'] == 'passed':
+        state.setdefault('completedAt', time.time())
     save(directory / 'state.json', state)
     print(step, flush=True)
 
@@ -229,16 +232,6 @@ def check_live(config, state):
         raise ValueError('published runtime digest changed; release cleanup skipped')
 
 
-def worker_modified(config, release):
-    """LastModified of the live version of one release's worker archive."""
-    key = 'releases/' + release + '/worker.tar.gz'
-    versions = aws(config['region'], 's3api', 'list-object-versions', '--bucket', config['bucket'], '--prefix', key).get('Versions', [])
-    latest = [v for v in versions if v['Key'] == key and v['IsLatest']]
-    if len(latest) != 1:
-        raise ValueError('worker release ' + release + ' not found in S3; publication not recorded')
-    return latest[0]['LastModified']
-
-
 def record_published(config, state):
     """Record this rollout's release and runtime as current in S3, moving the one before it to previous."""
     check_live(config, state)
@@ -246,10 +239,12 @@ def record_published(config, state):
     published = read_published(config)
     if published and published['current'] == pair:
         return published
-    # Only going back to the previous version may demote a current release that was uploaded later.
-    if published and pair != published['previous'] and \
-            worker_modified(config, published['current']['release']) > worker_modified(config, pair['release']):
-        raise ValueError('a newer release is published; publication not recorded')
+    # Only a run that completed after the record was written may replace it; this also lets a rollback be recorded.
+    if published:
+        head = aws(config['region'], 's3api', 'head-object', '--bucket', config['bucket'], '--key', PUBLISHED_KEY)
+        recorded = datetime.datetime.fromisoformat(head['LastModified'].replace('Z', '+00:00')).timestamp()
+        if not isinstance(state.get('completedAt'), (int, float)) or state['completedAt'] <= recorded:
+            raise ValueError('a later rollout has been published since this run completed; publication not recorded')
     published = dict(current=pair, previous=published['current'] if published else None)
     with tempfile.NamedTemporaryFile(mode='w') as file:
         json.dump(published, file)
@@ -282,12 +277,12 @@ def prune_worker_releases(config, state):
         raise ValueError('a published archive is missing; release cleanup skipped')
     stale = [v for v in archives if v['Key'] not in keep or not v['IsLatest']]
     if any(not v.get('VersionId') or v['VersionId'] == 'null' for v in stale):
-        raise ValueError('unversioned worker release found; release cleanup skipped')
+        raise ValueError('unversioned release or runtime archive found; release cleanup skipped')
     for offset in range(0, len(stale), 1000):
         objects = [dict(Key=v['Key'], VersionId=v['VersionId']) for v in stale[offset:offset + 1000]]
         result = aws(region, 's3api', 'delete-objects', '--bucket', bucket, '--delete', json.dumps(dict(Objects=objects)))
         if result.get('Errors'):
-            raise RuntimeError('S3 rejected one or more worker release deletions')
+            raise RuntimeError('S3 rejected one or more release or runtime deletions')
     return len(stale), sum(v['Size'] for v in stale)
 
 

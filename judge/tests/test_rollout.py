@@ -426,12 +426,13 @@ class RolloutTests(unittest.TestCase):
 
     DIGEST = 'sha256:' + 'c' * 64
 
-    def fake_s3(self, objects, published=None):
+    def fake_s3(self, objects, published=None, published_at=1000):
         """Fake AWS for release cleanup; objects maps a key to its versions, published is the body of releases/published.json."""
         config = dict(region='test', account='123', api='api', bridge='bridge', bucket='bucket')
         deleted, written = [], []
+        clock = [published_at]
         if published is not None:
-            objects = {**objects, 'releases/published.json': [dict(VersionId='pub', IsLatest=True, Size=1, LastModified='2026-09-01', Body=published)]}
+            objects = {**objects, 'releases/published.json': [dict(VersionId='pub', IsLatest=True, Size=1, LastModified=self.iso(published_at), Body=published)]}
         def aws(region, service, operation, *args):
             if service == 'sts':
                 return dict(Account='123')
@@ -440,7 +441,8 @@ class RolloutTests(unittest.TestCase):
                 return dict(Environment=dict(Variables={variable: self.DIGEST}))
             key = args[args.index('--key') + 1] if '--key' in args else None
             if operation == 'head-object':
-                return dict(VersionId=next(v['VersionId'] for v in objects[key] if v['IsLatest']))
+                latest = next(v for v in objects[key] if v['IsLatest'])
+                return dict(VersionId=latest['VersionId'], LastModified=latest['LastModified'])
             if operation == 'list-object-versions':
                 prefix = args[args.index('--prefix') + 1]
                 return dict(Versions=[dict(Key=k, **{n: v[n] for n in ('VersionId', 'IsLatest', 'Size', 'LastModified')})
@@ -453,7 +455,9 @@ class RolloutTests(unittest.TestCase):
             if operation == 'put-object':
                 body = Path(args[args.index('--body') + 1]).read_text()
                 written.append((key, json.loads(body)))
-                objects[key] = [dict(VersionId='new', IsLatest=True, Size=1, LastModified='2026-12-01', Body=body)]
+                # Every write of the record is later than the one before it.
+                clock[0] += 1000
+                objects[key] = [dict(VersionId='new', IsLatest=True, Size=1, LastModified=self.iso(clock[0]), Body=body)]
                 return {}
             if operation == 'delete-objects':
                 removed = json.loads(args[-1])['Objects']
@@ -466,8 +470,12 @@ class RolloutTests(unittest.TestCase):
             raise AssertionError(operation)
         return config, aws, deleted, written
 
-    def passed(self, release, runtime):
-        return dict(status='passed', step='complete', releaseSHA256=release * 64, runtimeArchiveSHA256=runtime * 64, runtimeDigest=self.DIGEST)
+    def iso(self, seconds):
+        return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).isoformat()
+
+    def passed(self, release, runtime, completed_at=2000):
+        state = dict(status='passed', step='complete', releaseSHA256=release * 64, runtimeArchiveSHA256=runtime * 64, runtimeDigest=self.DIGEST)
+        return state if completed_at is None else dict(state, completedAt=completed_at)
 
     def release_versions(self, release, runtime, modified):
         return {f'releases/{release * 64}/worker.tar.gz': [dict(VersionId='r' + release, IsLatest=True, Size=10, LastModified=modified)],
@@ -592,18 +600,56 @@ class RolloutTests(unittest.TestCase):
     def test_an_older_run_cannot_take_the_published_record_back(self):
         objects = {**self.release_versions('a', '1', '2026-09-19'), **self.release_versions('b', '2', '2026-09-21'),
                    **self.release_versions('f', '3', '2026-09-20')}
-        config, aws, deleted, written = self.fake_s3(objects, self.published_body(('b', '2'), ('a', '1')))
-        with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'aws', side_effect=aws), self.assertRaises(ValueError):
-            rollout.cleanup_after_success(config, Path(name), self.passed('f', '3'), strict=True)
-        self.assertEqual((deleted, written), ([], []))
+        for state in (self.passed('f', '3', completed_at=900), self.passed('f', '3', completed_at=None)):
+            with self.subTest(completedAt=state.get('completedAt')), tempfile.TemporaryDirectory() as name:
+                config, aws, deleted, written = self.fake_s3(dict(objects), self.published_body(('b', '2'), ('a', '1')), published_at=1000)
+                with patch.object(rollout, 'aws', side_effect=aws), self.assertRaises(ValueError):
+                    rollout.cleanup_after_success(config, Path(name), state, strict=True)
+                self.assertEqual((deleted, written), ([], []))
 
     def test_going_back_to_the_previous_version_swaps_the_record(self):
         objects = {**self.release_versions('a', '1', '2026-09-19'), **self.release_versions('b', '2', '2026-09-21')}
-        config, aws, deleted, written = self.fake_s3(objects, self.published_body(('b', '2'), ('a', '1')))
+        config, aws, deleted, written = self.fake_s3(objects, self.published_body(('b', '2'), ('a', '1')), published_at=1000)
         with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'aws', side_effect=aws):
-            rollout.cleanup_after_success(config, Path(name), self.passed('a', '1'), strict=True)
+            rollout.cleanup_after_success(config, Path(name), self.passed('a', '1', completed_at=2000), strict=True)
         self.assertEqual(written[-1][1], json.loads(self.published_body(('a', '1'), ('b', '2'))))
         self.assertEqual(deleted, [])
+
+    def test_a_live_rollback_to_a_mixed_pair_is_recorded(self):
+        objects = {**self.release_versions('a', '1', '2026-09-16'), **self.release_versions('b', '2', '2026-09-19'),
+                   **self.release_versions('c', '3', '2026-09-21')}
+        # The runtime 2 archive was uploaded before the release B worker that is live again.
+        objects[f'runtimes/{"2" * 64}/runtime.tar.gz'][0]['LastModified'] = '2026-09-17'
+        config, aws, deleted, written = self.fake_s3(objects, self.published_body(('c', '3'), ('b', '2')), published_at=1000)
+        state = self.passed('b', '3', completed_at=2000)
+        with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'aws', side_effect=aws):
+            rollout.cleanup_after_success(config, Path(name), state, strict=True)
+        self.assertEqual(written[-1][1], json.loads(self.published_body(('b', '3'), ('c', '3'))))
+        self.assertTrue(state['publishedRecorded'])
+        self.assertEqual(deleted, [dict(Key=f'releases/{"a" * 64}/worker.tar.gz', VersionId='ra'),
+                                   dict(Key=f'runtimes/{"1" * 64}/runtime.tar.gz', VersionId='t1'),
+                                   dict(Key=f'runtimes/{"2" * 64}/runtime.tar.gz', VersionId='t2')])
+
+    def test_checkpoint_stamps_the_completion_time_once(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory, state = Path(name), {}
+            rollout.checkpoint(directory, state, 'prepared')
+            self.assertNotIn('completedAt', state)
+            with patch.object(rollout.time, 'time', return_value=1234.5), contextlib.redirect_stdout(io.StringIO()):
+                rollout.checkpoint(directory, state, 'complete', status='passed')
+            self.assertEqual(state['completedAt'], 1234.5)
+            with patch.object(rollout.time, 'time', return_value=9999.0), contextlib.redirect_stdout(io.StringIO()):
+                rollout.checkpoint(directory, state, 'complete', status='passed')
+            self.assertEqual(state['completedAt'], 1234.5)
+            self.assertEqual(json.loads((directory / 'state.json').read_text())['completedAt'], 1234.5)
+
+    def test_a_digest_that_is_no_longer_live_blocks_the_record(self):
+        objects = self.release_versions('a', '1', '2026-09-19')
+        config, aws, deleted, written = self.fake_s3(objects)
+        state = {**self.passed('a', '1'), 'runtimeDigest': 'sha256:' + 'd' * 64}
+        with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'aws', side_effect=aws), self.assertRaises(ValueError):
+            rollout.cleanup_after_success(config, Path(name), state, strict=True)
+        self.assertEqual((deleted, written), ([], []))
 
     def test_a_recorded_run_does_not_rewrite_the_record(self):
         objects = {**self.release_versions('a', '1', '2026-09-19'), **self.release_versions('b', '2', '2026-09-21')}
@@ -619,10 +665,10 @@ class RolloutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'aws', side_effect=aws):
             rollout.cleanup_after_success(config, Path(name), self.passed('a', '1'), strict=True)
             objects.update(self.release_versions('b', '2', '2026-09-20'))
-            rollout.cleanup_after_success(config, Path(name), self.passed('b', '2'), strict=True)
+            rollout.cleanup_after_success(config, Path(name), self.passed('b', '2', completed_at=4000), strict=True)
             self.assertEqual(deleted, [])
             objects.update(self.release_versions('c', '3', '2026-09-21'))
-            rollout.cleanup_after_success(config, Path(name), self.passed('c', '3'), strict=True)
+            rollout.cleanup_after_success(config, Path(name), self.passed('c', '3', completed_at=6000), strict=True)
         self.assertEqual(sorted(objects), sorted([f'releases/{r * 64}/worker.tar.gz' for r in 'bc'] + [f'runtimes/{r * 64}/runtime.tar.gz' for r in '23']
                                                  + ['releases/published.json']))
         self.assertEqual(json.loads(objects['releases/published.json'][0]['Body']), json.loads(self.published_body(('c', '3'), ('b', '2'))))
