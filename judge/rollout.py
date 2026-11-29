@@ -6,6 +6,7 @@ import datetime
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -182,9 +183,6 @@ def checkpoint(directory, state, step, **values):
     state.pop('error', None)
     state.update(step=step, status='running')
     state.update(values)
-    # The completion time orders runs against the published record in S3.
-    if state['status'] == 'passed':
-        state.setdefault('completedAt', time.time())
     save(directory / 'state.json', state)
     print(step, flush=True)
 
@@ -193,12 +191,13 @@ PUBLISHED_KEY = 'releases/published.json'
 SHA256 = re.compile('[0-9a-f]{64}')
 
 
-def published_pair(value, nullable=False):
-    """Validate one release and runtime pair of published.json."""
+def published_entry(value, nullable=False):
+    """Validate one entry of published.json: a release, its runtime, and when a rollout made them live."""
     if value is None and nullable:
         return None
-    if not isinstance(value, dict) or set(value) != {'release', 'runtime'} or \
-            any(not isinstance(item, str) or not SHA256.fullmatch(item) for item in value.values()):
+    if not isinstance(value, dict) or set(value) != {'release', 'runtime', 'liveAt'} or \
+            any(not isinstance(value[key], str) or not SHA256.fullmatch(value[key]) for key in ('release', 'runtime')) or \
+            type(value['liveAt']) not in (int, float) or not math.isfinite(value['liveAt']):
         raise ValueError('published.json is malformed')
     return value
 
@@ -219,15 +218,21 @@ def read_published(config):
             raise ValueError('published.json is malformed') from error
     if not isinstance(published, dict) or set(published) != {'current', 'previous'}:
         raise ValueError('published.json is malformed')
-    return dict(current=published_pair(published['current']), previous=published_pair(published['previous'], nullable=True))
+    return dict(current=published_entry(published['current']), previous=published_entry(published['previous'], nullable=True))
+
+
+def mark_live(directory, state):
+    """Stamp, once, the moment every host judged this run's environment through the public API."""
+    # The time orders runs in the published record in S3; a resumed run that repeats the smoke keeps the first one.
+    if 'liveAt' not in state:
+        state['liveAt'] = time.time()
+        save(directory / 'state.json', state)
 
 
 def check_live(config, state):
-    """Refuse unless the rollout passed and its runtime digest is the one live on the API and the bridge."""
-    if state.get('status') != 'passed' or state.get('step') != 'complete':
-        raise ValueError('release cleanup requires a completed rollout')
+    """Refuse unless the state names a release and its runtime, and its runtime digest is the one live on the API and the bridge."""
     if 'releaseSHA256' not in state or 'runtimeArchiveSHA256' not in state:
-        raise ValueError('rollout state lacks the release or runtime archive SHA-256; release cleanup skipped')
+        raise ValueError('rollout state lacks the release or runtime archive SHA-256')
     region = config['region']
     if aws(region, 'sts', 'get-caller-identity')['Account'] != config['account']:
         raise ValueError('wrong AWS account')
@@ -236,23 +241,29 @@ def check_live(config, state):
     bridge = aws(region, 'lambda', 'get-function-configuration', '--function-name', config['bridge'])
     if api['Environment']['Variables'].get('JUDGE_CPP_IMAGE') != digest or \
             bridge['Environment']['Variables'].get('JUDGE_RUNTIME_DIGEST') != digest:
-        raise ValueError('published runtime digest changed; release cleanup skipped')
+        raise ValueError("this run's runtime digest is not the published one")
 
 
 def record_published(config, state):
-    """Record this rollout's release and runtime as current in S3, moving the one before it to previous."""
+    """Record this run's release and runtime as current in S3, moving the entry before it to previous.
+
+    The record follows what is live, not how the run ended: a run whose switch watch failed is recorded too.
+    """
+    live_at = state.get('liveAt')
+    if type(live_at) not in (int, float):
+        raise ValueError('this run never passed the API smoke on every host (no liveAt); publication not recorded')
     check_live(config, state)
-    pair = dict(release=state['releaseSHA256'], runtime=state['runtimeArchiveSHA256'])
+    entry = dict(release=state['releaseSHA256'], runtime=state['runtimeArchiveSHA256'], liveAt=live_at)
     published = read_published(config)
-    if published and published['current'] == pair:
-        return published
-    # Only a run that completed after the record was written may replace it; this also lets a rollback be recorded.
     if published:
-        head = aws(config['region'], 's3api', 'head-object', '--bucket', config['bucket'], '--key', PUBLISHED_KEY)
-        recorded = datetime.datetime.fromisoformat(head['LastModified'].replace('Z', '+00:00')).timestamp()
-        if not isinstance(state.get('completedAt'), (int, float)) or state['completedAt'] <= recorded:
-            raise ValueError('a later rollout has been published since this run completed; publication not recorded')
-    published = dict(current=pair, previous=published['current'] if published else None)
+        current = published['current']
+        if (current['release'], current['runtime']) == (entry['release'], entry['runtime']):
+            return published
+        # The runs' own times decide, so a run recorded late, or after the run that followed it, cannot move the
+        # record back; a new rollout of an older pair is later and is recorded.
+        if not live_at > current['liveAt']:
+            raise ValueError('the recorded current pair went live later than this run; publication not recorded')
+    published = dict(current=entry, previous=published['current'] if published else None)
     with tempfile.NamedTemporaryFile(mode='w') as file:
         json.dump(published, file)
         file.flush()
@@ -260,12 +271,36 @@ def record_published(config, state):
     return published
 
 
+def record_live(config, directory, state):
+    """Record the run's pair in S3 once it is live; a failure never fails the rollout."""
+    # A rolling OS update without a release changes neither archive.
+    if state.get('publishedRecorded') or 'releaseSHA256' not in state:
+        return
+    checkpoint(directory, state, 'record-published')
+    try:
+        record_published(config, state)
+    except Exception as error:
+        # Kept for cleanup_after_success and prune, which record again before they delete anything.
+        state['publishRecordError'] = str(error)
+        print('publication record pending: ' + str(error), flush=True)
+    else:
+        state['publishedRecorded'] = True
+        state.pop('publishRecordError', None)
+    save(directory / 'state.json', state)
+
+
+PRUNE_NEEDS_PASSED = 'only a run that ended as passed and complete deletes archives'
+
+
 def prune_worker_releases(config, state):
     """Keep only the worker archives and runtime archives of the published and the previous version."""
+    if state.get('status') != 'passed' or state.get('step') != 'complete':
+        raise ValueError(PRUNE_NEEDS_PASSED + '; release cleanup skipped')
     check_live(config, state)
     region, bucket = config['region'], config['bucket']
     published = read_published(config)
-    if not published or published['current'] != dict(release=state['releaseSHA256'], runtime=state['runtimeArchiveSHA256']):
+    current = published and (published['current']['release'], published['current']['runtime'])
+    if current != (state['releaseSHA256'], state['runtimeArchiveSHA256']):
         raise ValueError('published.json does not record this rollout; release cleanup skipped')
     pairs = [published['current']] + ([published['previous']] if published['previous'] else [])
     keep = {'releases/' + pair['release'] + '/worker.tar.gz' for pair in pairs} | {'runtimes/' + pair['runtime'] + '/runtime.tar.gz' for pair in pairs}
@@ -294,6 +329,7 @@ def prune_worker_releases(config, state):
 
 
 def cleanup_after_success(config, directory, state, strict=False):
+    """Record the run's pair if the run could not, then delete the archives no recorded version uses."""
     # A rolling OS update without a release keeps the installed worker archive.
     if state.get('releasePruned') or 'releaseSHA256' not in state:
         return
@@ -302,7 +338,12 @@ def cleanup_after_success(config, directory, state, strict=False):
         if not state.get('publishedRecorded'):
             record_published(config, state)
             state['publishedRecorded'] = True
+            state.pop('publishRecordError', None)
             save(directory / 'state.json', state)
+        # A run that is live without having passed (a failed switch watch) stays recorded, so the next rollout keeps
+        # its archives as the previous version; only a passed run decides what is deleted.
+        if state.get('status') != 'passed' or state.get('step') != 'complete':
+            raise ValueError('this run is recorded in published.json, but ' + PRUNE_NEEDS_PASSED + '; nothing was deleted')
         count, size = prune_worker_releases(config, state)
     except Exception as error:
         state['releasePruneError'] = str(error)
@@ -637,6 +678,8 @@ def finish(config, directory, state, report_path):
     update_env(config['region'], config['api'], dict(JUDGE_CPP_IMAGE=digest, JUDGE_RUNTIME='cpp17-isolate', JUDGE_ENABLED_RUNTIMES=published))
     checkpoint(directory, state, 'api-smoke')
     api_report = api_smoke(config, directory, config['nodes'])
+    mark_live(directory, state)
+    record_live(config, directory, state)
     checkpoint(directory, state, 'refresh-state')
     refresh_terraform(directory)
     # Let idle burst hosts stop soon; otherwise the 4-hour maintenance hold keeps them running.
@@ -1519,6 +1562,10 @@ def rolling(config, directory, state):
     healthy_workers(config, directory, digest, state['activeQueue'])
     config = publish_rolling_runtimes(config, directory, state)
     report = api_smoke(config, directory, config['nodes'])
+    # Every host judges the new environment from here, whatever the switch watch says below: the pair is recorded
+    # before that verdict, so that the rollout after a failed watch keeps these archives as the previous version.
+    mark_live(directory, state)
+    record_live(config, directory, state)
     restore_alarms(config, state)
     volumes = {}
     if 'reimage' in config:
