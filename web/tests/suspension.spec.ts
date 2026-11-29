@@ -4,12 +4,12 @@ const base = 'http://127.0.0.1:13000'
 const notice = 'このアカウントは停止されています。'
 const generic = 'ログインできませんでした。入力内容と接続を確認して、もう一度お試しください。'
 
-async function login(page: import('@playwright/test').Page, username: string, password: string) {
+async function login(page: import('@playwright/test').Page, username: string, password: string, visit = true) {
   // The BFF accepts only the site's own origin, which the test server does not have.
   await page.route('**/api/auth/login', async route => {
     await route.fulfill({ response: await route.fetch({ headers: { ...route.request().headers(), origin: 'https://judge.example' } }) })
   })
-  await page.goto('/login')
+  if (visit) await page.goto('/login')
   await page.getByLabel('メールアドレス').fill(username)
   await page.getByLabel('パスワード').fill(password)
   await page.getByRole('button', { name: 'ログイン', exact: true }).click()
@@ -52,4 +52,18 @@ test('the BFF answers a suspended account with its code and clears the cookies',
   expect(response.status()).toBe(401)
   expect((await response.json()).data.code).toBe('account_suspended')
   expect((await context.cookies()).filter(c => c.name.startsWith('openoj_'))).toEqual([])
+})
+
+test('a failed login after the suspended notice replaces it with the generic message', async ({ page }) => {
+  await page.goto('/login?suspended=1')
+  await expect(page.getByRole('alert')).toContainText(notice)
+  await login(page, 'user@example.com', 'wrong-password', false)
+  await expect(page.getByRole('alert')).toHaveText(generic)
+  await expect(page.getByRole('alert')).toHaveCount(1)
+})
+
+test('a suspended login from a clean page shows only the suspended notice', async ({ page }) => {
+  await login(page, 'suspended@example.com', 'password')
+  await expect(page.getByRole('alert')).toHaveCount(1)
+  await expect(page.getByRole('alert')).toContainText(notice)
 })

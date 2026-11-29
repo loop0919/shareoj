@@ -9,8 +9,8 @@ const password = ref('')
 const code = ref('')
 const busy = ref(false)
 const error = ref('')
-const suspended = ref(false)
-const showSuspended = computed(() => suspended.value || route.query.suspended === '1')
+// Starts from the redirect's query; a new attempt replaces the notice with its own result.
+const suspended = ref(route.query.suspended === '1')
 const challenge = ref<{ challengeName: string, session: string, challengeParameters: Record<string, string> } | null>(null)
 const challengeKeys: Record<string, string> = { NEW_PASSWORD_REQUIRED: 'NEW_PASSWORD', SMS_MFA: 'SMS_MFA_CODE', SOFTWARE_TOKEN_MFA: 'SOFTWARE_TOKEN_MFA_CODE', EMAIL_OTP: 'EMAIL_OTP_CODE' }
 const requiredAttributes = computed<string[]>(() => {
@@ -52,7 +52,7 @@ async function submit() {
     <h1>ログイン</h1>
     <p v-if="providers?.google"><GoogleLoginLink>Googleでログイン</GoogleLoginLink></p>
     <p v-if="route.query.socialError" role="alert" class="editor-error">Googleでログインできませんでした。もう一度お試しください。</p>
-    <p v-if="showSuspended" role="alert" class="editor-error">このアカウントは停止されています。お問い合わせは<NuxtLink to="/privacy#article-12">問い合わせ窓口</NuxtLink>へお願いします。</p>
+    <p v-if="suspended" role="alert" class="editor-error">このアカウントは停止されています。お問い合わせは<NuxtLink to="/privacy#article-12">問い合わせ窓口</NuxtLink>へお願いします。</p>
     <AuthDivider v-if="providers?.google && !challenge" />
     <form @submit.prevent="submit">
       <template v-if="!challenge">
