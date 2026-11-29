@@ -12,3 +12,14 @@ export function preferredRuntime(items: { id: string }[]): string {
 export function judgeCodeRuntimes<T extends { id: string }>(items: T[]): T[] {
   return items.filter(item => item.id !== 'text')
 }
+
+// The runtimes on offer under their language's heading, in the catalogue's order of languages, as the 言語 filter of
+// the submission lists shows them. A runtime that no language lists (an older API's catalogue) follows under no heading.
+export function runtimeGroups<T extends { id: string }>(items: T[], languages: readonly { label: string, runtimes: readonly { id: string }[] }[] | undefined): { label: string, runtimes: T[] }[] {
+  const groups = (languages ?? [])
+    .map(language => ({ label: language.label, runtimes: items.filter(item => language.runtimes.some(runtime => runtime.id === item.id)) }))
+    .filter(group => group.runtimes.length)
+  const grouped = new Set(groups.flatMap(group => group.runtimes))
+  const rest = items.filter(item => !grouped.has(item))
+  return rest.length ? [...groups, { label: '', runtimes: rest }] : groups
+}
