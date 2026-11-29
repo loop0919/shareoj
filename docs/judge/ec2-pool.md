@@ -175,7 +175,7 @@ EC2の台はカーネルがLightsailと異なるため、新しいruntime digest
 検証後、各台で`df -h /`と`du -sh /opt/judge-runtimes`を記録する。
 2026-09-29の初回導入後は、60 GBのうち23 GB（40%）を使っていた。
 2026年9月時点のランタイムは展開後に約20 GBある。
-当時のインストーラーは、更新のたびに現行ツリー、アーカイブ、展開中のツリーを同時に置いて約50 GBを使うので、台を60 GBで作った。
+当時のインストーラーは、更新のたびに現行ツリー、アーカイブ、展開中のツリーを同時に置いて約50 GBを使ったので、台を60 GBで作った。
 いまのインストーラーは旧ツリーを消してから展開するので、更新中も「OS＋ツリー1つ」に収まる。
 `worker_volume_size`の既定値は34 GiBで、根拠にした2026-11-29の実測値は[ADR 0049](../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)にある。
 
@@ -253,7 +253,9 @@ burstは停止中に何も送らないのが正常なので、欠測を正常と
 
 34 GiBのルートボリュームで使えるのは、約31.9 GiBである。
 ランタイムを増やす配布の後に使用率が80%を超える見込みなら、配布の前にボリュームを広げる。
-見込みは、いまの`df -h /`の使用量に、新しいアーカイブと配布中のアーカイブの展開後のバイト数（`judge/.build/runtime-tree-bytes.<アーカイブのSHA-256>`）の差を足して出す。
+見込みは、いまの`df -h /`の使用量に、新しいアーカイブと公開中のアーカイブの展開後のバイト数の差を足して出す。
+展開後のバイト数は、アーカイブを作った端末の`judge/.build/runtime-tree-bytes.<アーカイブのSHA-256>`にある。
+公開中のアーカイブのものがなければ、台の上で`du -sb /opt/judge-runtimes`を測って代わりに使う。
 ディスクのアラーム（使用率85%以上が5分）は変えない。
 広げ忘れて、空き容量（消す旧ツリーの分を含む）が展開後のバイト数＋2 GiBに足りないときは、インストーラーが何も消さずに失敗する（`Not enough disk space for the runtime tree`）。
 足りても使用率が85%を超えれば、ディスクのアラームが鳴る。
@@ -261,7 +263,7 @@ burstは停止中に何も送らないのが正常なので、欠測を正常と
 
 Terraformは`aws_instance.pool`のルートボリュームの大きさを無視するので、`terraform apply`では広がらない。
 EBSは台を動かしたまま広げられるが、小さくはできない。
-同じボリュームを次に変更できるのは、6時間後である。
+同じボリュームを次に変更できるのは、前の変更が`completed`になってからで、24時間に4回までである（[Amazon EBSのユーザーガイド](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-modify-volume.html)）。
 
 1. 台ごとにボリュームを広げる。例の値は台のインスタンスIDとボリュームIDに置き換える。
    ```sh
@@ -272,7 +274,7 @@ EBSは台を動かしたまま広げられるが、小さくはできない。
      --query 'VolumesModifications[].ModificationState' --output text
    ```
    状態が`optimizing`か`completed`になったら次へ進む。
-2. 台の上で、区画とファイルシステムを広げる。Session Managerか`aws ssm send-command`で実行する。止まっているburstは、起動してから行う。
+2. 動いている台の上で、区画とファイルシステムを広げる。Session Managerか`aws ssm send-command`で実行する。
    ```sh
    lsblk
    sudo growpart /dev/nvme0n1 1
@@ -280,7 +282,8 @@ EBSは台を動かしたまま広げられるが、小さくはできない。
    df -h /
    ```
    ルートの区画が`nvme0n1p1`であることを`lsblk`で確かめてから実行する。
-   起動のときにcloud-initが広げていれば、`growpart`は`NOCHANGE`と表示する。そのときは`df -h /`で大きさを確かめるだけでよい。
+   区画がもう広がっていれば、`growpart`は`NOCHANGE`と表示する。そのときは`df -h /`で大きさを確かめるだけでよい。
+   止まっているburstは、次に起動したときにcloud-initがルートの区画とファイルシステムを広げる。そのときに`df -h /`で確かめる。
 3. `infra/judge/terraform.tfvars`の`worker_volume_size`を同じ大きさにする。新しく作る台にだけ効き、いまの台のplanには変更が出ない。
 
 ## 費用

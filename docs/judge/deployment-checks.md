@@ -57,6 +57,8 @@ aws lambda list-event-source-mappings --function-name judge-dev-judge-bridge \
 スクリプトはAWSアカウントと、bridge、キュー、dispatch、結果受信の対応も確認する。
 
 `release`にはリリース（`worker.tar.gz`）、`runtime_archive`には`build-assets.sh`の`RUNTIME_ARCHIVE`に渡したランタイムのアーカイブのパスを書く。
+`rollout.json`のパスはリポジトリのルートから（`judge/.build/…`）、`RUNTIME_ARCHIVE`は`judge/`から（`.build/…`）数えるので、同じファイルでも書き方が違う。
+例えば`RUNTIME_ARCHIVE=.build/runtime-functional.tar.gz bash judge/build-assets.sh`で作ったリリースには、`"runtime_archive": "judge/.build/runtime-functional.tar.gz"`を書く。
 リリースはランタイムを含まず、アーカイブのSHA-256と展開後のバイト数だけを持つ。
 リリースが指すアーカイブがS3になければ、`rollout.py`は`runtime_archive`のファイルをアップロードする。
 S3にあるアーカイブを使う配布では、`runtime_archive`を省いてよい。
@@ -119,7 +121,9 @@ dispatchと結果受信を再開し、停止前に有効だった監視通知を
 2. `current`と`previous`が指すリリースとランタイムの最新の1バージョンだけを残し、`releases/`と`runtimes/`のほかのアーカイブを全バージョン消す。
 
 - 記録は1つの実行につき1回である。`releases/published.json`がこの実行の完了より後に書き換えられていれば、書かない。後の配布の記録を、古い実行で戻さないためである。
-- 残す版のどれかがS3にないときと、残す版でないリリースかランタイムがこの実行のリリースと同時かそれより後に上げられているとき（準備中の配布のもの）は、何も消さない。旧版のワーカーだけを戻した配布の後は、多くの場合この条件で整理が止まり、次の配布の後に整理される。消えるものはない。
+- 残す版のどれかがS3にないときは、何も消さず、`state.json`に`releasePruneError`を残す。
+- 残す版でないリリースかランタイムが、この実行のリリースと同時かそれより後に上げられているときも、準備中の配布のものとみなして何も消さず、`releasePruneError`を残す。合格しなかった実行が上げたアーカイブが、この実行のリリースより新しいときに起きる。
+- `previous`の版へ戻した配布では、残す版でないアーカイブはふつう残っていないので、整理は通り、消すアーカイブはない。
 - `agents/`と`releases/published.json`は整理しない。
 - `release`のない`rolling`は、記録も整理もしない。
 - 整理に失敗しても配布の成功記録は維持し、`state.json`に`releasePruneError`を残す。認証や一時的なAWSエラーを解消した後は、同じ実行ディレクトリで`python3 judge/rollout.py prune --config "$JUDGE_RELEASE_RUN/config.json" --run-dir "$JUDGE_RELEASE_RUN"`を実行して再試行する。
@@ -176,7 +180,7 @@ aws s3 cp "s3://$bucket/releases/published.json" -
 aws s3 cp "s3://$bucket/releases/<リリースのSHA-256>/worker.tar.gz" judge/.build/worker-previous.tar.gz
 ```
 
-- `rollout.json`の`release`を取ったファイルにし、`runtime_archive`を外して、新しい実行ディレクトリで`run`を実行する。[`rolling`を使える3条件](#rollingを使える配布)を満たせば`rolling`でもよい。
+- `rollout.json`の`release`をダウンロードしたファイルにし、`runtime_archive`を外して、新しい実行ディレクトリで`run`を実行する。[`rolling`を使える3条件](#rollingを使える配布)を満たせば`rolling`でもよい。
 - ランタイムはS3にあるので、台はそこから展開する。
 - OSのパッケージは戻らないので、digestは戻す前の公開と同じになるとは限らない。
 - 完了すると、この配布の版が`current`に、その前の`current`が`previous`になる。
@@ -527,7 +531,10 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
    echo "$agent_sha"
    ```
 2. 新しい形式のリリースを`build-assets.sh`で作る。ランタイムを中に持つ古い形式のリリースは、`rollout.py`が拒む。34 GiBの台にも入らない。
-3. `judge/.build/rollout.json`に`runtime_archive`と`reimage`を足す。`<SHA-256>`は手順1で表示した値である。
+   ```sh
+   RUNTIME_ARCHIVE=.build/runtime-functional.tar.gz bash judge/build-assets.sh
+   ```
+3. `judge/.build/rollout.json`に`runtime_archive`と`reimage`を足す。`runtime_archive`は手順2の`RUNTIME_ARCHIVE`と同じファイルを、リポジトリのルートから書く。`<SHA-256>`は手順1で表示した値である。
    ```json
    "runtime_archive": "judge/.build/runtime-functional.tar.gz",
    "reimage": {
@@ -543,6 +550,12 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
 - `volume_size`は30から200までの整数（GiB）にする。いまのボリュームより大きいと、その台の差し替えで止まる。同じ大きさの台は差し替えない。
 - `cloudwatch_agent.key`は`agents/<SHA-256>/amazon-cloudwatch-agent.deb`の形にし、`sha256`はキーの中の値と同じにする。
 - 空の`reimage`も、形の違う`reimage`も拒む。
+
+新しいボリュームに入るのは、user-data、`rolling`の手順（`install.sh`を含む）、`install-observability.sh`が作るものだけである。
+台に手で入れた設定は差し替えで消え、下のuser-dataの比較でも見つからない。
+移行の前に、primaryで手で入れた設定が残っていないかを、読み取りだけで調べる。
+対象は`/etc/systemd/system`、`/etc/apt`、`/etc/sysctl.d`、`/etc/tmpfiles.d`、cron、`apt-mark showmanual`と`apt-mark showhold`、`/etc/judge`などである。
+user-dataやインストーラーが作らないものがあれば、差し替えの前にそちらへ足す。
 
 実行のコマンドは、差し替えのない`rolling`と同じである（[OS更新はローリング更新で配布する](#os更新はローリング更新で配布する)）。
 差し替えた台にもOSの更新を行うので、OSの更新と同じ配布になる。
@@ -564,7 +577,7 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
 | --- | --- | --- |
 | `reimage-first` | 手順1の後（`hold-bursts`の後） | 最初のburstを差し替える。primaryは旧環境で採点を続ける |
 | `reimage-plan` | 手順2の前（`reimage-first`の後、`prepare-first`の前） | `terraform -chdir=infra/judge plan`を取り、`aws_instance.pool`に変更か置換が出ていれば止まる。ほかのリソースは見ない。bridgeの更新を送るまでは、再開のたびに行う |
-| `reimage-rest` | 手順6の後（`stop-old-workers`と`prepare-rest`の後） | primaryと残りのburstを差し替える。新しい環境の最初のburstだけが採点している |
+| `reimage-rest` | 手順6の後（`stop-old-workers`の後、残りの台を更新する前。`state.json`では`prepare-rest`の次） | primaryと残りのburstを差し替える。新しい環境の最初のburstだけが採点している |
 | `delete-old-volumes` | 手順8の本番APIテストの後（`refresh-state`の前） | 元のボリュームを消す |
 
 1台の差し替えは、次の順に進む。
@@ -598,6 +611,7 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
 - burstを差し替えのために止めている間に、採点待ちが2分以上滞留したときも、その台について同じ記録が出る。
 - ワーカーのアラームのアクションは、差し替えのない`rolling`と同じく、`hold-bursts`の前から全台の本番APIテストの後まで止まっている。
 - `reimage-restore`と、準備したburstを差し替えた実行の`rolling-revert`では、そのburstのワーカーのアラームが、ALARMとOKを1回ずつ通知することがある。アラームのアクションを戻すのが、その台のワーカーを起動する前だからである。
+- 同じとき、ワーカーを止めていたほかのburstのアラームは、アクションを戻す時点でもうALARMなので、ALARMは通知しない。ワーカーが起動すると、それぞれOKを1回通知する。
 
 #### 差し替えで止まったとき
 
@@ -609,7 +623,10 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
 
 - 差し替えの途中（元のボリュームを外した後など）で止まった実行も、同じコマンドで再開する。`rollout.py`は、全台を起動する前に、途中の差し替えを終える。
 - `reimage-check-*`か`reimage-agent-*`が失敗したときは、再開しても同じ結果を回収するだけである。台のログで原因を調べて直し、そのディレクトリを退避してから再開する（[SSM処理そのものの失敗](#バックアップと失敗時の操作)と同じ）。
-- `reimage-plan`で止まったら、実行ディレクトリの`reimage.tfplan`を`terraform -chdir=infra/judge show`で読み、採点台に出た変更を調べる。Terraformはルートボリュームの大きさを無視するので、出ているのはそれ以外の変更である。
+- `reimage-plan`で止まったら、実行ディレクトリの`reimage.tfplan`を読み、採点台に出た変更を調べる。`-chdir`の後の相対パスは`infra/judge`から数えるので、絶対パスで渡す。Terraformはルートボリュームの大きさを無視するので、出ているのはそれ以外の変更である。
+  ```sh
+  terraform -chdir=infra/judge show "$PWD/$JUDGE_RELEASE_RUN/reimage.tfplan"
+  ```
 - 準備したdigestが公開中と同じになったときは、`status: unchanged`にせずに止まる。差し替えた台は公開中のdigestの環境ではないので、`reimage-restore`で戻す。
 
 #### `reimage-restore`
@@ -643,11 +660,12 @@ nohup nix develop . --command python3 judge/rollout.py reimage-restore --config 
 #### 完了の後
 
 - 完了条件は、`state.json`の`status: passed`と`step: complete`である。
-- 続けて、3台の`df -h /`が34 GiBのディスクと80%以下の使用率を示すことを確かめる。burstは完了の15分ほど後から止まるので、その前に確かめる。
+- `step: switch-watch-failed`で終わった実行も、差し替えと元のボリュームの削除は終わっている。[計測が不合格のとき](#計測が不合格のとき)の対応に加えて、下の確認と`reimage`を外すことを行う。
+- 続けて、3台のディスクとファイルシステムを確かめる。`lsblk`でディスク（`nvme0n1`）が34G、`df -h /`でSizeが約32G（`/boot`とEFIの区画と管理領域を引いた大きさ）、Use%が80%以下であればよい。burstは完了の15分ほど後から止まるので、その前に確かめる。
   ```sh
   nodes=$(python3 -c 'import json, sys; print(*json.load(open(sys.argv[1]))["nodes"])' "$JUDGE_RELEASE_RUN/config.json")
   command=$(aws ssm send-command --document-name AWS-RunShellScript --instance-ids $nodes \
-    --parameters 'commands=["df -h /"]' --query Command.CommandId --output text)
+    --parameters 'commands=["lsblk -d -o NAME,SIZE /dev/nvme0n1","df -h /"]' --query Command.CommandId --output text)
   # 数秒待ってから読む。
   aws ssm list-command-invocations --command-id "$command" --details \
     --query 'CommandInvocations[].[InstanceId,CommandPlugins[0].Output]' --output text
@@ -680,7 +698,7 @@ export JUDGE_RELEASE_RUN="judge/.build/rollout-$(date -u +%Y%m%dT%H%M%SZ)"
 export JUDGE_NODE_1=i-0123456789abcdef0
 export JUDGE_NODE_2=i-0123456789abcdef1
 export JUDGE_RELEASE_BUCKET="$(python3 -c "import json; print(json.load(open('judge/.build/rollout.json'))['bucket'])")"
-export JUDGE_RUNTIME_ARCHIVE="$(python3 -c "import json; print(json.load(open('judge/.build/rollout.json'))['runtime_archive'])")"
+export JUDGE_RUNTIME_ARCHIVE="$(python3 -c "import json; print(json.load(open('judge/.build/rollout.json')).get('runtime_archive', ''))")"
 mkdir -p "$JUDGE_RELEASE_RUN"
 ```
 
@@ -693,6 +711,7 @@ mkdir -p "$JUDGE_RELEASE_RUN"
 リリースが指すランタイムのアーカイブがS3になければ、`--runtime-archive`のファイルがそのアーカイブであることを確かめてからアップロードする。
 S3にあればアップロードせず、`--runtime-archive`は省いてよい。
 S3になく`--runtime-archive`もなければ、SSMに何も登録せずに止まる。
+`rollout.json`に`runtime_archive`がなく`JUDGE_RUNTIME_ARCHIVE`が空なら、下のコマンドから`--runtime-archive "$JUDGE_RUNTIME_ARCHIVE"`を外す。
 
 ```sh
 python3 judge/deploy-ssm.py --instance "$JUDGE_NODE_1" --bucket "$JUDGE_RELEASE_BUCKET" \
