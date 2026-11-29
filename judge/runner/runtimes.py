@@ -8,7 +8,8 @@ JAVA_CP = ROOT + '/java-libs/ac_library.jar'
 
 
 def native(compiler, standard, source, extra=()):
-    return dict(source=source, compile=[compiler, '-std=' + standard, '-O2', '-pipe',
+    # ONLINE_JUDGE lets a program drop its local debugging code, as other judges do.
+    return dict(source=source, compile=[compiler, '-std=' + standard, '-O2', '-pipe', '-DONLINE_JUDGE',
                 '/box/' + source, *extra, '-o', '/box/main'], run=['/box/main'], artifact='native')
 
 

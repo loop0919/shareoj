@@ -107,7 +107,7 @@ func localCommands(runtime string) (filename, compile string, run []string) {
 	case "cpp17-local":
 		return "main.cpp", "g++ -std=c++17 -O2 -pipe /submission/main.cpp -o /tmp/main && cat /tmp/main", []string{"/submission/main"}
 	case "cpp23-gcc-local":
-		return "main.cpp", "g++ -std=c++23 -O2 -pipe -I/submission/include /submission/main.cpp -o /tmp/main && cat /tmp/main", []string{"/submission/main"}
+		return "main.cpp", "g++ -std=c++23 -O2 -pipe -DONLINE_JUDGE -I/submission/include /submission/main.cpp -o /tmp/main && cat /tmp/main", []string{"/submission/main"}
 	case "python314-local":
 		return "main.py", `python3 -I -c 'import py_compile; py_compile.compile("/submission/main.py", cfile="/tmp/main", doraise=True)' && cat /tmp/main`, []string{"python3", "-I", "-B", "/submission/main"}
 	}

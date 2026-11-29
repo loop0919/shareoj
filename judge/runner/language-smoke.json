@@ -2,7 +2,7 @@
   "c23-gcc-isolate": [
     {
       "name": "AC",
-      "source": "#include <stdio.h>\nint main(){constexpr int x=3; static_assert(x==3); printf(\"%d\\n\",x);}",
+      "source": "#ifndef ONLINE_JUDGE\n#error ONLINE_JUDGE is not defined\n#endif\n#include <stdio.h>\nint main(){constexpr int x=3; static_assert(x==3); printf(\"%d\\n\",x);}",
       "input": "",
       "output": "3",
       "verdict": "AC",
@@ -10,7 +10,7 @@
     },
     {
       "name": "WA",
-      "source": "#include <stdio.h>\nint main(){constexpr int x=3; static_assert(x==3); printf(\"%d\\n\",x);}",
+      "source": "#ifndef ONLINE_JUDGE\n#error ONLINE_JUDGE is not defined\n#endif\n#include <stdio.h>\nint main(){constexpr int x=3; static_assert(x==3); printf(\"%d\\n\",x);}",
       "input": "",
       "output": "4",
       "verdict": "WA",
@@ -30,7 +30,7 @@
   "c23-clang-isolate": [
     {
       "name": "AC",
-      "source": "#include <stdio.h>\nint main(){constexpr int x=3; static_assert(x==3); printf(\"%d\\n\",x);}",
+      "source": "#ifndef ONLINE_JUDGE\n#error ONLINE_JUDGE is not defined\n#endif\n#include <stdio.h>\nint main(){constexpr int x=3; static_assert(x==3); printf(\"%d\\n\",x);}",
       "input": "",
       "output": "3",
       "verdict": "AC",
@@ -38,7 +38,7 @@
     },
     {
       "name": "WA",
-      "source": "#include <stdio.h>\nint main(){constexpr int x=3; static_assert(x==3); printf(\"%d\\n\",x);}",
+      "source": "#ifndef ONLINE_JUDGE\n#error ONLINE_JUDGE is not defined\n#endif\n#include <stdio.h>\nint main(){constexpr int x=3; static_assert(x==3); printf(\"%d\\n\",x);}",
       "input": "",
       "output": "4",
       "verdict": "WA",
@@ -58,7 +58,7 @@
   "cpp23-gcc-isolate": [
     {
       "name": "AC",
-      "source": "#include <cstdio>\n#include <boost/multiprecision/cpp_int.hpp>\n#include <atcoder/all>\nint main(){atcoder::dsu d(3);d.merge(0,1); boost::multiprecision::cpp_int x=3; if(d.size(0)!=2||x!=3)return 1; puts(\"3\");}",
+      "source": "#ifndef ONLINE_JUDGE\n#error ONLINE_JUDGE is not defined\n#endif\n#include <cstdio>\n#include <boost/multiprecision/cpp_int.hpp>\n#include <atcoder/all>\nint main(){atcoder::dsu d(3);d.merge(0,1); boost::multiprecision::cpp_int x=3; if(d.size(0)!=2||x!=3)return 1; puts(\"3\");}",
       "input": "",
       "output": "3",
       "verdict": "AC",
@@ -66,7 +66,7 @@
     },
     {
       "name": "WA",
-      "source": "#include <cstdio>\n#include <boost/multiprecision/cpp_int.hpp>\n#include <atcoder/all>\nint main(){atcoder::dsu d(3);d.merge(0,1); boost::multiprecision::cpp_int x=3; if(d.size(0)!=2||x!=3)return 1; puts(\"3\");}",
+      "source": "#ifndef ONLINE_JUDGE\n#error ONLINE_JUDGE is not defined\n#endif\n#include <cstdio>\n#include <boost/multiprecision/cpp_int.hpp>\n#include <atcoder/all>\nint main(){atcoder::dsu d(3);d.merge(0,1); boost::multiprecision::cpp_int x=3; if(d.size(0)!=2||x!=3)return 1; puts(\"3\");}",
       "input": "",
       "output": "4",
       "verdict": "WA",
@@ -217,7 +217,7 @@
   "cpp23-clang-isolate": [
     {
       "name": "AC",
-      "source": "#include <cstdio>\n#include <boost/multiprecision/cpp_int.hpp>\n#include <atcoder/all>\nint main(){atcoder::dsu d(3);d.merge(0,1); boost::multiprecision::cpp_int x=3; if(d.size(0)!=2||x!=3)return 1; puts(\"3\");}",
+      "source": "#ifndef ONLINE_JUDGE\n#error ONLINE_JUDGE is not defined\n#endif\n#include <cstdio>\n#include <boost/multiprecision/cpp_int.hpp>\n#include <atcoder/all>\nint main(){atcoder::dsu d(3);d.merge(0,1); boost::multiprecision::cpp_int x=3; if(d.size(0)!=2||x!=3)return 1; puts(\"3\");}",
       "input": "",
       "output": "3",
       "verdict": "AC",
@@ -225,7 +225,7 @@
     },
     {
       "name": "WA",
-      "source": "#include <cstdio>\n#include <boost/multiprecision/cpp_int.hpp>\n#include <atcoder/all>\nint main(){atcoder::dsu d(3);d.merge(0,1); boost::multiprecision::cpp_int x=3; if(d.size(0)!=2||x!=3)return 1; puts(\"3\");}",
+      "source": "#ifndef ONLINE_JUDGE\n#error ONLINE_JUDGE is not defined\n#endif\n#include <cstdio>\n#include <boost/multiprecision/cpp_int.hpp>\n#include <atcoder/all>\nint main(){atcoder::dsu d(3);d.merge(0,1); boost::multiprecision::cpp_int x=3; if(d.size(0)!=2||x!=3)return 1; puts(\"3\");}",
       "input": "",
       "output": "4",
       "verdict": "WA",
