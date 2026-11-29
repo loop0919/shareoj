@@ -1,6 +1,7 @@
 // Besides retryAfterCodes on a 429, only these upstream codes reach the screen, so upstream diagnostics stay private.
 // A code the screen has its own message for goes here, or in retryAfterCodes if it comes with Retry-After.
 export const forwardedCodes = [
+  'account_suspended',
   'incomplete_problem',
   'invalid_schedule',
   'invalid_image',

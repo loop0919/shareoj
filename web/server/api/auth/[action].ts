@@ -23,7 +23,8 @@ export default defineEventHandler(async event => {
     catch (error) {
       if ((error as { statusCode?: number }).statusCode !== 401) throw error
       clearPrivateSession(event)
-      return { user: null }
+      // privateAPI has already cleared the session for a suspended account; the page needs to say why.
+      return (error as { data?: { code?: string } }).data?.code === 'account_suspended' ? { user: null, suspended: true } : { user: null }
     }
   }
   if (!['login', 'challenge', 'logout', 'signup', 'confirm-signup', 'resend-confirmation'].includes(action ?? '') || event.method !== 'POST') throw createError({ statusCode: 404 })

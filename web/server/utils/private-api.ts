@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { sessionCookie, refreshCookie, refreshSession } from './private-session'
+import { sessionCookie, refreshCookie, refreshSession, clearPrivateSession } from './private-session'
 import { retryRefused } from './busy-retry'
 import { refuseStreaming, streamingMode } from './streaming-mode'
 import { forwardedCodes, retryAfterCodes } from '../../shared/utils/error-codes'
@@ -7,6 +7,10 @@ import { forwardedCodes, retryAfterCodes } from '../../shared/utils/error-codes'
 // The lists are shared with the app, which types its messages by them.
 const forwarded = new Set<string>(forwardedCodes)
 const retryAfterOnly = new Set<string>(retryAfterCodes)
+
+const isSuspended = (error: unknown) => (error as { response?: { status?: number } }).response?.status === 401
+  && (error as { data?: { error?: string } }).data?.error === 'account_suspended'
+const suspendedError = () => createError({ statusCode: 401, statusMessage: 'Request failed', data: { code: 'account_suspended' } })
 
 export async function privateAPI<T>(event: H3Event, path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown, token?: string, timeout?: number, headers?: Record<string, string>, streaming?: true } = {}): Promise<T> {
   // Streaming mode refuses every call its route has not marked, so a new private route starts closed. A call with its
@@ -31,9 +35,12 @@ export async function privateAPI<T>(event: H3Event, path: string, options: { met
     return await request()
   } catch (initialError) {
     let error = initialError
+    // A suspended account is refused with its own code; refreshing would only mint a token that is refused again.
+    if (isSuspended(error)) { clearPrivateSession(event); throw suspendedError() }
     if ((error as { response?: { status?: number } }).response?.status === 401 && canRefresh && !refreshed && getCookie(event, refreshCookie)) {
       token = await refreshSession(event)
       try { return await request() } catch (retryError) { error = retryError }
+      if (isSuspended(error)) { clearPrivateSession(event); throw suspendedError() }
     }
     const status = (error as { response?: { status?: number } }).response?.status
     const upstreamCode = (error as { data?: { error?: string } }).data?.error
