@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -534,21 +535,67 @@ class ReimageTests(unittest.TestCase):
 class HostScriptTest(unittest.TestCase):
     def test_host_scripts_parse_and_carry_their_inputs(self):
         check = reimage.bootstrap_check_command(34)
-        subprocess.run(['bash', '-n'], input=check, text=True, check=True)
+        for shell in ('bash', 'sh'):
+            subprocess.run([shell, '-n'], input=check, text=True, check=True)
         self.assertIn(str(int((34 * 1024 - 1024) * 0.95)), check)
         install = reimage.observability_command("https://example.com/a?x=1&y='2'", 'a' * 64, '{"agent": {}}', '#!/bin/bash\necho ok\n')
-        subprocess.run(['bash', '-n'], input=install, text=True, check=True)
+        for shell in ('bash', 'sh'):
+            subprocess.run([shell, '-n'], input=install, text=True, check=True)
         self.assertIn(base64.b64encode(b'{"agent": {}}').decode(), install)
         self.assertIn(' ec2', install)
         with self.assertRaises(ValueError):
             reimage.observability_command('https://example.com/a', '$(id)', '{}', '')
 
-    def test_bootstrap_check_pins_each_host_condition(self):
+    def run_check(self, shell, **stub):
+        """Run the check script under shell with stub cloud-init, df, swapon and systemctl first on PATH."""
+        good = dict(CI_OUT='status: done\n', CI_RC='0', DF_OUT='1M-blocks\n32102M\n', DF_RC='0', SW_OUT='', SW_RC='0', SYS_RC='0')
+        good.update(stub)
+        with tempfile.TemporaryDirectory() as directory:
+            for name, out, rc in (('cloud-init', 'CI_OUT', 'CI_RC'), ('df', 'DF_OUT', 'DF_RC'), ('swapon', 'SW_OUT', 'SW_RC'),
+                                  ('systemctl', None, 'SYS_RC')):
+                path = Path(directory) / name
+                path.write_text('#!/bin/sh\n' + ('printf %s "$' + out + '"\n' if out else '') + 'exit "$' + rc + '"\n')
+                path.chmod(0o755)
+            env = dict(good, PATH=directory + ':/usr/bin:/bin')
+            return subprocess.run([shell], input=reimage.bootstrap_check_command(34), text=True, capture_output=True, env=env)
+
+    def assert_passes_the_stubbed_checks(self, result):
+        # /opt/judge/worker.env is read by absolute path and is the last check, so without it only that check may fail.
+        # Its presence is pinned on the script text in test_bootstrap_check_reads_worker_env_last.
+        if Path('/opt/judge/worker.env').is_file() and Path('/opt/judge/worker.env').stat().st_size:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, '/opt/judge/worker.env is missing or empty\n')
+
+    def assert_fails_naming(self, result, reason):
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(reason, result.stderr)
+        self.assertNotIn('worker.env', result.stderr)
+
+    def test_bootstrap_check_behaviour(self):
+        for shell in ('sh', 'bash'):
+            with self.subTest(shell=shell):
+                run = lambda **stub: self.run_check(shell, **stub)
+                self.assert_passes_the_stubbed_checks(run())
+                self.assert_passes_the_stubbed_checks(run(CI_OUT='status: done\nextended_status: degraded done\n', CI_RC='2'))
+                self.assert_passes_the_stubbed_checks(run(DF_OUT='1M-blocks\n99999M\n'))
+                self.assert_fails_naming(run(CI_OUT='status: error\n', CI_RC='1'), 'status: error')
+                self.assert_fails_naming(run(CI_OUT='status: running\n'), 'status: running')
+                self.assert_fails_naming(run(CI_OUT='status: error\n'), 'status: error')
+                self.assert_fails_naming(run(DF_OUT='1M-blocks\n32101M\n'), 'root file system')
+                self.assert_fails_naming(run(DF_RC='1'), 'root file system')
+                self.assert_fails_naming(run(DF_OUT=''), 'root file system')
+                self.assert_fails_naming(run(DF_OUT='1M-blocks\nlots\n'), 'root file system')
+                self.assert_fails_naming(run(SW_OUT='/dev/zram0\n'), 'swap')
+                self.assert_fails_naming(run(SW_RC='1'), 'swap')
+                self.assert_fails_naming(run(SYS_RC='3'), 'nftables')
+
+    def test_bootstrap_check_reads_worker_env_last(self):
         check = reimage.bootstrap_check_command(34)
-        for text in ('cloud-init status --wait --long', 'status: done', 'df ', 'swapon --noheadings',
-                     'nftables', '/opt/judge/worker.env'):
-            self.assertIn(text, check)
-        self.assertIn(str(int((50 * 1024 - 1024) * 0.95)), reimage.bootstrap_check_command(50))
+        self.assertIn('test -s /opt/judge/worker.env ||', check)
+        self.assertGreater(check.index('/opt/judge/worker.env'), check.index('nftables'))
+        self.assertNotIn('pipefail', check)
 
     def test_observability_command_pins_download_install_and_check(self):
         install = reimage.observability_command('https://example.com/a.deb', 'a' * 64, '{}', '#!/bin/bash\n')
@@ -556,6 +603,8 @@ class HostScriptTest(unittest.TestCase):
                      'systemctl is-active --quiet amazon-cloudwatch-agent', 'trap', 'rm -rf',
                      base64.b64encode(b'#!/bin/bash\n').decode()):
             self.assertIn(text, install)
+        self.assertTrue(install.startswith('set -eu\n'))
+        self.assertIn('install-observability.sh "$dir/agent.deb" ' + 'a' * 64 + ' "$dir/agent.json" ec2\n', install)
         self.assertIn("--output agent.deb 'https://example.com/a?x=1&y=2'", reimage.observability_command('https://example.com/a?x=1&y=2', 'a' * 64, '{}', ''))
 
 

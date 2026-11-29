@@ -275,21 +275,19 @@ def user_data_differences(stored, rendered):
 
 def bootstrap_check_command(volume_size):
     """Fail unless the re-imaged host finished cloud-init and shows what user-data sets up."""
-    # The root volume holds volume_size GiB; 1024 MiB and 5% go to the file system and its reserve.
+    # The 1024 MiB is /boot and /boot/efi; the 5% absorbs the file system's own metadata.
     minimum = int((volume_size * 1024 - 1024) * 0.95)
+    # Run by sh (dash) without pipefail: each check fails closed, so a command that fails or prints nothing cannot pass it.
+    # worker.env comes last so that the other checks can be driven by stubs without root.
     return '''set -eu
 # cloud-init exits non-zero for errors it recovered from too, so judge by the reported status.
 status=$(cloud-init status --wait --long 2>&1) || true
-if ! printf '%s\\n' "$status" | grep -qx 'status: done'; then
-  printf '%s\\n' "$status" >&2; exit 1
-fi
-size=$(df -BM --output=size / | tail -n 1 | tr -dc 0-9)
-if [ "$size" -lt ''' + str(minimum) + ''' ]; then
-  echo "root file system is $size MiB, below ''' + str(minimum) + '''" >&2; exit 1
-fi
-if [ -n "$(swapon --noheadings)" ]; then
-  echo 'swap is on' >&2; exit 1
-fi
+printf '%s\\n' "$status" | grep -qx 'status: done' || { printf '%s\\n' "$status" >&2; echo 'cloud-init did not finish with status: done' >&2; exit 1; }
+size=$(df -BM --output=size /) || { echo 'root file system: df failed' >&2; exit 1; }
+size=$(printf '%s\\n' "$size" | tail -n 1 | tr -dc 0-9)
+[ -n "$size" ] && [ "$size" -ge ''' + str(minimum) + ''' ] || { echo "root file system is '$size' MiB, not at least ''' + str(minimum) + '''" >&2; exit 1; }
+swaps=$(swapon --noheadings) || { echo 'swap: swapon failed' >&2; exit 1; }
+[ -z "$swaps" ] || { echo 'swap is on' >&2; exit 1; }
 systemctl is-active --quiet nftables || { echo 'nftables is not active' >&2; exit 1; }
 test -s /opt/judge/worker.env || { echo '/opt/judge/worker.env is missing or empty' >&2; exit 1; }
 echo "cloud-init done, root $size MiB"
