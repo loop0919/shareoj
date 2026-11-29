@@ -100,6 +100,7 @@ useNotificationPolling()
         <ul>
           <li><a href="https://x.com/share_oj" target="_blank" rel="noopener noreferrer">X（@share_oj） ↗</a></li>
           <li><a href="https://github.com/loop0919/shareoj" target="_blank" rel="noopener noreferrer">GitHub ↗</a></li>
+          <li><a href="https://github.com/sponsors/loop0919" target="_blank" rel="noopener noreferrer">GitHub Sponsors ↗</a></li>
         </ul>
       </nav>
     </footer>
