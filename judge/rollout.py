@@ -212,14 +212,44 @@ def read_published(config):
     return dict(current=published_pair(published['current']), previous=published_pair(published['previous'], nullable=True))
 
 
+def check_live(config, state):
+    """Refuse unless the rollout passed and its runtime digest is the one live on the API and the bridge."""
+    if state.get('status') != 'passed' or state.get('step') != 'complete':
+        raise ValueError('release cleanup requires a completed rollout')
+    if 'releaseSHA256' not in state or 'runtimeArchiveSHA256' not in state:
+        raise ValueError('rollout state lacks the release or runtime archive SHA-256; release cleanup skipped')
+    region = config['region']
+    if aws(region, 'sts', 'get-caller-identity')['Account'] != config['account']:
+        raise ValueError('wrong AWS account')
+    digest = state['runtimeDigest']
+    api = aws(region, 'lambda', 'get-function-configuration', '--function-name', config['api'])
+    bridge = aws(region, 'lambda', 'get-function-configuration', '--function-name', config['bridge'])
+    if api['Environment']['Variables'].get('JUDGE_CPP_IMAGE') != digest or \
+            bridge['Environment']['Variables'].get('JUDGE_RUNTIME_DIGEST') != digest:
+        raise ValueError('published runtime digest changed; release cleanup skipped')
+
+
+def worker_modified(config, release):
+    """LastModified of the live version of one release's worker archive."""
+    key = 'releases/' + release + '/worker.tar.gz'
+    versions = aws(config['region'], 's3api', 'list-object-versions', '--bucket', config['bucket'], '--prefix', key).get('Versions', [])
+    latest = [v for v in versions if v['Key'] == key and v['IsLatest']]
+    if len(latest) != 1:
+        raise ValueError('worker release ' + release + ' not found in S3; publication not recorded')
+    return latest[0]['LastModified']
+
+
 def record_published(config, state):
     """Record this rollout's release and runtime as current in S3, moving the one before it to previous."""
-    if aws(config['region'], 'sts', 'get-caller-identity')['Account'] != config['account']:
-        raise ValueError('wrong AWS account')
+    check_live(config, state)
     pair = dict(release=state['releaseSHA256'], runtime=state['runtimeArchiveSHA256'])
     published = read_published(config)
     if published and published['current'] == pair:
         return published
+    # Only going back to the previous version may demote a current release that was uploaded later.
+    if published and pair != published['previous'] and \
+            worker_modified(config, published['current']['release']) > worker_modified(config, pair['release']):
+        raise ValueError('a newer release is published; publication not recorded')
     published = dict(current=pair, previous=published['current'] if published else None)
     with tempfile.NamedTemporaryFile(mode='w') as file:
         json.dump(published, file)
@@ -230,17 +260,8 @@ def record_published(config, state):
 
 def prune_worker_releases(config, state):
     """Keep only the worker archives and runtime archives of the published and the previous version."""
-    if state.get('status') != 'passed' or state.get('step') != 'complete':
-        raise ValueError('release cleanup requires a completed rollout')
+    check_live(config, state)
     region, bucket = config['region'], config['bucket']
-    if aws(region, 'sts', 'get-caller-identity')['Account'] != config['account']:
-        raise ValueError('wrong AWS account')
-    digest = state['runtimeDigest']
-    api = aws(region, 'lambda', 'get-function-configuration', '--function-name', config['api'])
-    bridge = aws(region, 'lambda', 'get-function-configuration', '--function-name', config['bridge'])
-    if api['Environment']['Variables'].get('JUDGE_CPP_IMAGE') != digest or \
-            bridge['Environment']['Variables'].get('JUDGE_RUNTIME_DIGEST') != digest:
-        raise ValueError('published runtime digest changed; release cleanup skipped')
     published = read_published(config)
     if not published or published['current'] != dict(release=state['releaseSHA256'], runtime=state['runtimeArchiveSHA256']):
         raise ValueError('published.json does not record this rollout; release cleanup skipped')
@@ -253,8 +274,9 @@ def prune_worker_releases(config, state):
     archives = [v for v in versions if re.fullmatch(r'releases/[0-9a-f]{64}/worker\.tar\.gz|runtimes/[0-9a-f]{64}/runtime\.tar\.gz', v['Key'])]
     workers = [v for v in archives if v['Key'].startswith('releases/')]
     active = [v for v in workers if v['Key'] == key and v['IsLatest'] and v['VersionId'] == head['VersionId']]
-    if len(active) != 1 or any(v['Key'] not in keep and v['LastModified'] >= active[0]['LastModified'] for v in workers):
-        raise ValueError('worker release changed or a newer upload exists; release cleanup skipped')
+    # An unkept release or runtime uploaded since belongs to a rollout being prepared.
+    if len(active) != 1 or any(v['Key'] not in keep and v['LastModified'] >= active[0]['LastModified'] for v in archives):
+        raise ValueError('worker release changed or a newer release or runtime upload exists; release cleanup skipped')
     # Every published object must exist; deleting around a missing one means the record cannot be trusted.
     if not keep <= {v['Key'] for v in archives if v['IsLatest']}:
         raise ValueError('a published archive is missing; release cleanup skipped')
@@ -274,7 +296,11 @@ def cleanup_after_success(config, directory, state, strict=False):
     if state.get('releasePruned') or 'releaseSHA256' not in state:
         return
     try:
-        record_published(config, state)
+        # A run records once; a later or older run must not move the record back.
+        if not state.get('publishedRecorded'):
+            record_published(config, state)
+            state['publishedRecorded'] = True
+            save(directory / 'state.json', state)
         count, size = prune_worker_releases(config, state)
     except Exception as error:
         state['releasePruneError'] = str(error)
