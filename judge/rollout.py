@@ -1309,8 +1309,10 @@ def check_rolling_config(config):
 def presign(config, key):
     """A one-hour download URL for an object of the release bucket, on the dual-stack endpoint the IPv6-only hosts reach."""
     region = config['region']
-    return run('aws', 's3', 'presign', 's3://' + config['bucket'] + '/' + key, '--region', region,
-               '--endpoint-url', 'https://s3.dualstack.' + region + '.amazonaws.com', '--expires-in', '3600').strip()
+    # Not through run(), which keeps child output in commands.log: the URL carries the caller's session token.
+    return subprocess.check_output(['aws', 's3', 'presign', 's3://' + config['bucket'] + '/' + key, '--region', region,
+                                    '--endpoint-url', 'https://s3.dualstack.' + region + '.amazonaws.com', '--expires-in', '3600'],
+                                   text=True).strip()
 
 
 def terraform_output(name):
@@ -1375,6 +1377,20 @@ def reimage_hosts(config, directory, state, nodes, label, untag=False):
         # is sent.
         ssm_step(directory, 'reimage-agent-' + node, config, [node], lambda run_id, node=node: reimage.observability_command(
             presign(config, agent['key']), agent['sha256'], agents[names[node]], installer))
+
+
+def finish_interrupted_swaps(config, directory, state):
+    """Finish each swap a stopped run left halfway, before ensure_pool starts the pool and preflight asks SSM about it.
+
+    A stop between the detach and the attach leaves a host without a root volume, which EC2 cannot start, so the run
+    would never reach its own swap again. A host is recorded only once its worker is stopped, and swap_in returns at
+    once for a host it started, so no host that may judge is touched.
+    """
+    hosts = state.get('reimage', {}).get('hosts', {})
+    persist = functools.partial(save, directory / 'state.json', state)
+    for node in [node for node, host in hosts.items() if not host['started']]:
+        # The first burst's digest tag stays off, so the bridge never starts it as a published host meanwhile.
+        reimage.swap_in(config, state, node, persist, untag=node == state.get('firstHost'))
 
 
 def plan_gate(directory):
@@ -1449,7 +1465,7 @@ def rolling(config, directory, state):
         aws(region, 'cloudwatch', 'disable-alarm-actions', '--alarm-names', *config['worker_alarms'])
         # Burst workers start at boot with the old digest; keep every burst out of the queue from here on.
         ssm_step(directory, 'hold-bursts', config, bursts, stop_command)
-        if config.get('reimage'):
+        if 'reimage' in config:
             if not state.get('firstReimaged'):
                 # The first burst's worker is stopped; the primaries judge on the old environment meanwhile.
                 checkpoint(directory, state, 'reimage-first')
@@ -1470,7 +1486,7 @@ def rolling(config, directory, state):
         try:
             switch(config, directory, state, first, rest, verification)
         except NothingToSwitch:
-            if config.get('reimage'):
+            if 'reimage' in config:
                 # A new root volume always changes the package list. Put back as unchanged, the burst would judge on a
                 # disk the published digest does not describe, and its original volume would be left behind.
                 raise ValueError('the prepared runtime digest equals the published one although the first burst has a new '
@@ -1480,7 +1496,7 @@ def rolling(config, directory, state):
         checkpoint(directory, state, 'prepare-rest', switched=True)
     digest = state['runtimeDigest']
     aws(region, 'ec2', 'create-tags', '--resources', *config['nodes'], '--tags', 'Key=JudgeMaintenanceHoldUntil,Value=' + hold_time(ROLLING_HOLD))
-    if config.get('reimage') and not state.get('restReimaged'):
+    if 'reimage' in config and not state.get('restReimaged'):
         # The old workers are stopped; the first burst judges alone on the new environment meanwhile, as without a swap.
         checkpoint(directory, state, 'reimage-rest')
         reimage_hosts(config, directory, state, rest, 'rest')
@@ -1496,19 +1512,25 @@ def rolling(config, directory, state):
     config = publish_rolling_runtimes(config, directory, state)
     report = api_smoke(config, directory, config['nodes'])
     restore_alarms(config, state)
-    if config.get('reimage'):
+    volumes = {}
+    if 'reimage' in config:
         # The original volumes stay until every host has judged through the public API. A failed switch watch keeps
         # none: the rollout itself is done.
         checkpoint(directory, state, 'delete-old-volumes')
         reimage.delete_old_volumes(config, state, functools.partial(save, directory / 'state.json', state))
+        # A kept original still costs as much as the disk it replaced, so the finished run names it.
+        kept = state['reimage'].get('kept', {})
+        for volume_id, reason in sorted(kept.items()):
+            print('old root volume kept: ' + volume_id + ' (' + reason + ')', flush=True)
+        volumes = dict(oldVolumesDeleted=list(state['reimage'].get('deleted', [])), oldVolumesKept=dict(kept))
     checkpoint(directory, state, 'refresh-state')
     refresh_terraform(directory)
     released = release_hold(config)
     if state.get('switchWatchFailed'):
         # The rollout itself is done, but it must not be reported as passed.
-        checkpoint(directory, state, 'switch-watch-failed', apiReport=str(report), maintenanceHoldReleased=released)
+        checkpoint(directory, state, 'switch-watch-failed', apiReport=str(report), maintenanceHoldReleased=released, **volumes)
         raise ValueError(watch_failed_message(state))
-    checkpoint(directory, state, 'complete', status='passed', apiReport=str(report), maintenanceHoldReleased=released)
+    checkpoint(directory, state, 'complete', status='passed', apiReport=str(report), maintenanceHoldReleased=released, **volumes)
 
 
 REVERT_WINDOW = 'revert is only possible between the lane switch and the old worker stop'
@@ -1741,7 +1763,8 @@ def main():
     args = parser.parse_args()
     os.chdir(ROOT)
     config = json.loads(args.config.read_text())
-    if config.get('reimage') and args.action in ('prepare', 'finish', 'run'):
+    # Present, not truthy: an empty or null block is refused here, and by check_config for rolling.
+    if 'reimage' in config and args.action in ('prepare', 'finish', 'run'):
         # Only rolling swaps root volumes. Refused before anything is read or saved, so that a maintenance rollout
         # never passes on the disks it was configured to replace.
         raise ValueError('reimage is only for rolling')
@@ -1813,8 +1836,9 @@ def main():
             if args.action == 'rolling':
                 # A configuration rolling refuses must not start the stopped bursts with a 6-hour hold first.
                 check_rolling_config(config)
-                if config.get('reimage'):
+                if 'reimage' in config:
                     reimage_preflight(config)
+                    finish_interrupted_swaps(config, directory, state)
             save(state_path, state)
             ensure_pool(config, ROLLING_HOLD if args.action == 'rolling' else 4 * 3600)
             if args.action == 'rolling':
