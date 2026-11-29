@@ -59,6 +59,8 @@ class FakeEC2:
     def __init__(self):
         self.instances, self.volumes, self.calls = {}, {}, []
         self.fail_at, self.fail_after, self.created = None, False, 0
+        # How many of the next create-volume calls give a volume EC2 then fails to make.
+        self.failing_creates = 0
 
     def add_instance(self, node, tags=None, zone=ZONE):
         self.instances[node] = dict(State='running', Zone=zone, RootDeviceName=DEVICE, Devices={}, Tags=dict(tags or {}))
@@ -177,7 +179,9 @@ class FakeEC2:
         encrypted = '--encrypted' in parsed
         self.volumes[volume_id] = dict(Size=int(parsed['--size'][0]), VolumeType=parsed.get('--volume-type', ['gp2'])[0],
                                        Encrypted=encrypted, KmsKeyId=parsed.get('--kms-key-id', [DEFAULT_KEY if encrypted else None])[0],
-                                       AvailabilityZone=parsed['--availability-zone'][0], SnapshotId=SNAPSHOT, State='creating', Tags=tags)
+                                       AvailabilityZone=parsed['--availability-zone'][0], SnapshotId=SNAPSHOT,
+                                       State='error' if self.failing_creates else 'creating', Tags=tags)
+        self.failing_creates = max(self.failing_creates - 1, 0)
         return self.volume_view(volume_id)
 
     def create_tags(self, *args):
@@ -257,7 +261,8 @@ class FakeEC2:
         volume_id, = options(args)['--volume-id']
         if volume_id not in self.volumes:
             refuse('InvalidVolume.NotFound')
-        if self.volumes[volume_id]['State'] != 'available':
+        # A volume EC2 failed to make can only be deleted.
+        if self.volumes[volume_id]['State'] not in ('available', 'error'):
             refuse('VolumeInUse' if self.volumes[volume_id]['State'] == 'in-use' else 'IncorrectState')
         del self.volumes[volume_id]
         return {}
@@ -451,6 +456,204 @@ class ReimageTests(unittest.TestCase):
                 if 'stop-instances' not in applied:
                     # A host swap_in never stopped is not stopped to be put back.
                     self.assertNotIn('stop-instances', self.operations()[index + 1:])
+
+    def run_tags(self, role='new'):
+        return dict(JudgeReimageRun=RUN, JudgeReimageHost=NODE, JudgeReimageRole=role)
+
+    def record(self, **values):
+        return dict(dict(old=OLD, new=None, device=DEVICE, swapped=False, started=False), **values)
+
+    def assert_swapped_onto(self, new):
+        self.assertEqual(self.fake.instances[NODE]['Devices'], {DEVICE: dict(VolumeId=new, Status='attached', DeleteOnTermination=True)})
+        self.assertEqual(self.fake.instances[NODE]['State'], 'running')
+        self.assertEqual(self.saved['reimage']['hosts'], {NODE: self.record(new=new, swapped=True, started=True)})
+        self.assertEqual(set(self.fake.volumes), {OLD, new})
+
+    def test_a_new_volume_ec2_failed_to_make_is_replaced_before_the_host_is_stopped(self):
+        failed = 'vol-0123456789abcdef9'
+        # Found by its ID in the record (a resumed run), and by its tags alone (the run died before saving the ID).
+        for recorded in (failed, None):
+            with self.subTest(recorded=recorded):
+                self.reset()
+                self.fake.add_volume(failed, size=34, tags={**OLD_TAGS, **self.run_tags()})
+                self.fake.volumes[failed]['State'] = 'error'
+                self.saved['reimage']['hosts'][NODE] = self.record(new=recorded)
+                self.call(reimage.swap_in, NODE, untag=True)
+                new, = set(self.fake.volumes) - {OLD}
+                self.assertNotEqual(new, failed)
+                self.assert_swapped_onto(new)
+                calls = self.fake.calls
+                made = self.operations().index('create-volume')
+                # The failed volume goes, and another is made and available, before the tag comes off or the host stops.
+                self.assertLess(calls.index(('delete-volume', '--volume-id', failed)), made)
+                ready = calls.index(('wait', 'volume-available', '--filters', 'Name=volume-id,Values=' + new))
+                untagged = calls.index(('delete-tags', '--resources', NODE, '--tags', 'Key=JudgeInstalledDigest'))
+                self.assertLess(made, ready)
+                self.assertLess(ready, untagged)
+                self.assertLess(untagged, self.operations().index('stop-instances'))
+
+    def test_a_volume_that_fails_while_it_is_made_leaves_the_host_running(self):
+        self.fake.failing_creates = 1
+        with self.assertRaisesRegex(ValueError, 'is error'):
+            self.call(reimage.swap_in, NODE, untag=True)
+        # Nothing was taken from the host: it runs on its own disk and keeps its digest tag.
+        self.assertNotIn('stop-instances', self.operations())
+        self.assertEqual(self.fake.instances[NODE]['State'], 'running')
+        self.assertEqual(self.fake.instances[NODE]['Tags']['JudgeInstalledDigest'], DIGEST)
+        self.assertEqual(self.fake.instances[NODE]['Devices'][DEVICE]['VolumeId'], OLD)
+        # The next pass makes another volume and finishes the swap.
+        self.call(reimage.swap_in, NODE, untag=True)
+        self.assertEqual(self.fake.created, 2)
+        new, = set(self.fake.volumes) - {OLD}
+        self.assert_swapped_onto(new)
+
+    def test_a_volume_being_deleted_is_not_adopted(self):
+        going = 'vol-0123456789abcdef9'
+        self.fake.add_volume(going, size=34, tags={**OLD_TAGS, **self.run_tags()})
+        self.fake.volumes[going]['State'] = 'deleting'
+        self.saved['reimage']['hosts'][NODE] = self.record()
+        self.call(reimage.swap_in, NODE)
+        self.assertEqual(self.fake.created, 1)
+        new, = set(self.fake.volumes) - {OLD, going}
+        self.assertEqual(self.fake.instances[NODE]['Devices'][DEVICE]['VolumeId'], new)
+        self.assertFalse(any(going in call for call in self.fake.calls if call[0] != 'describe-volumes'))
+
+    def test_a_new_volume_in_use_elsewhere_stops_the_swap_before_the_host(self):
+        other, taken = 'i-0123456789abcdef1', 'vol-0123456789abcdef9'
+        self.fake.add_instance(other)
+        self.fake.add_volume(taken, size=34, tags=self.run_tags(), node=other, device='/dev/sdf')
+        self.saved['reimage']['hosts'][NODE] = self.record(new=taken)
+        before = self.ec2()
+        with self.assertRaisesRegex(ValueError, 'is in-use'):
+            self.call(reimage.swap_in, NODE, untag=True)
+        self.assertEqual(self.ec2(), before)
+
+    def test_a_root_this_run_did_not_record_is_refused_before_anything_changes(self):
+        stranger = 'vol-0123456789abcdef9'
+        self.saved['reimage']['hosts'][NODE] = self.record(old=stranger)
+        self.fake.add_volume(stranger)
+        before = self.ec2()
+        with self.assertRaisesRegex(ValueError, 'did not record'):
+            self.call(reimage.swap_in, NODE, untag=True)
+        self.assertEqual(self.ec2(), before)
+        self.assertEqual(set(self.operations()), {'describe-instances'})
+
+    def test_a_resume_from_any_call_replaces_a_failed_volume_once(self):
+        failed = 'vol-0123456789abcdef9'
+
+        def start():
+            self.reset()
+            self.fake.add_volume(failed, size=34, tags={**OLD_TAGS, **self.run_tags()})
+            self.fake.volumes[failed]['State'] = 'error'
+            self.saved['reimage']['hosts'][NODE] = self.record(new=failed)
+        start()
+        self.call(reimage.swap_in, NODE, untag=True)
+        expected, calls = (self.ec2(), self.saved), self.operations()
+        for index, after in self.interrupted(len(calls)):
+            with self.subTest(index=index, call=calls[index], after=after):
+                start()
+                self.fake.fail_at, self.fake.fail_after = index, after
+                with self.assertRaises(Crash):
+                    self.call(reimage.swap_in, NODE, untag=True)
+                self.fake.fail_at = None
+                self.call(reimage.swap_in, NODE, untag=True)
+                self.assertEqual((self.ec2(), self.saved), expected)
+                self.assertEqual(self.fake.created, 1)
+
+    def discarded(self):
+        """What discard_new leaves: the host stopped without the new volume, and its record as before the swap."""
+        self.assertEqual(self.fake.instances[NODE]['State'], 'stopped')
+        self.assertEqual(set(self.fake.volumes), {OLD})
+        self.assertEqual(self.saved['reimage']['hosts'], {NODE: self.record()})
+        # The original volume is never detached, attached, deleted or retagged by a discard.
+        self.assertFalse([call for call in self.fake.calls if OLD in ' '.join(call) and not call[0].startswith('describe')
+                          and call[0] != 'wait'])
+
+    def test_discard_new_takes_the_new_volume_off_and_deletes_it(self):
+        self.call(reimage.swap_in, NODE, untag=True)
+        first, = set(self.fake.volumes) - {OLD}
+        old = copy.deepcopy(self.fake.volumes[OLD])
+        swapped = copy.deepcopy((self.fake, self.saved))
+        self.fake.calls.clear()
+        self.call(reimage.discard_new, NODE)
+        self.discarded()
+        # The host is left without a root volume; its original stays as the swap left it, for delete-old-volumes.
+        self.assertEqual(self.fake.instances[NODE]['Devices'], {})
+        self.assertEqual(self.fake.volumes[OLD], old)
+        self.assertEqual(self.operations().index('stop-instances') < self.operations().index('detach-volume')
+                         < self.operations().index('delete-volume'), True)
+        expected, calls = (self.ec2(), self.saved), self.operations()
+        # Repeating it changes nothing more.
+        self.fake.calls.clear()
+        self.call(reimage.discard_new, NODE)
+        self.assertEqual((self.ec2(), self.saved), expected)
+        self.assertFalse({'stop-instances', 'detach-volume', 'delete-volume'} & set(self.operations()))
+        for index, after in self.interrupted(len(calls)):
+            with self.subTest(index=index, call=calls[index], after=after):
+                self.fake, self.saved = copy.deepcopy(swapped)
+                self.fake.calls.clear()
+                self.fake.fail_at, self.fake.fail_after = index, after
+                with self.assertRaises(Crash):
+                    self.call(reimage.discard_new, NODE)
+                self.fake.fail_at = None
+                self.call(reimage.discard_new, NODE)
+                self.assertEqual((self.ec2(), self.saved), expected)
+                self.discarded()
+        # The next swap makes and attaches a fresh volume.
+        self.fake, self.saved = copy.deepcopy(swapped)
+        self.call(reimage.discard_new, NODE)
+        self.call(reimage.swap_in, NODE, untag=True)
+        second, = set(self.fake.volumes) - {OLD}
+        self.assertNotEqual(second, first)
+        self.assert_swapped_onto(second)
+        self.assertEqual(self.fake.volumes[OLD], old)
+
+    def test_discard_new_after_an_interrupted_swap_in_lets_the_swap_start_over(self):
+        self.call(reimage.swap_in, NODE, untag=True)
+        calls = self.operations()
+        for index, after in self.interrupted(len(calls)):
+            with self.subTest(index=index, call=calls[index], after=after):
+                self.reset()
+                self.fake.fail_at, self.fake.fail_after = index, after
+                with self.assertRaises(Crash):
+                    self.call(reimage.swap_in, NODE, untag=True)
+                self.fake.fail_at = None
+                recorded = NODE in self.saved['reimage']['hosts']
+                before = self.ec2()
+                self.fake.calls.clear()
+                self.call(reimage.discard_new, NODE)
+                if recorded:
+                    self.discarded()
+                else:
+                    # A host without a record was never touched by the swap, and is left alone.
+                    self.assertEqual((self.ec2(), self.fake.calls), (before, []))
+                self.call(reimage.swap_in, NODE, untag=True)
+                new, = set(self.fake.volumes) - {OLD}
+                self.assert_swapped_onto(new)
+                self.assertEqual(self.fake.volumes[OLD]['State'], 'available')
+
+    def test_swap_back_after_a_discard_restores_the_host(self):
+        # The operator gives the run up after a redo: reimage-restore still finds the original volume.
+        original = self.ec2()
+        self.call(reimage.swap_in, NODE)
+        self.call(reimage.discard_new, NODE)
+        self.call(reimage.swap_back, NODE)
+        self.assertEqual(self.ec2(), original)
+        self.assertEqual(self.saved['reimage']['hosts'], {})
+
+    def test_discard_new_refuses_a_volume_it_must_not_delete(self):
+        other, taken = 'i-0123456789abcdef1', 'vol-0123456789abcdef9'
+        self.fake.add_instance(other)
+        self.fake.add_volume(taken, size=34, node=other, device='/dev/sdf')
+        # A record that names the original volume as the new one, and a new volume another host uses.
+        for new, message in ((OLD, 'original'), (taken, 'in-use')):
+            with self.subTest(new=new):
+                self.saved['reimage']['hosts'][NODE] = self.record(new=new)
+                with self.assertRaisesRegex(ValueError, message):
+                    self.call(reimage.discard_new, NODE)
+                self.assertEqual(set(self.fake.volumes), {OLD, taken})
+                self.assertNotIn('delete-volume', self.operations())
+                self.assertNotIn('detach-volume', self.operations())
 
     def test_start_run_fixes_the_ami_and_the_snapshot_once(self):
         self.saved = {}

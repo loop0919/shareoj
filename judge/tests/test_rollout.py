@@ -939,15 +939,15 @@ class RolloutTests(PublishedFixture, unittest.TestCase):
         _, _, events, _, _ = self.run_finish()
         self.assertIn(('healthy', None), events)
 
-    def run_main(self, root, action, config, state=None, patches=None):
-        """Run main() for `action` with the AWS account check passing; returns (stdout, the aws mock)."""
+    def run_main(self, root, action, config, state=None, patches=None, options=()):
+        """Run main() for `action` (with further command-line `options`) against the fakes in `patches`; returns stdout."""
         config_path = root / 'config.json'
         config_path.write_text(json.dumps(config))
         directory = root / 'run'
         directory.mkdir(exist_ok=True)
         if state is not None:
             (directory / 'state.json').write_text(json.dumps(state))
-        argv = ['rollout.py', action, '--config', str(config_path), '--run-dir', str(directory)]
+        argv = ['rollout.py', action, '--config', str(config_path), '--run-dir', str(directory), *options]
         with contextlib.ExitStack() as stack:
             for patcher in (patch.object(sys, 'argv', argv), patch.object(rollout, 'ROOT', root), patch.object(rollout.os, 'chdir'),
                             patch.object(rollout, 'LOG_DIRECTORY', None)):
@@ -1138,6 +1138,12 @@ class RollingTests(PublishedFixture, unittest.TestCase):
                 persist()
             events.append(('swap-back', node))
 
+        def discard_new(config, state, node, persist):
+            # Like reimage.discard_new: the record goes back to what it was before the swap, and is saved.
+            state['reimage']['hosts'][node].update(new=None, swapped=False, started=False)
+            persist()
+            events.append(('discard', node))
+
         fakes = dict(
             preflight=lambda c: events.append(('preflight',)), pool_bursts=lambda c: [self.first, self.other], aws=aws,
             update_env=update_env, deploy_bridge=lambda *a, **k: events.append(('bridge-code',)),
@@ -1158,7 +1164,7 @@ class RollingTests(PublishedFixture, unittest.TestCase):
             plan_gate=lambda d: events.append(('plan-gate',)), reimage_preflight=lambda c: events.append(('reimage-preflight',)),
             **{'reimage.start_run': lambda c, s, persist: s.setdefault('reimage', dict(run='r', hosts={})),
                'reimage.delete_old_volumes': lambda c, s, persist: events.append(('delete-old',)) or [],
-               'reimage.swap_back': swap_back},
+               'reimage.swap_back': swap_back, 'reimage.discard_new': discard_new},
             # By default the watcher is silent and passes; `watch` replaces any of these.
             **{'start_watch': lambda c, d, s: object(), 'stop_watch': lambda h, d: dict(status='passed', maxWaitMs=1200),
                'collect_stale_watch': lambda c, d, s: None, 'wait_for_baseline': lambda h, d: None,
@@ -3067,3 +3073,176 @@ class RollingTests(PublishedFixture, unittest.TestCase):
                 with patch.object(rollout, 'aws', side_effect=s3), self.assertRaisesRegex(ValueError, 'liveAt'):
                     rollout.cleanup_after_success(config, Path(name), state, strict=True)
                 self.assertEqual((deleted, written), ([], []))
+
+    def run_redo(self, directory, node, events=None, **kwargs):
+        return self.run_rolling({}, events, directory=directory, reimage=self.reimage,
+                                action=lambda config, directory, state: rollout.redo(config, directory, state, node), **kwargs)
+
+    def failed_swap(self, directory, label):
+        """A reimage rolling stopped inside the swap of the `label` hosts: their checks ran and did not pass."""
+        def reimage_hosts(config, directory, state, nodes, phase, untag=False):
+            for node in nodes:
+                state['reimage']['hosts'][node] = dict(old='vol-old', new='vol-new', device='/dev/sda1', swapped=True, started=True)
+            rollout.save(directory / 'state.json', state)
+            if phase == label:
+                for name in ['reimage-check-' + phase] + ['reimage-agent-' + node for node in nodes[:1]]:
+                    (directory / name).mkdir()
+                    (directory / name / 'receipt.json').write_text('{}')
+                raise RuntimeError('reimage-check-' + phase + ' did not finish')
+        state, live = {}, self.live_lambdas()
+        with self.assertRaisesRegex(RuntimeError, 'did not finish'):
+            self.run_rolling(state, live=live, directory=directory, reimage=self.reimage, extra=dict(reimage_hosts=reimage_hosts))
+        self.assertEqual(state['step'], 'reimage-' + label)
+        return state, live
+
+    def set_aside(self, directory, name):
+        return sorted(path.name.split('.redo-')[0] for path in directory.iterdir() if path.name.startswith(name + '.redo-'))
+
+    def test_redo_discards_the_new_volume_of_a_host_that_failed_its_swap(self):
+        rest = (self.primary, self.other)
+        for label, node in (('first', self.first), ('rest', self.primary), ('rest', self.other)):
+            with self.subTest(label=label, node=node), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                state, live = self.failed_swap(directory, label)
+                agent = 'reimage-agent-' + (self.first if label == 'first' else self.primary)
+                lambdas = json.loads(json.dumps(live))
+                state, events = self.run_redo(directory, node, live=live)
+                # Only the named host loses its new volume; neither the bridge nor any worker is touched.
+                self.assertEqual(events, [('discard', node)])
+                self.assertEqual(live, lambdas)
+                self.assertEqual(state['reimage']['hosts'][node], dict(old='vol-old', new=None, device='/dev/sda1', swapped=False, started=False))
+                self.assertEqual(json.loads((directory / 'state.json').read_text()), state)
+                self.assertEqual(state['step'], 'reimage-' + label)
+                # The phase's check, and this host's agent installation, are sent again by the resumed run.
+                self.assertFalse((directory / ('reimage-check-' + label)).exists())
+                self.assertEqual(self.set_aside(directory, 'reimage-check-' + label), ['reimage-check-' + label])
+                self.assertEqual((directory / agent).exists(), not agent.endswith(node))
+                self.assertEqual(self.set_aside(directory, agent), [agent] if agent.endswith(node) else [])
+                # Repeating it is harmless, and the resumed rolling goes through the phase again and passes.
+                self.run_redo(directory, node, live=live)
+                state, events = self.run_rolling({}, live=live, directory=directory, reimage=self.reimage)
+                self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
+                self.assertIn(('reimage', label, (self.first,) if label == 'first' else rest, label == 'first'), events)
+                self.assertTrue(state['firstReimaged'] and state['restReimaged'])
+
+    def test_redo_clears_the_mark_of_a_finished_phase(self):
+        # Stopped between the save of the mark and the next step: the phase must run again for the fresh volume.
+        for label, node, mark in (('first', self.first, 'firstReimaged'), ('rest', self.other, 'restReimaged')):
+            with self.subTest(label), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                state, live = self.failed_swap(directory, label)
+                rollout.save(directory / 'state.json', dict(json.loads((directory / 'state.json').read_text()), **{mark: True}))
+                state, _ = self.run_redo(directory, node, live=live)
+                self.assertNotIn(mark, state)
+                self.assertNotIn(mark, json.loads((directory / 'state.json').read_text()))
+
+    def test_redo_refuses_every_run_that_does_not_stand_at_the_swap_of_the_named_host(self):
+        record = dict(old='vol-old', new='vol-new', device='/dev/sda1', swapped=True, started=True)
+        hosts = {self.first: record, self.primary: record, self.other: record}
+        at_rest = dict(firstHost=self.first, step='reimage-rest', status='failed', switched=True, digestSwitched=True,
+                       laneSwitchAttempted=True, reimage=dict(run='r', hosts=hosts))
+        at_first = dict(firstHost=self.first, step='reimage-first', status='failed', reimage=dict(run='r', hosts={self.first: record}))
+        refused = [
+            # Runs that are over, or are being put back.
+            *[(dict(at_rest, status=status), self.primary, 'ended as ' + status) for status in ('passed', 'reverted', 'restored', 'unchanged')],
+            (dict(at_first, restoreStarted=True), self.first, 'restored or reverted'),
+            (dict(at_rest, revertStarted=True), self.primary, 'restored or reverted'),
+            # No record for the host: a run without reimage, a host that was not swapped, an unknown host.
+            ({key: value for key, value in at_rest.items() if key != 'reimage'}, self.primary, 'no root volume swap'),
+            (at_first, self.primary, 'no root volume swap'),
+            (at_rest, 'i-0123456789abcdef9', 'no root volume swap'),
+            # The first burst only at reimage-first and before any switch attempt; it judges for everyone afterwards.
+            (at_rest, self.first, 'stands at'),
+            (dict(at_first, laneSwitchAttempted=True), self.first, 'stands at'),
+            (dict(at_first, digestSwitched=True), self.first, 'stands at'),
+            # The other hosts only at reimage-rest.
+            (dict(at_first, reimage=dict(run='r', hosts=hosts)), self.primary, 'stands at'),
+            *[(dict(at_rest, step=step), self.primary, 'stands at') for step in (
+                'prepare-first', 'reimage-plan', 'switch-lane', 'drain-previous', 'prepare-rest', 'start-rest', 'api-smoke',
+                'delete-old-volumes', 'switch-watch-failed', 'complete')],
+        ]
+        for saved, node, message in refused:
+            with self.subTest(step=saved['step'], status=saved['status'], node=node, message=message), tempfile.TemporaryDirectory() as name:
+                directory, events = Path(name), []
+                rollout.save(directory / 'state.json', saved)
+                (directory / 'reimage-check-rest').mkdir()
+                before = (directory / 'state.json').read_text()
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_redo(directory, node, events)
+                self.assertEqual(events, [])
+                self.assertEqual((directory / 'state.json').read_text(), before)
+                self.assertEqual(sorted(path.name for path in directory.iterdir()), ['reimage-check-rest', 'state.json'])
+
+    def test_redo_refuses_a_phase_whose_os_update_was_sent(self):
+        # Every host of the phase passed its swap by then; a fresh volume would be left without the update and the worker.
+        with tempfile.TemporaryDirectory() as name:
+            directory, events = Path(name), []
+            self.failed_swap(directory, 'rest')
+            rollout.save(directory / 'state.json', dict(json.loads((directory / 'state.json').read_text()), restReimaged=True))
+            (directory / 'os-rest').mkdir()
+            before = (directory / 'state.json').read_text()
+            with self.assertRaisesRegex(ValueError, 'os-rest'):
+                self.run_redo(directory, self.primary, events)
+            self.assertEqual(events, [])
+            self.assertEqual((directory / 'state.json').read_text(), before)
+            self.assertTrue((directory / 'reimage-check-rest').exists())
+
+    def test_after_a_redo_the_resumed_run_swaps_the_host_afresh(self):
+        node, config = test_reimage.NODE, test_reimage.CONFIG
+        fake = test_reimage.FakeEC2()
+        fake.add_instance(node, tags={'Name': 'judge-dev-judge-primary', 'JudgeInstalledDigest': test_reimage.DIGEST})
+        fake.add_volume(test_reimage.OLD, tags=test_reimage.OLD_TAGS, node=node)
+        with tempfile.TemporaryDirectory() as name, patch.object(rollout.reimage, 'aws', fake), contextlib.redirect_stdout(io.StringIO()) as printed:
+            directory = Path(name)
+            state = dict(firstHost='i-0123456789abcdef1', step='reimage-rest', status='failed', switched=True,
+                         reimage=dict(run=test_reimage.RUN, ami=test_reimage.AMI, snapshot=test_reimage.SNAPSHOT, hosts={}))
+            persist = lambda: rollout.save(directory / 'state.json', state)
+            # The swap itself finished, but the host never came back: user data failed before it configured the SSM agent.
+            rollout.reimage.swap_in(config, state, node, persist)
+            first = state['reimage']['hosts'][node]['new']
+            original = json.loads(json.dumps(fake.volumes[test_reimage.OLD]))
+            rollout.redo(config, directory, state, node)
+            self.assertEqual((fake.instances[node]['State'], fake.instances[node]['Devices']), ('stopped', {}))
+            self.assertEqual(set(fake.volumes), {test_reimage.OLD})
+            self.assertIn('rolling', printed.getvalue())
+            # What main does next for the resumed rolling, before it starts the pool.
+            state = json.loads((directory / 'state.json').read_text())
+            rollout.finish_interrupted_swaps(config, directory, state)
+            host = state['reimage']['hosts'][node]
+            self.assertTrue(host['swapped'] and host['started'])
+            self.assertNotEqual(host['new'], first)
+            self.assertEqual(json.loads((directory / 'state.json').read_text())['reimage']['hosts'][node], host)
+        self.assertEqual(fake.instances[node]['State'], 'running')
+        self.assertEqual(fake.instances[node]['Devices'], {test_reimage.DEVICE: dict(VolumeId=host['new'], Status='attached', DeleteOnTermination=True)})
+        # The original volume was never touched: it waits for delete-old-volumes with this run's tags.
+        self.assertEqual(fake.volumes[test_reimage.OLD], original)
+        # A rest host keeps its digest tag: the bridge does not start it while it publishes another digest.
+        self.assertEqual(fake.instances[node]['Tags']['JudgeInstalledDigest'], test_reimage.DIGEST)
+
+    def test_main_redoes_without_rollout_checks_and_needs_the_node(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            # The artifacts are gone: a redo uses neither, like a restore.
+            config = dict(account='123', region='test', api='api', release=str(root / 'gone'), bridge_package=str(root / 'gone'),
+                          pool='judge-dev', request_queue_b='qb', reimage=self.reimage)
+            saved = dict(firstHost=self.first, reimage=dict(run='r', hosts={self.primary: dict(swapped=True, started=True)}),
+                         step='reimage-rest', status='failed', error='EC2 pool hosts did not come online in SSM')
+            state_path, calls = root / 'run/state.json', []
+            fakes = dict(aws=lambda *a: calls.append(a[2]) or dict(Account='123'), ensure_pool=lambda c, hold: calls.append('pool'),
+                         preflight=lambda c: calls.append('preflight'), reimage_preflight=lambda c: calls.append('reimage-preflight'),
+                         finish_interrupted_swaps=lambda c, d, s: calls.append('finish-swaps'),
+                         redo=lambda c, d, s, node: calls.append(('redo', node)))
+            RolloutTests.run_main(self, root, 'reimage-redo', config, saved, fakes, ['--node', self.primary])
+            self.assertEqual(calls, ['get-caller-identity', ('redo', self.primary)])
+            # The run keeps its state for the rolling that resumes it, also when the redo is refused or stops.
+            self.assertEqual(json.loads(state_path.read_text()), saved)
+
+            def refuse(config, directory, state, node):
+                raise ValueError('refused')
+            with self.assertRaisesRegex(ValueError, 'refused'):
+                RolloutTests.run_main(self, root, 'reimage-redo', config, saved, dict(fakes, redo=refuse), ['--node', self.primary])
+            self.assertEqual(json.loads(state_path.read_text()), saved)
+            calls.clear()
+            with self.assertRaisesRegex(ValueError, '--node'):
+                RolloutTests.run_main(self, root, 'reimage-redo', config, saved, fakes)
+            self.assertEqual(calls, ['get-caller-identity'])

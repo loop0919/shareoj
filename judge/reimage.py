@@ -84,12 +84,20 @@ def wait_attached(region, volume_id):
 
 
 def find_new(region, run, node):
-    """The new volume this run made for the host, found by its tags when its ID was never saved."""
+    """The usable new volume this run made for the host, found by its tags when its ID was never saved.
+
+    A volume EC2 failed to make (error) is deleted and one on its way out (deleting) is passed over, so that neither
+    is ever attached; the caller then makes another.
+    """
     filters = ['Name=tag:' + key + ',Values=' + value for key, value in run_tags(run, node, 'new').items()]
     found = aws(region, 'ec2', 'describe-volumes', '--filters', *filters)['Volumes']
-    if len(found) > 1:
+    for volume in found:
+        if volume['State'] == 'error':
+            aws(region, 'ec2', 'delete-volume', '--volume-id', volume['VolumeId'])
+    usable = [volume for volume in found if volume['State'] not in ('error', 'deleting')]
+    if len(usable) > 1:
         raise ValueError(node + ' has several new volumes of this run')
-    return found[0]['VolumeId'] if found else None
+    return usable[0]['VolumeId'] if usable else None
 
 
 def create_volume(region, size, run, node, old):
@@ -105,6 +113,29 @@ def check_root(node, root, host, new):
     # Never detach a volume this run did not put there or take off.
     if root and root['VolumeId'] not in (host['old'], new):
         raise ValueError(node + ' has a root volume this run did not record')
+
+
+def ready_new(region, size, run, node, host, old, persist):
+    """Leave host['new'] naming an available volume of this run, made anew when the recorded one cannot be used.
+
+    Called while the host still has its original root: whatever fails here, the host was not stopped for it.
+    """
+    volume = host['new'] and describe_volume(region, host['new'])
+    if volume and volume['State'] in ('error', 'deleting'):
+        # Forgotten first, then deleted by its tags in find_new, so a crash in between does not keep its ID.
+        host['new'] = None
+        persist()
+    if not host['new']:
+        # A crash between create-volume and this save leaves a volume only its tags lead back to.
+        host['new'] = find_new(region, run, node) or create_volume(region, size, run, node, old)
+        persist()
+        volume = describe_volume(region, host['new'])
+    # Not listed yet means created a moment ago.
+    if not volume or volume['State'] == 'creating':
+        wait_available(region, host['new'])
+    elif volume['State'] != 'available':
+        raise ValueError('the new root volume ' + host['new'] + ' of ' + node + ' is ' + volume['State'] +
+                         '; the host was not stopped')
 
 
 def untag_volume(region, volume_id):
@@ -170,18 +201,20 @@ def swap_in(config, state, node, persist, untag=False):
         host = run['hosts'][node] = dict(old=root['VolumeId'], new=None, device=device, swapped=False, started=False)
         persist()
     if not host['swapped']:
+        instance = describe_instance(region, node)
+        root = mapped(instance, host['device'])
+        # Before anything changes, on every pass.
+        check_root(node, root, host, host['new'])
         old = describe_volume(region, host['old'])
-        if not host['new']:
-            # A crash between create-volume and this save leaves a volume only its tags lead back to.
-            host['new'] = find_new(region, run, node) or create_volume(region, size, run, node, old)
-            persist()
-        new = describe_volume(region, host['new'])
-        if not new or new['State'] == 'creating':
-            wait_available(region, host['new'])
+        # The new volume is ready before the host loses its tag or stops: a host is never taken down for a volume EC2
+        # could not make. Only a pass resumed after the attach finds the new volume on the host already.
+        if not (root and root['VolumeId'] == host['new']):
+            ready_new(region, size, run, node, host, old, persist)
         tags = run_tags(run, node, 'old')
         if any(tag_map(old).get(key) != value for key, value in tags.items()):
             aws(region, 'ec2', 'create-tags', '--resources', host['old'], '--tags',
                 *('Key=' + key + ',Value=' + value for key, value in tags.items()))
+        # Described again: the volume can take minutes, and the stop goes by the state of the host now.
         instance = describe_instance(region, node)
         # The bridge starts a stopped burst whose tag is the published digest; it must not start this one mid-swap.
         if untag and 'JudgeInstalledDigest' in tag_map(instance):
@@ -196,6 +229,43 @@ def swap_in(config, state, node, persist, untag=False):
         persist()
     start(region, node)
     host['started'] = True
+    persist()
+
+
+def discard_new(config, state, node, persist):
+    """Take the new root volume off a host whose swap failed and delete it, so that the next swap_in starts over.
+
+    The host is left stopped, without the new volume, and its record as before the swap. The original volume is
+    never touched: it stays where the swap left it. A host without a record is left alone. Safe to repeat.
+    """
+    region, run = config['region'], state['reimage']
+    host = run['hosts'].get(node)
+    if not host:
+        return
+    new = host['new'] or find_new(region, run, node)
+    if new == host['old']:
+        raise ValueError('the record of ' + node + ' names its original volume as the new one; nothing was changed')
+    instance = describe_instance(region, node)
+    root = mapped(instance, host['device'])
+    check_root(node, root, host, new)
+    stop(region, node, instance)
+    if root and root['VolumeId'] == new:
+        # A crash can leave the attachment in flight either way; let it settle.
+        if root['Status'] == 'attaching':
+            wait_attached(region, new)
+        if root['Status'] in ('attaching', 'attached'):
+            aws(region, 'ec2', 'detach-volume', '--volume-id', new)
+        wait_available(region, new)
+    volume = new and describe_volume(region, new)
+    if volume and volume['State'] == 'creating':
+        wait_available(region, new)
+        volume = describe_volume(region, new)
+    if volume and volume['State'] in ('available', 'error'):
+        aws(region, 'ec2', 'delete-volume', '--volume-id', new)
+    elif volume and volume['State'] != 'deleting':
+        raise ValueError('the new root volume ' + new + ' of ' + node + ' is ' + volume['State'] + '; it was not deleted')
+    # The record goes last: until then a repeated call finds the volume and finishes.
+    host.update(new=None, swapped=False, started=False)
     persist()
 
 
@@ -214,7 +284,7 @@ def swap_back(config, state, node, persist):
         stop(region, node, instance)
     attach_root(region, node, host['device'], host['old'], root)
     volume = new and describe_volume(region, new)
-    if volume:
+    if volume and volume['State'] != 'deleting':
         if volume['State'] == 'creating':
             wait_available(region, new)
         aws(region, 'ec2', 'delete-volume', '--volume-id', new)

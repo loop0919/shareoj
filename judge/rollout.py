@@ -1845,6 +1845,45 @@ def restore(config, directory, state):
     checkpoint(directory, state, 'restored', status='restored', maintenanceHoldReleased=release_hold(config))
 
 
+def redo(config, directory, state, node):
+    """Discard the new root volume of a host whose swap failed, so that the resumed rolling swaps it afresh.
+
+    The operator decides; nothing calls this automatically. It takes only a run that stands at the swap of the named
+    host: at reimage-first that is the first burst, whose worker hold-bursts stopped, and at reimage-rest every other
+    host, whose worker the switch stopped. A host that judges can therefore never be named. Safe to repeat.
+    """
+    # These checks read only the saved state and the run directory, so a refusal changes nothing.
+    if state.get('status') in ('passed', 'reverted', 'restored', 'unchanged'):
+        raise ValueError('this run ended as ' + state['status'] + '; reimage-redo takes only a run stopped at a root volume swap')
+    if state.get('restoreStarted') or state.get('revertStarted'):
+        raise ValueError('this run is being restored or reverted; finish that with reimage-restore or rolling-revert')
+    if node not in state.get('reimage', {}).get('hosts', {}):
+        raise ValueError('this run has no root volume swap of ' + node + '; there is nothing for reimage-redo to discard')
+    step, first = state.get('step'), state.get('firstHost')
+    if step == 'reimage-first' and node == first and not (state.get('laneSwitchAttempted') or state.get('digestSwitched')):
+        label, mark = 'first', 'firstReimaged'
+    elif step == 'reimage-rest' and node != first:
+        label, mark = 'rest', 'restReimaged'
+    else:
+        raise ValueError('reimage-redo takes the first burst while the run stands at reimage-first, before any lane switch, and '
+                         'another host while it stands at reimage-rest; this run stands at ' + str(step))
+    # The step stays reimage-rest while the swapped hosts are updated and installed. By then every host of the phase
+    # passed its swap, and a fresh volume would only collect those finished commands: no update, no worker.
+    if (directory / ('os-' + label)).exists():
+        raise ValueError('the OS update of this phase was sent (os-' + label + ' exists), so every host passed its swap; '
+                         'recover the failed step instead of the swap')
+    reimage.discard_new(config, state, node, functools.partial(save, directory / 'state.json', state))
+    # The resumed run must take the phase up again for the fresh volume.
+    state.pop(mark, None)
+    save(directory / 'state.json', state)
+    # A resumed SSM step only collects its saved commands, which ran on the discarded volume.
+    suffix = '.redo-' + str(time.time_ns())
+    for name in ('reimage-check-' + label, 'reimage-agent-' + node):
+        if (directory / name).exists():
+            (directory / name).rename(directory / (name + suffix))
+    print('the new root volume of ' + node + ' was discarded and the host is stopped; resume the run with rolling', flush=True)
+
+
 def runtime_archive_option(config):
     return ['--runtime-archive', config['runtime_archive']] if config.get('runtime_archive') else []
 
@@ -1877,7 +1916,9 @@ def require_runtime_object(config, state):
 def main():
     global LOG_DIRECTORY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'finish', 'run', 'prune', 'rolling', 'rolling-revert', 'reimage-restore'])
+    parser.add_argument('action', choices=['prepare', 'finish', 'run', 'prune', 'rolling', 'rolling-revert', 'reimage-restore',
+                                           'reimage-redo'])
+    parser.add_argument('--node', help='For reimage-redo: the instance whose new root volume is discarded')
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--run-dir', type=Path, required=True)
     parser.add_argument('--report', type=Path)
@@ -1936,6 +1977,14 @@ def main():
                     state.update(status='failed', error=str(error))
                     save(state_path, state)
                 raise
+            return
+        if args.action == 'reimage-redo':
+            # Like reimage-restore, it uses no artifact and starts no host: the named host may be unable to start, and
+            # an interrupted swap is discarded, not finished. A refusal changes nothing, and a redo that stops halfway is
+            # repeated with the same command; either way the run keeps its step for the rolling that resumes it.
+            if not args.node:
+                raise ValueError('--node is required for reimage-redo')
+            redo(config, directory, state, args.node)
             return
         if state.get('status') == 'unchanged':
             # Finished with nothing to switch and the pool put back. Repeating the command repeats the result without
