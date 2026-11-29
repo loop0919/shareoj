@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"judge/api/internal/database"
 )
 
 var (
@@ -88,25 +90,69 @@ func (s *Store) Get(ctx context.Context, owner string) (Profile, error) {
 	return p, err
 }
 
+// Save registers the profile at version 0, or replaces the version the caller read. A handle a suspension keeps is
+// taken. Changing the handle spends one of database.ConsumeHandleChange's changes; registering, keeping the handle,
+// and a save that fails spend none, since the charge rolls back with the transaction.
 func (s *Store) Save(ctx context.Context, owner, handle, avatar string, version int64, accounts Accounts) (Profile, error) {
-	var p Profile
-	var err error
-	if version == 0 {
-		p, err = scan(s.pool.QueryRow(ctx, `INSERT INTO user_profiles(owner_id,handle,avatar,accounts) VALUES ($1,$2,$3,$4) RETURNING `+columns, owner, handle, avatar, accounts))
-	} else {
-		p, err = scan(s.pool.QueryRow(ctx, `UPDATE user_profiles SET handle=$2,avatar=$3,accounts=$5,version=version+1 WHERE owner_id=$1 AND version=$4 AND deleted_at IS NULL RETURNING `+columns, owner, handle, avatar, version, accounts))
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Profile{}, err
 	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	p, err := save(ctx, tx, owner, handle, avatar, version, accounts)
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	switch {
+	case errors.As(err, &pgErr) && pgErr.Code == "23505":
 		if pgErr.ConstraintName == "user_profiles_handle_key" {
-			return p, ErrHandleTaken
+			return Profile{}, ErrHandleTaken
 		}
-		return p, ErrConflict
+		return Profile{}, ErrConflict
+	case errors.Is(err, pgx.ErrNoRows):
+		return Profile{}, ErrConflict
+	case err != nil:
+		return Profile{}, err
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return p, ErrConflict
+	return p, tx.Commit(ctx)
+}
+
+func save(ctx context.Context, tx pgx.Tx, owner, handle, avatar string, version int64, accounts Accounts) (Profile, error) {
+	if version == 0 {
+		if err := claim(ctx, tx, handle); err != nil {
+			return Profile{}, err
+		}
+		return scan(tx.QueryRow(ctx, `INSERT INTO user_profiles(owner_id,handle,avatar,accounts) VALUES ($1,$2,$3,$4) RETURNING `+columns, owner, handle, avatar, accounts))
 	}
-	return p, err
+	// The row lock puts this save after a suspension of the account, which locks the row first too. A stale version or
+	// a deleted account fails here, before the handle's lock and the charge.
+	var current string
+	if err := tx.QueryRow(ctx, `SELECT handle FROM user_profiles WHERE owner_id=$1 AND version=$2 AND deleted_at IS NULL FOR UPDATE`, owner, version).Scan(&current); err != nil {
+		return Profile{}, err
+	}
+	if handle != current {
+		if err := claim(ctx, tx, handle); err != nil {
+			return Profile{}, err
+		}
+		if err := database.ConsumeHandleChange(ctx, tx, owner); err != nil {
+			return Profile{}, err
+		}
+	}
+	return scan(tx.QueryRow(ctx, `UPDATE user_profiles SET handle=$2,avatar=$3,accounts=$5,version=version+1 WHERE owner_id=$1 AND version=$4 AND deleted_at IS NULL RETURNING `+columns, owner, handle, avatar, version, accounts))
+}
+
+// claim takes the handle's lock and refuses a handle a suspension keeps. Under the lock, a suspension that keeps the
+// handle has either committed, and is seen here, or not yet erased its profile, whose row then holds the handle.
+func claim(ctx context.Context, tx pgx.Tx, handle string) error {
+	if _, err := tx.Exec(ctx, HandleLock, "handle:"+handle); err != nil {
+		return err
+	}
+	var kept bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM account_suspensions WHERE handle=$1 AND lifted_at IS NULL)`, handle).Scan(&kept); err != nil {
+		return err
+	}
+	if kept {
+		return ErrHandleTaken
+	}
+	return nil
 }
 
 // SetFolderView turns the folder view beta on or off. The version stays, since the switch is no edit of the profile:
