@@ -20,6 +20,7 @@ test('the footer groups its links and opens external ones in a new tab', async (
   const external = footer.getByRole('navigation', { name: '外部リンク', exact: true })
   await expect(external.getByRole('link', { name: 'X（@share_oj） ↗', exact: true })).toHaveAttribute('href', 'https://x.com/share_oj')
   await expect(external.getByRole('link', { name: 'GitHub ↗', exact: true })).toHaveAttribute('href', 'https://github.com/loop0919/shareoj')
+  await expect(external.getByRole('link', { name: 'GitHub Sponsors ↗', exact: true })).toHaveAttribute('href', 'https://github.com/sponsors/loop0919')
   for (const link of await external.getByRole('link').all()) {
     await expect(link).toHaveAttribute('target', '_blank')
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
