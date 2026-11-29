@@ -91,7 +91,7 @@ var contestPublic = `NOT COALESCE((job->>'easyTest')::boolean,false)
   OR (contest_id IS NULL AND ` + contestStaffSees("$1::uuid") + ` AND EXISTS(
    SELECT 1 FROM contest_problems cp WHERE cp.contest_id=c.id AND cp.problem_id=submissions.problem_id))))
  AND (NOT $4 OR (contest_id=$1 AND submissions.owner_id IN (` + onsiteParticipants("$1::uuid") + `)))
- AND (owner_id=$3 OR COALESCE(featured_reveal_at(problem_id),'-infinity')<=statement_timestamp())`
+ AND (owner_id=$3 OR COALESCE(featured_reveal_at(problem_id),'-infinity')<=statement_timestamp())` + submitterActive
 
 // contestOwn gathers each problem's own list over the contest: the viewer's submissions, with $4='team' also those of
 // their current teammates (ADR 0024). They are open at any time, so the list never depends on the contest's state.
