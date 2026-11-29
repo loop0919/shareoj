@@ -19,18 +19,21 @@ def presign(uri, region):
         '--endpoint-url', 'https://s3.dualstack.' + region + '.amazonaws.com', '--expires-in', '3600'], text=True).strip()
 
 
-def upload_runtime(bucket, region, sha, archive):
-    """Make sure runtimes/<sha>/runtime.tar.gz is in S3; upload it only when missing and the given file is that archive."""
-    key = 'runtimes/' + sha + '/runtime.tar.gz'
+def check_runtime(bucket, region, sha, archive):
+    """Return whether runtimes/<sha>/runtime.tar.gz must be uploaded; refuse when it is missing and the file is not that archive."""
     # The key is the content hash and hosts verify it after download, so an existing object is reused.
-    if object_exists(bucket, region, key):
-        return
+    if object_exists(bucket, region, 'runtimes/' + sha + '/runtime.tar.gz'):
+        return False
     if archive is None:
         raise ValueError('the runtime archive is not in S3; pass --runtime-archive')
     with archive.open('rb') as file:
         if hashlib.file_digest(file, 'sha256').hexdigest() != sha:
             raise ValueError('--runtime-archive SHA-256 differs from the one the release points at')
-    subprocess.run(['aws', 's3', 'cp', str(archive), 's3://' + bucket + '/' + key, '--region', region, '--only-show-errors'], check=True)
+    return True
+
+
+def upload_runtime(bucket, region, sha, archive):
+    subprocess.run(['aws', 's3', 'cp', str(archive), 's3://' + bucket + '/runtimes/' + sha + '/runtime.tar.gz', '--region', region, '--only-show-errors'], check=True)
 
 
 def install_command(release_url, release_sha, runtime_url):
@@ -48,7 +51,7 @@ def install_command(release_url, release_sha, runtime_url):
     ])
 
 
-if __name__ == '__main__':
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--instance', required=True)
     parser.add_argument('--bucket', required=True)
@@ -63,19 +66,21 @@ if __name__ == '__main__':
         parser.error('expected an SSM managed-node ID')
     if args.no_wait and not args.run_dir:
         parser.error('--no-wait requires --run-dir')
-    # Create the receipt before uploading or changing a host; never overwrite an earlier run.
-    directory = args.run_dir or Path('judge/.build/install-' + uuid.uuid4().hex)
-    receipt = new_run(directory, args.region, [args.instance], 'install')
     with args.release.open('rb') as file:
         digest = hashlib.file_digest(file, 'sha256').hexdigest()
     if args.expected_sha256 is not None and digest != args.expected_sha256:
         parser.error('release SHA-256 differs from the rollout receipt')
+    # Refuse before the receipt exists: a run directory left behind could not be resumed, because rollout.py skips existing ones.
     runtime_sha = runtime_reference(args.release)
+    upload = check_runtime(args.bucket, args.region, runtime_sha, args.runtime_archive)
+    # Create the receipt before uploading or changing a host; never overwrite an earlier run.
+    directory = args.run_dir or Path('judge/.build/install-' + uuid.uuid4().hex)
+    receipt = new_run(directory, args.region, [args.instance], 'install')
     uri = 's3://' + args.bucket + '/releases/' + digest + '/worker.tar.gz'
     if not object_exists(args.bucket, args.region, 'releases/' + digest + '/worker.tar.gz'):
         subprocess.run(['aws', 's3', 'cp', str(args.release), uri, '--region', args.region, '--only-show-errors'], check=True)
-    # Nothing is sent to the host unless the runtime archive is in S3.
-    upload_runtime(args.bucket, args.region, runtime_sha, args.runtime_archive)
+    if upload:
+        upload_runtime(args.bucket, args.region, runtime_sha, args.runtime_archive)
     runtime_url = presign('s3://' + args.bucket + '/runtimes/' + runtime_sha + '/runtime.tar.gz', args.region)
     command = install_command(presign(uri, args.region), digest, runtime_url)
     receipt['releaseSHA256'] = digest
@@ -83,3 +88,7 @@ if __name__ == '__main__':
     print('Receipt:', directory / 'receipt.json', flush=True)
     if not args.no_wait:
         raise SystemExit(collect(directory, receipt, wait=True))
+
+
+if __name__ == '__main__':
+    main()

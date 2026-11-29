@@ -51,23 +51,24 @@ class InstallCommandTests(unittest.TestCase):
         self.assertLess(command.index('sha256sum -c'), command.index('install.sh'))
 
 
-class UploadRuntimeTests(unittest.TestCase):
+class RuntimeObjectTests(unittest.TestCase):
     def setUp(self):
         self.data = b'runtime'
         self.sha = hashlib.sha256(self.data).hexdigest()
 
-    def upload(self, archive, exists):
+    def check(self, archive, exists):
         calls = []
 
         def aws(args, **kwargs):
             calls.append(args)
             return subprocess.CompletedProcess(args, 0 if exists else 1)
         with patch.object(module.subprocess, 'run', side_effect=aws):
-            module.upload_runtime('bucket', 'ap-northeast-1', self.sha, archive)
-        return calls
+            upload = module.check_runtime('bucket', 'ap-northeast-1', self.sha, archive)
+        return upload, calls
 
-    def test_an_existing_object_is_not_uploaded_again(self):
-        calls = self.upload(None, True)
+    def test_an_existing_object_needs_no_upload(self):
+        upload, calls = self.check(None, True)
+        self.assertFalse(upload)
         self.assertEqual(len(calls), 1)
         self.assertIn('head-object', calls[0])
         self.assertIn('runtimes/' + self.sha + '/runtime.tar.gz', calls[0])
@@ -76,14 +77,48 @@ class UploadRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / 'runtime.tar.gz'
             archive.write_bytes(self.data)
-            calls = self.upload(archive, False)
-            self.assertEqual(calls[-1][:3], ['aws', 's3', 'cp'])
-            self.assertEqual(calls[-1][4], 's3://bucket/runtimes/' + self.sha + '/runtime.tar.gz')
+            self.assertTrue(self.check(archive, False)[0])
             archive.write_bytes(b'other')
             with self.assertRaisesRegex(ValueError, 'SHA-256'):
-                self.upload(archive, False)
+                self.check(archive, False)
         with self.assertRaisesRegex(ValueError, '--runtime-archive'):
-            self.upload(None, False)
+            self.check(None, False)
+
+    def test_the_upload_copies_to_the_hash_key(self):
+        with patch.object(module.subprocess, 'run') as run:
+            module.upload_runtime('bucket', 'ap-northeast-1', self.sha, Path('runtime.tar.gz'))
+        args = run.call_args[0][0]
+        self.assertEqual(args[:3], ['aws', 's3', 'cp'])
+        self.assertEqual(args[4], 's3://bucket/runtimes/' + self.sha + '/runtime.tar.gz')
+
+
+class RefusalTests(unittest.TestCase):
+    def run_script(self, release_path, archive, directory):
+        calls = []
+        argv = ['deploy-ssm.py', '--instance', 'i-0123456789abcdef0', '--bucket', 'bucket', '--release', str(release_path),
+                '--run-dir', str(directory), '--no-wait']
+        if archive:
+            argv += ['--runtime-archive', str(archive)]
+
+        def aws(args, **kwargs):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 1)  # Nothing is in S3.
+        with patch.object(sys, 'argv', argv), patch.object(module.subprocess, 'run', side_effect=aws):
+            with self.assertRaises(ValueError):
+                module.main()
+        return calls
+
+    def test_a_refusal_leaves_no_run_directory_and_copies_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reference = hashlib.sha256(b'runtime').hexdigest()
+            path = release(tmp, {'./runtime-archive.sha256': reference.encode() + b'\n'})
+            wrong = Path(tmp) / 'wrong.tar.gz'
+            wrong.write_bytes(b'other')
+            for archive in (None, wrong):
+                directory = Path(tmp) / 'run'
+                calls = self.run_script(path, archive, directory)
+                self.assertFalse(directory.exists())
+                self.assertFalse([c for c in calls if c[:3] == ['aws', 's3', 'cp']])
 
 
 if __name__ == '__main__':

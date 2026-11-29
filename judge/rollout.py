@@ -17,7 +17,7 @@ import time
 import urllib.request
 
 from admission import publication
-from verify import NODE_ID, aws, collect, new_run, runtime_reference, save, submit
+from verify import NODE_ID, AWSOperationError, aws, collect, new_run, runtime_reference, save, submit
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG_DIRECTORY = None
@@ -1516,6 +1516,19 @@ def pin_runtime_reference(config, state):
     state['runtimeArchiveSHA256'] = reference
 
 
+def require_runtime_object(config, state):
+    """Refuse, before anything changes, a release whose runtime archive is neither in S3 nor given as runtime_archive."""
+    if not config.get('release') or config.get('runtime_archive'):
+        return
+    key = 'runtimes/' + state['runtimeArchiveSHA256'] + '/runtime.tar.gz'
+    try:
+        aws(config['region'], 's3api', 'head-object', '--bucket', config['bucket'], '--key', key)
+    except AWSOperationError as error:
+        if error.code not in ('404', 'NotFound', 'NoSuchKey'):
+            raise
+        raise ValueError('the runtime archive is not in S3; set runtime_archive in the configuration') from None
+
+
 def main():
     global LOG_DIRECTORY
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1576,7 +1589,7 @@ def main():
                 if key == 'release' and args.action == 'rolling' and not config.get('release'):
                     continue  # An OS-only rolling update fingerprints the installed worker.
                 if key == 'runtime_archive' and not config.get(key):
-                    continue  # Optional: hosts already holding the archive need no local copy.
+                    continue  # Optional: needed only when S3 does not hold the archive yet; require_runtime_object checks that.
                 with Path(config[key]).open('rb') as file:
                     digest = hashlib.file_digest(file, 'sha256').hexdigest()
                 if key + 'SHA256' in state and state[key + 'SHA256'] != digest:
@@ -1590,6 +1603,7 @@ def main():
             if args.action == 'rolling' and state.get('step') == 'switch-watch-failed':
                 # Everything else finished and the hold was released; do not touch the pool, only repeat the verdict.
                 raise ValueError(watch_failed_message(state))
+            require_runtime_object(config, state)
             if args.action == 'rolling':
                 # A configuration rolling refuses must not start the stopped bursts with a 6-hour hold first.
                 check_rolling_config(config)

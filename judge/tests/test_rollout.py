@@ -17,11 +17,16 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import rollout
 
+REQUIRE_RUNTIME_OBJECT = rollout.require_runtime_object  # The test classes patch the module attribute.
+
 
 class RolloutTests(unittest.TestCase):
     def setUp(self):
         # The fake release files are not tarballs; the reference the real release carries is covered in test_deploy_ssm.
         patcher = patch.object(rollout, 'runtime_reference', return_value='e' * 64)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(rollout, 'require_runtime_object')
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -660,6 +665,9 @@ class RollingTests(unittest.TestCase):
     def setUp(self):
         # The fake release files are not tarballs; the reference the real release carries is covered in test_deploy_ssm.
         patcher = patch.object(rollout, 'runtime_reference', return_value='e' * 64)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(rollout, 'require_runtime_object')
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1609,7 +1617,7 @@ class RollingTests(unittest.TestCase):
     def test_requeue_returns_the_count_and_rejects_function_errors(self):
         payloads = []
         def invoke(response, error=None):
-            def aws(region, *args):
+            def aws(*args):
                 payloads.append(json.loads(args[args.index('--payload') + 1]))
                 Path(args[-1]).write_text(json.dumps(response))
                 return dict(FunctionError=error) if error else {}
@@ -1856,6 +1864,45 @@ class RollingTests(unittest.TestCase):
                 self.assertEqual(install[install.index('--runtime-archive') + 1], 'runtime.tar.gz')
             else:
                 self.assertNotIn('--runtime-archive', install)
+
+    def test_a_runtime_missing_from_s3_is_refused_when_no_archive_is_configured(self):
+        config = dict(region='test', bucket='bucket', release='worker.tar.gz')
+        missing = rollout.AWSOperationError('s3api head-object', 'An error occurred (404) when calling HeadObject')
+        with patch.object(rollout, 'aws', side_effect=missing) as head:
+            with self.assertRaisesRegex(ValueError, 'runtime_archive'):
+                REQUIRE_RUNTIME_OBJECT(config, dict(runtimeArchiveSHA256='f' * 64))
+            self.assertIn('runtimes/' + 'f' * 64 + '/runtime.tar.gz', head.call_args[0])
+        with patch.object(rollout, 'aws', return_value={}):
+            REQUIRE_RUNTIME_OBJECT(config, dict(runtimeArchiveSHA256='f' * 64))
+        with patch.object(rollout, 'aws', side_effect=missing) as head:
+            REQUIRE_RUNTIME_OBJECT(dict(config, runtime_archive='runtime.tar.gz'), dict(runtimeArchiveSHA256='f' * 64))
+            REQUIRE_RUNTIME_OBJECT(dict(region='test'), {})
+            head.assert_not_called()
+
+    def test_main_refuses_a_missing_runtime_object_before_the_pool_is_touched(self):
+        for exists in (False, True):
+            with self.subTest(exists=exists), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                artifact = root / 'artifact'
+                artifact.write_bytes(b'x')
+                config = dict(account='123', region='test', api='api', bucket='bucket', release=str(artifact),
+                              bridge_package=str(artifact), pool='judge-dev', request_queue_b='qb')
+                calls = []
+
+                def aws(*args):
+                    calls.append(args[2])
+                    if args[1] == 's3api' and not exists:
+                        raise rollout.AWSOperationError('s3api head-object', 'An error occurred (404) when calling HeadObject')
+                    return dict(Account='123')
+
+                def stop(c, hold):
+                    calls.append('pool')
+                    raise RuntimeError('pool reached')
+                fakes = dict(aws=aws, ensure_pool=stop, require_runtime_object=REQUIRE_RUNTIME_OBJECT)
+                expected = RuntimeError if exists else ValueError
+                with self.assertRaisesRegex(expected, 'pool reached' if exists else 'runtime_archive'):
+                    RolloutTests.run_main(self, root, 'rolling', config, None, fakes)
+                self.assertEqual(calls, ['get-caller-identity', 'head-object'] + (['pool'] if exists else []))
 
     def test_the_runtime_reference_is_recorded_and_a_different_archive_refused(self):
         with tempfile.TemporaryDirectory() as name:
