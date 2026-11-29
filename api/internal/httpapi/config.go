@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,6 +24,7 @@ import (
 	"judge/api/internal/database"
 	"judge/api/internal/folders"
 	"judge/api/internal/images"
+	"judge/api/internal/moderation"
 	"judge/api/internal/notifications"
 	"judge/api/internal/posts"
 	"judge/api/internal/problems"
@@ -75,6 +78,11 @@ func configuredStorage(getenv func(string) string, auth AuthConfig, region strin
 			private.Operators[subject] = true
 		}
 	}
+	// A key that is not 64 hexadecimal digits counts as unset, which leaves the Discord commands off.
+	if key, err := hex.DecodeString(strings.TrimSpace(getenv("DISCORD_PUBLIC_KEY"))); err == nil && len(key) == ed25519.PublicKeySize {
+		private.DiscordPublicKey = key
+	}
+	private.DiscordGuild, private.DiscordUser = strings.TrimSpace(getenv("DISCORD_GUILD_ID")), strings.TrimSpace(getenv("DISCORD_USER_ID"))
 	poolID := getenv("COGNITO_USER_POOL_ID")
 	if auth.ClientID != "" && poolID != "" {
 		if !regexp.MustCompile(`^[a-z0-9-]+_[A-Za-z0-9]+$`).MatchString(poolID) || !strings.HasPrefix(poolID, region+"_") {
@@ -113,6 +121,7 @@ func configuredStorage(getenv func(string) string, auth AuthConfig, region strin
 		private.Folders = folders.New(pool)
 		private.Tags = &tags.Store{Pool: pool}
 		private.Submissions = &submissions.Store{Pool: pool}
+		private.Moderation = &moderation.Store{Pool: pool, Operators: private.Operators}
 		auth.Registrations = database.RegistrationQuota{Pool: pool}
 		private.JudgeImage = getenv("JUDGE_CPP_IMAGE")
 		private.JudgeRuntime = getenv("JUDGE_RUNTIME")

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/ed25519"
 	"net/http"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"judge/api/internal/contests"
 	"judge/api/internal/folders"
 	"judge/api/internal/images"
+	"judge/api/internal/moderation"
 	"judge/api/internal/notifications"
 	"judge/api/internal/posts"
 	"judge/api/internal/problems"
@@ -42,11 +44,17 @@ type handlerDependencies struct {
 	Posts                *posts.Store
 	Tags                 *tags.Store
 	Operators            map[string]bool
+	Moderation           *moderation.Store
 	Store                *problems.Store
 	Profiles             *profiles.Store
 	Verifier             TokenVerifier
 	Files                testFileStore
 	LocalFiles           http.Handler
+	// DiscordPublicKey, DiscordGuild and DiscordUser are the Discord application, server and account whose commands
+	// suspend accounts; POST /discord/interactions serves only with all three.
+	DiscordPublicKey ed25519.PublicKey
+	DiscordGuild     string
+	DiscordUser      string
 }
 
 type problemHandler struct {
@@ -271,4 +279,9 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 	mux.HandleFunc("POST /my/problems/{id}/test-files", auth.require(problems.testFile, true, 25*time.Second))
 	mux.HandleFunc("GET /my/problems/{id}/test-files/{file}", auth.require(problems.testFile, true, 25*time.Second))
 	mux.HandleFunc("POST /my/problems/{id}/test-files/{file}/complete", auth.require(problems.testFile, true, 25*time.Second))
+	// The operator's Discord commands, which the public documentation leaves out. The handler sets its own deadline.
+	if d.Moderation != nil && len(d.DiscordPublicKey) == ed25519.PublicKeySize && d.DiscordGuild != "" && d.DiscordUser != "" {
+		discord := discordHandler{Moderation: d.Moderation, Key: d.DiscordPublicKey, Guild: d.DiscordGuild, User: d.DiscordUser}
+		mux.HandleFunc("POST /discord/interactions", discord.interactions)
+	}
 }

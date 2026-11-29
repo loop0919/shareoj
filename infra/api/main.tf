@@ -91,6 +91,9 @@ resource "aws_lambda_function" "api" {
       COGNITO_CLIENT_SECRET      = aws_cognito_user_pool_client.api.client_secret
       COGNITO_USER_POOL_ID       = aws_cognito_user_pool.users.id
       OPERATOR_SUBJECTS          = var.operator_subjects
+      DISCORD_PUBLIC_KEY         = var.discord_public_key
+      DISCORD_GUILD_ID           = var.discord_guild_id
+      DISCORD_USER_ID            = var.discord_user_id
       JUDGE_CPP_IMAGE            = var.judge_runtime_digest
       JUDGE_RUNTIME              = "cpp17-isolate"
       JUDGE_DISPATCH_FUNCTION    = "${local.name}-judge-bridge"
