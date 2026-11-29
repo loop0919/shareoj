@@ -26,9 +26,9 @@ async function prepare(page: Page, context: BrowserContext, baseURL: string, kin
 }
 // Answers the schedule with state.items and 定期便 with state.featured; reads counts the schedule requests.
 async function serve(page: Page, items: ScheduledContest[], featured = quiet) {
-  const state = { items, featured, reads: 0 }
+  const state = { items, featured, reads: 0, featuredReads: 0 }
   await page.route('**/api/my/contest-schedule', route => { state.reads++; return route.fulfill({ json: { items: state.items } }) })
-  await page.route('**/api/featured', route => route.fulfill({ json: state.featured }))
+  await page.route('**/api/featured', route => { state.featuredReads++; return route.fulfill({ json: state.featured }) })
   return state
 }
 // The terms page has no timers of its own. Waiting for the reads sets the alarms before the clock moves.
@@ -187,16 +187,16 @@ test('a start rings once across reloads and pages', async ({ page, context, base
 test('without browser storage a start still rings once', async ({ page, context, baseURL }) => {
   await prepare(page, context, baseURL!)
   await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError') } }))
-  await serve(page, [scheduled(2)])
+  await serve(page, [scheduled(7)])
   await open(page)
   const reread = page.waitForResponse('**/api/my/contest-schedule')
-  // The read after a ring waits up to 30 seconds.
-  await page.clock.runFor('02:30')
-  await expect.poll(() => shown(page)).toEqual([started(2)])
-  // The read after the start finds it rung in memory.
-  await (await reread).finished()
+  await page.clock.runFor('07:30')
+  await expect.poll(() => shown(page)).toEqual([started(7)])
+  // The next read, at T+10, finds the start, three minutes old and so young enough to ring, rung in memory.
   await page.clock.runFor('03:00')
-  expect(await shown(page)).toEqual([started(2)])
+  await (await reread).finished()
+  await page.clock.runFor('01:00')
+  expect(await shown(page)).toEqual([started(7)])
 })
 
 test('a moved start notifies at the new time', async ({ page, context, baseURL }) => {
@@ -258,13 +258,83 @@ test('leaving a team before the start cancels its alarms', async ({ page, contex
   expect(await shown(page)).toEqual([])
 })
 
-test('a switched-off kind sets no timer and skips its read', async ({ page, context, baseURL }) => {
+const toast = (page: Page) => page.locator('.toast')
+const hide = (page: Page, hidden: boolean) => page.evaluate((value) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => value })
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value ? 'hidden' : 'visible' })
+  document.dispatchEvent(new Event('visibilitychange'))
+}, hidden)
+
+test('a switched-off contest kind shows the start and the end on the page instead', async ({ page, context, baseURL }) => {
   await prepare(page, context, baseURL!, { contests: false })
-  const state = await serve(page, [scheduled(2)])
-  await open(page, '/terms', ['**/api/featured'])
+  await serve(page, [scheduled(2, 62)])
+  await open(page)
+  await page.clock.runFor('02:00')
+  await expect(toast(page)).toContainText('秋のコンテストが始まりました')
+  await expect(toast(page)).toHaveAttribute('data-type', 'info')
+  await expect(toast(page).getByRole('link', { name: '問題を見る', exact: true })).toHaveAttribute('href', `/contests/${shortId(contestId)}?view=problems`)
+  await page.clock.runFor('01:00:00')
+  await expect(toast(page)).toContainText('秋のコンテストが終了しました')
+  await toast(page).getByRole('link', { name: '順位表を見る', exact: true }).click()
+  await expect(page).toHaveURL(`/contests/${shortId(contestId)}?view=standings`)
+  expect(await shown(page)).toEqual([])
+})
+
+test('a browser that receives no notifications shows the start on the page, and reads no 定期便', async ({ page }) => {
+  await page.clock.install({ time: T })
+  const state = await serve(page, [scheduled(2)], { ...quiet, nextAt: at(1), nextSlots: [fresh, missing('hard')] })
+  await open(page, '/terms', ['**/api/my/contest-schedule'])
+  await page.clock.runFor('01:30')
+  await expect(toast(page)).toHaveCount(0)
+  await page.clock.runFor('00:30')
+  await expect(toast(page)).toContainText('秋のコンテストが始まりました')
+  // A contest's start brings no new times, so nothing is read again before the usual ten minutes.
+  await page.clock.runFor('01:00')
+  expect(state.reads).toBe(1)
+  expect(state.featuredReads).toBe(0)
+})
+
+test('a start shown on the page rings once across reloads', async ({ page }) => {
+  await page.clock.install({ time: T })
+  await serve(page, [scheduled(-2)])
+  await open(page, '/terms', ['**/api/my/contest-schedule'])
+  await expect(toast(page)).toContainText('秋のコンテストが始まりました')
+  const reread = page.waitForResponse('**/api/my/contest-schedule')
+  await page.reload()
+  await (await reread).finished()
+  await page.clock.runFor('00:05')
+  await expect(toast(page)).toHaveCount(0)
+})
+
+test('a hidden tab holds the start until it is shown, for five minutes', async ({ page }) => {
+  await page.clock.install({ time: T })
+  await serve(page, [scheduled(2, 120), scheduled(20, 120, otherId)])
+  await open(page, '/terms', ['**/api/my/contest-schedule'])
+  await hide(page, true)
+  await page.clock.runFor('04:00')
+  await expect(toast(page)).toHaveCount(0)
+  await hide(page, false)
+  await expect(toast(page)).toContainText('秋のコンテストが始まりました')
+  // Shown again six minutes after the other start, the page says nothing about it.
+  await page.clock.runFor('01:00')
+  await hide(page, true)
+  await page.clock.runFor('21:00')
+  await hide(page, false)
+  await page.clock.runFor('00:05')
+  await expect(toast(page)).toHaveCount(0)
+})
+
+test('a switched-off 定期便 kind sets no timer and skips its read', async ({ page, context, baseURL }) => {
+  const value = encodeURIComponent(JSON.stringify({ enabled: true, kinds: { clarifications: true, contests: true, featured: false, editorials: false } }))
+  await context.addCookies([{ name: 'openoj-browser-notifications', value, url: baseURL! }])
+  await fakeNotifications(page, { permission: 'granted', answer: 'granted' })
+  await page.clock.install({ time: T })
+  const state = await serve(page, [], { ...quiet, nextAt: at(1), nextSlots: [fresh, missing('hard')] })
+  await open(page, '/terms', ['**/api/my/contest-schedule'])
   await page.clock.runFor('03:00')
   expect(await shown(page)).toEqual([])
-  expect(state.reads).toBe(0)
+  await expect(toast(page)).toHaveCount(0)
+  expect(state.featuredReads).toBe(0)
 })
 
 test('guests read no schedule', async ({ page, context, baseURL }) => {
@@ -277,14 +347,15 @@ test('guests read no schedule', async ({ page, context, baseURL }) => {
   expect(await shown(page)).toEqual([])
 })
 
-test('switching the kind off cancels its timers', async ({ page, context, baseURL }) => {
+test('switching the contest kind off moves its notices to the page', async ({ page, context, baseURL }) => {
   await prepare(page, context, baseURL!)
   await serve(page, [scheduled(2)])
   await open(page, '/my/settings?tab=notifications')
   const contests = page.getByRole('switch', { name: 'コンテストの開始と終了', exact: true })
   await contests.click()
   await expect(contests).not.toBeChecked()
-  await page.clock.runFor('03:00')
+  await page.clock.runFor('02:00')
+  await expect(toast(page)).toContainText('秋のコンテストが始まりました')
   expect(await shown(page)).toEqual([])
 })
 

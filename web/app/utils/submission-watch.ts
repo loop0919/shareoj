@@ -39,7 +39,7 @@ export function unwatchSubmission(owner: string, id: string) {
 // The tabs of one browser share the reading: a tab reads only when none has within the interval, so the requests do
 // not grow with the number of tabs. True when the read is this tab's.
 const turn = 'openoj-watched-submissions-read'
-export function takeWatchTurn(interval: number) {
+function takeTurn(interval: number) {
   try {
     const now = Date.now()
     const last = Number(localStorage.getItem(turn))
@@ -48,6 +48,12 @@ export function takeWatchTurn(interval: number) {
     localStorage.setItem(turn, String(now))
   } catch { /* Without storage there is no list to read either. */ }
   return true
+}
+// Tabs opened together tick together, and storage alone would let each see the old time before any writes the new
+// one. The lock makes looking and writing one step; a tab that finds it taken leaves the turn to its holder.
+export async function takeWatchTurn(interval: number) {
+  if (!navigator.locks) return takeTurn(interval)
+  return await navigator.locks.request(turn, { ifAvailable: true }, lock => !!lock && takeTurn(interval))
 }
 
 // A judged submission in words: the problem as its page names it, and the verdict with the score of a partially

@@ -23,7 +23,7 @@ export function useSubmissionWatch() {
     if (!owner) return
     // The result page in view follows the judgement itself and ends the wait when it shows the result.
     const due = waiting().filter(item => document.hidden || route.path !== item.url.split('?')[0])
-    if (!due.length || !takeWatchTurn(every)) return
+    if (!due.length || !await takeWatchTurn(every)) return
     for (const item of due) {
       let submission: Submission
       try { submission = await $fetch<Submission>(`/api/my/submissions/${item.id}`) }

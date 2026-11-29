@@ -14,7 +14,7 @@ test('allowing notifications turns every kind on', async ({ page }) => {
   await page.goto('/my/settings?tab=notifications')
   await expect(page.getByText('ShareOJを開いているあいだ、このブラウザに通知を出します。閉じているときは届きません。')).toBeVisible()
   await expect(page.getByText('質問と回答と結果の公開は、ベルにも残ります。')).toBeVisible()
-  await expect(page.getByText('提出の結果は、受け取らないときも、開いている画面の上に表示します。')).toBeVisible()
+  await expect(page.getByText('提出の結果と、コンテストの開始と終了は、受け取らないときも、開いている画面の上に表示します。')).toBeVisible()
   await expect(receive(page)).not.toBeChecked()
   await expect(kind(page, 0)).toHaveCount(0)
   await receive(page).click()
