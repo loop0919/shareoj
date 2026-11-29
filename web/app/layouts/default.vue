@@ -34,6 +34,7 @@ useStreamingSync()
 onMounted(() => { void refreshAccount().then(account => { if (account) return refreshProfile() }).catch(() => {}) })
 useEventAlarms()
 useNotificationPolling()
+useSubmissionWatch()
 </script>
 
 <template>

@@ -4,6 +4,7 @@ import { shortId } from '~~/shared/utils/short-id'
 import type { ErrorCode } from '~/utils/api-error'
 import { usableRuntimes } from '~/utils/judge-catalog'
 import { hasSource, sourceLimit, sourceRefusal } from '~/utils/has-source'
+import { watchSubmission } from '~/utils/submission-watch'
 
 // team is a team contest's member, whose own submissions are listed as the team's (ADR 0024).
 const props = defineProps<{ problemId: string, hasSamples: boolean, contestId?: string, team?: boolean, beforeSubmit?: () => Promise<boolean>, disabled?: boolean }>()
@@ -81,7 +82,10 @@ async function submit(requested: Action = 'submit') {
       runningEasyTest.value = false
     }
     const result = await post(false)
-    await navigateTo(props.contestId ? `/contests/${shortId(props.contestId)}/my-submissions/${shortId(result.id)}${props.team ? '?from=team' : ''}` : `/my/submissions/${shortId(result.id)}`)
+    const resultPage = props.contestId ? `/contests/${shortId(props.contestId)}/my-submissions/${shortId(result.id)}${props.team ? '?from=team' : ''}` : `/my/submissions/${shortId(result.id)}`
+    // Whoever leaves the result page before the judgement is told the result where they are (useSubmissionWatch).
+    if (user.value) watchSubmission(user.value.id, result.id, resultPage)
+    await navigateTo(resultPage)
   } catch (error) {
     const failure = error as { statusCode?: number, data?: { data?: { code?: ErrorCode, retryAfter?: number } } }
     const code = failure.data?.data?.code

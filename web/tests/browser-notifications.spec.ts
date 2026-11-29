@@ -4,7 +4,7 @@ import { attempts, fakeNotifications, shown } from './fixtures/notifications'
 import { shortId } from '../shared/utils/short-id'
 
 const cookieName = 'openoj-browser-notifications'
-const kindLabels = ['質問と回答（全体公開を含む）', 'コンテストの開始と終了', '定期便の出題', '定期便の解説公開']
+const kindLabels = ['提出の結果', '質問と回答（全体公開を含む）', 'コンテストの開始と終了', '定期便の出題', '定期便の解説公開']
 const denied = 'ブラウザで通知が拒否されています。ブラウザのサイトの設定で通知を許可してください。'
 const receive = (page: Page) => page.getByRole('switch', { name: 'このブラウザで通知を受け取る', exact: true })
 const kind = (page: Page, index: number) => page.getByRole('switch', { name: kindLabels[index], exact: true })
@@ -14,6 +14,7 @@ test('allowing notifications turns every kind on', async ({ page }) => {
   await page.goto('/my/settings?tab=notifications')
   await expect(page.getByText('ShareOJを開いているあいだ、このブラウザに通知を出します。閉じているときは届きません。')).toBeVisible()
   await expect(page.getByText('質問と回答と結果の公開は、ベルにも残ります。')).toBeVisible()
+  await expect(page.getByText('提出の結果は、受け取らないときも、開いている画面の上に表示します。')).toBeVisible()
   await expect(receive(page)).not.toBeChecked()
   await expect(kind(page, 0)).toHaveCount(0)
   await receive(page).click()
@@ -61,7 +62,7 @@ test('the notification tab fits a phone screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 })
   await page.goto('/my/settings?tab=notifications')
   await receive(page).click()
-  await expect(kind(page, 3)).toBeVisible()
+  await expect(kind(page, kindLabels.length - 1)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
