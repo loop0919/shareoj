@@ -978,6 +978,20 @@ class RollingTests(unittest.TestCase):
             events.append(('sleep', seconds))
             clock[0] += seconds
 
+        def reimage_hosts(config, directory, state, nodes, label, untag=False):
+            # Like swap_in, each host is recorded as swapped and started, and saved.
+            for node in nodes:
+                state['reimage']['hosts'][node] = dict(swapped=True, started=True)
+            rollout.save(directory / 'state.json', state)
+            events.append(('reimage', label, tuple(nodes), untag))
+
+        def swap_back(config, state, node, persist):
+            # Like reimage.swap_back: the host record goes, and is saved, as its last act; a host without one is left
+            # alone, and a state without a reimage block raises KeyError.
+            if state['reimage']['hosts'].pop(node, None) is not None:
+                persist()
+            events.append(('swap-back', node))
+
         fakes = dict(
             preflight=lambda c: events.append(('preflight',)), pool_bursts=lambda c: [self.first, self.other], aws=aws,
             update_env=update_env, deploy_bridge=lambda *a, **k: events.append(('bridge-code',)),
@@ -994,10 +1008,11 @@ class RollingTests(unittest.TestCase):
             healthy_workers=lambda c, d, digest, queue=None: events.append(('healthy', digest)),
             run=lambda *a: events.append(('cmd',) + a[:3]),
             # Root volume swaps; a dotted name is patched on that module of rollout.
-            reimage_hosts=lambda c, d, s, nodes, label, untag=False: events.append(('reimage', label, tuple(nodes), untag)),
+            reimage_hosts=reimage_hosts, wait_ssm_online=lambda region, nodes: events.append(('online', tuple(nodes))),
             plan_gate=lambda d: events.append(('plan-gate',)), reimage_preflight=lambda c: events.append(('reimage-preflight',)),
             **{'reimage.start_run': lambda c, s, persist: s.setdefault('reimage', dict(run='r', hosts={})),
-               'reimage.delete_old_volumes': lambda c, s, persist: events.append(('delete-old',)) or []},
+               'reimage.delete_old_volumes': lambda c, s, persist: events.append(('delete-old',)) or [],
+               'reimage.swap_back': swap_back},
             # By default the watcher is silent and passes; `watch` replaces any of these.
             **{'start_watch': lambda c, d, s: object(), 'stop_watch': lambda h, d: dict(status='passed', maxWaitMs=1200),
                'collect_stale_watch': lambda c, d, s: None, 'wait_for_baseline': lambda h, d: None,
@@ -1014,11 +1029,11 @@ class RollingTests(unittest.TestCase):
             (action or rollout.rolling)(config, directory or Path(name), state)
         return state, events
 
-    def stopped_rolling(self, directory, at=None):
+    def stopped_rolling(self, directory, at=None, **overrides):
         """Run rolling until it stops at the event `at`, or else at the drain timeout with the old workers on lane a."""
         state, live = {}, self.live_lambdas()
         with self.assertRaises(Interrupted if at else TimeoutError):
-            self.run_rolling(state, Interrupt(at), live=live, directory=directory, in_flight=(2,))
+            self.run_rolling(state, Interrupt(at), live=live, directory=directory, in_flight=(2,), **overrides)
         return state, live
 
     def run_revert(self, state, live, directory, events=None, **kwargs):
@@ -2548,3 +2563,241 @@ class RollingTests(unittest.TestCase):
         self.assertEqual(fake.instances[node]['State'], 'running')
         self.assertEqual(fake.instances[node]['Devices'], {test_reimage.DEVICE: dict(VolumeId=host['new'], Status='attached', DeleteOnTermination=True)})
         self.assertNotIn('JudgeInstalledDigest', fake.instances[node]['Tags'])
+
+    def run_restore(self, state, live, directory, events=None, **kwargs):
+        return self.run_rolling(state, events, live=live, directory=directory, action=rollout.restore, reimage=self.reimage, **kwargs)
+
+    def before_the_switch(self, directory, at=('prepare', 'first')):
+        """A reimage rolling stopped at `at`, before the lane switch: the first burst is on its new root volume."""
+        state, live = {}, self.live_lambdas()
+        with self.assertRaises(Interrupted):
+            self.run_rolling(state, Interrupt(at), live=live, directory=directory, reimage=self.reimage)
+        self.assertIn(self.first, state['reimage']['hosts'])
+        return state, live
+
+    def digest_tag(self, digest):
+        return ('create-tags', '--resources', self.first, '--tags', 'Key=JudgeInstalledDigest,Value=' + digest)
+
+    def without_hold_time(self, events):
+        return [e[:-1] + ('Key=JudgeMaintenanceHoldUntil',) if e[0] == 'create-tags' and 'JudgeMaintenanceHoldUntil' in e[-1] else e
+                for e in events]
+
+    def test_restore_puts_the_first_burst_back_before_the_switch(self):
+        hold = ('create-tags', '--resources', self.primary, self.first, self.other, '--tags', 'Key=JudgeMaintenanceHoldUntil')
+        # Stopped while the first burst was prepared, once its standby worker ran on lane b, and after a bridge update
+        # that did not take effect: users are judged on the old environment in each.
+        for at, mark in ((('prepare', 'first'), {}), (('standby',), {}), (('standby',), dict(laneSwitchAttempted=True, step='switch-lane'))):
+            with self.subTest(at=at, mark=mark), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                state, live = self.before_the_switch(directory, at)
+                if mark:
+                    rollout.save(directory / 'state.json', dict(json.loads((directory / 'state.json').read_text()), **mark))
+                state, events = self.run_restore(state, live, directory)
+                self.assertEqual(self.without_hold_time(events), [
+                    ('swap-back', self.first), self.digest_tag(self.old), ('online', (self.first,)),
+                    ('enable-alarm-actions', '--alarm-names', 'alarm'), ('ssm', 'restore-bursts', (self.first, self.other)),
+                    ('ready', (self.first, self.other), 'qa', self.old), hold])
+                self.assertEqual((state['status'], state['step']), ('restored', 'restored'))
+                self.assertTrue(state['restoreStarted'] and state['volumeRestored'] and state['maintenanceHoldReleased'])
+                self.assertNotIn(self.first, state['reimage']['hosts'])
+                self.assertEqual(json.loads((directory / 'state.json').read_text()), state)
+                # Neither the bridge nor the API was touched.
+                self.assertEqual(live, self.live_lambdas())
+
+    def test_restore_refuses_after_the_switch(self):
+        # Recorded as switched, and switched on the bridge without the record: users are judged on the new environment.
+        for at in (None, ('env', 'bridge')):
+            with self.subTest(at=at), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                state, live = self.stopped_rolling(directory, at=at, reimage=self.reimage)
+                self.assertEqual(bool(state.get('digestSwitched')), at is None)
+                saved, events = (directory / 'state.json').read_text(), []
+                with self.assertRaisesRegex(ValueError, 'resume the rolling.*rolling-revert'):
+                    self.run_restore(state, live, directory, events)
+                self.assertEqual(events, [])
+                self.assertEqual((directory / 'state.json').read_text(), saved)
+
+    def test_restore_refuses_a_run_without_reimage(self):
+        # A rolling without reimage, and one with it stopped before the first burst was swapped: no volume to put back.
+        for at, overrides in ((('prepare', 'first'), {}), (('ssm', 'hold-bursts'), dict(reimage=self.reimage))):
+            with self.subTest(at=at), tempfile.TemporaryDirectory() as name:
+                directory, state, live = Path(name), {}, self.live_lambdas()
+                with self.assertRaises(Interrupted):
+                    self.run_rolling(state, Interrupt(at), live=live, directory=directory, **overrides)
+                self.assertNotIn('reimage', state)
+                saved, events = (directory / 'state.json').read_text(), []
+                with self.assertRaisesRegex(ValueError, 'no root volume swap'):
+                    self.run_restore(state, live, directory, events)
+                self.assertEqual(events, [])
+                self.assertEqual((directory / 'state.json').read_text(), saved)
+
+    def test_rolling_and_restore_refuse_a_restored_run(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            state, live = self.before_the_switch(directory)
+            state, _ = self.run_restore(state, live, directory)
+            self.assertEqual(state['status'], 'restored')
+            saved = (directory / 'state.json').read_text()
+            for action, message in ((rollout.rolling, 'this run was restored; start a new run'), (rollout.restore, 'ended as restored')):
+                with self.subTest(action.__name__):
+                    events = []
+                    with self.assertRaisesRegex(ValueError, message):
+                        self.run_rolling(state, events, live=live, directory=directory, action=action, reimage=self.reimage)
+                    self.assertEqual(events, [])
+                    self.assertEqual((directory / 'state.json').read_text(), saved)
+
+    def test_an_interrupted_restore_does_not_swap_back_twice(self):
+        for at in (('enable-alarm-actions',), ('ssm', 'restore-bursts'), ('ready',)):
+            with self.subTest(at=at), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                state, live = self.before_the_switch(directory)
+                first = Interrupt(at)
+                with self.assertRaises(Interrupted):
+                    self.run_restore(state, live, directory, first)
+                state, second = self.run_restore(state, live, directory)
+                events = first + second
+                self.assertEqual((state['status'], state['step']), ('restored', 'restored'))
+                self.assertEqual(events.count(('swap-back', self.first)), 1)
+                self.assertEqual(events.count(self.digest_tag(self.old)), 1)
+                # The rest of the pool is put back again on resume; each of those calls is safe to repeat.
+                self.assertInOrder(second, ('enable-alarm-actions', '--alarm-names', 'alarm'), ('ssm', 'restore-bursts', (self.first, self.other)),
+                                   ('ready', (self.first, self.other), 'qa', self.old))
+
+    def test_a_restore_stopped_right_after_the_swap_back_finishes(self):
+        # swap_back removes the host record as its last act; the resumed restore carries on instead of refusing the run.
+        for at in (('swap-back',), self.digest_tag(self.old), ('online',)):
+            with self.subTest(at=at), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                state, live = self.before_the_switch(directory)
+                with self.assertRaises(Interrupted):
+                    self.run_restore(state, live, directory, Interrupt(at))
+                saved = json.loads((directory / 'state.json').read_text())
+                self.assertTrue(saved['restoreStarted'])
+                self.assertNotIn(self.first, saved['reimage']['hosts'])
+                self.assertNotIn('volumeRestored', saved)
+                state, events = self.run_restore(state, live, directory)
+                self.assertEqual((state['status'], state['step']), ('restored', 'restored'))
+                # The repeated swap_back finds no record and leaves the host alone; the tag and the wait are repeated.
+                self.assertInOrder(events, ('swap-back', self.first), self.digest_tag(self.old), ('online', (self.first,)),
+                                   ('ssm', 'restore-bursts', (self.first, self.other)), ('ready', (self.first, self.other), 'qa', self.old))
+
+    def test_revert_with_reimage_restores_the_first_volume_and_tag(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            state, live = self.stopped_rolling(directory, reimage=self.reimage)
+            self.assertIn(self.first, state['reimage']['hosts'])
+            state, events = self.run_revert(state, live, directory, reimage=self.reimage)
+        untag = ('delete-tags', '--resources', self.first, '--tags', 'Key=JudgeInstalledDigest')
+        hold = ('create-tags', '--resources', self.primary, self.first, self.other, '--tags', 'Key=JudgeMaintenanceHoldUntil')
+        # Today's revert up to the purge wait, then the first burst goes back on its original volume, which holds the
+        # old environment, and judges again with the other burst.
+        self.assertEqual(self.without_hold_time(events), [
+            ('ready', (self.primary,), 'qa', self.old),
+            ('env', 'bridge', self.reverted()), ('sleep', 125), ('env', 'api', dict(JUDGE_CPP_IMAGE=self.old)),
+            ('ssm', 'revert-stop', (self.first,)), untag, ('stop-instances', '--instance-ids', self.first),
+            ('purge-queue', '--queue-url', 'qb'), ('requeue', self.new), ('sync', self.old, self.new, 'a'),
+            ('enable-alarm-actions', '--alarm-names', 'alarm'), ('count', 'qb'),
+            ('swap-back', self.first), self.digest_tag(self.old), ('online', (self.first,)),
+            ('ssm', 'revert-bursts', (self.first, self.other)), ('ready', (self.first, self.other), 'qa', self.old),
+            hold, ('api', (self.primary,))])
+        self.assertEqual((state['status'], state['step']), ('reverted', 'reverted'))
+        self.assertTrue(state['revertVolume'] and state['revertVolumeRestored'])
+        self.assertNotIn(self.first, state['reimage']['hosts'])
+
+    def test_revert_without_reimage_leaves_the_first_host_stopped(self):
+        # Without a record for the first burst (no reimage, or a host that was not swapped) it keeps the new
+        # environment, so it stays stopped as before.
+        unswapped = dict(reimage_hosts=lambda c, d, s, nodes, label, untag=False: None)
+        for overrides in ({}, dict(reimage=self.reimage, extra=unswapped)):
+            with self.subTest(reimage='reimage' in overrides), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                state, live = self.stopped_rolling(directory, **overrides)
+                state, events = self.run_revert(state, live, directory, **overrides)
+                self.assertEqual(state['status'], 'reverted')
+                self.assertFalse(any(e[0] in ('swap-back', 'online') for e in events))
+                self.assertNotIn(self.digest_tag(self.old), events)
+                self.assertEqual([e for e in events if e[:2] == ('ssm', 'revert-bursts')], [('ssm', 'revert-bursts', (self.other,))])
+                self.assertIn(('ready', (self.other,), 'qa', self.old), events)
+                self.assertIs(state['revertVolume'], False)
+
+    def test_a_revert_stopped_right_after_the_swap_back_restores_the_tag_and_the_burst(self):
+        # swap_back removes the host record as its last act; the resumed revert decides by its saved flag, not the record.
+        for at in (('swap-back',), self.digest_tag(self.old), ('online',), ('ssm', 'revert-bursts')):
+            with self.subTest(at=at), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                state, live = self.stopped_rolling(directory, reimage=self.reimage)
+                first = Interrupt(at)
+                with self.assertRaises(Interrupted):
+                    self.run_revert(state, live, directory, first, reimage=self.reimage)
+                self.assertNotIn(self.first, json.loads((directory / 'state.json').read_text())['reimage']['hosts'])
+                state, second = self.run_revert(state, live, directory, reimage=self.reimage)
+                events = first + second
+                self.assertEqual((state['status'], state['step']), ('reverted', 'reverted'))
+                self.assertEqual([e for e in events if e[:2] == ('env', 'bridge')], [('env', 'bridge', self.reverted())])
+                if at == ('ssm', 'revert-bursts'):
+                    self.assertEqual(events.count(('swap-back', self.first)), 1)
+                else:
+                    self.assertInOrder(second, self.digest_tag(self.old), ('online', (self.first,)))
+                self.assertInOrder(second, ('ssm', 'revert-bursts', (self.first, self.other)), ('ready', (self.first, self.other), 'qa', self.old))
+
+    def test_main_restores_without_rollout_checks(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            # The artifacts are gone: a restore uses neither, like a revert.
+            config = dict(account='123', region='test', api='api', release=str(root / 'gone'), bridge_package=str(root / 'gone'),
+                          pool='judge-dev', request_queue_b='qb', reimage=self.reimage)
+            # An unfinished swap is put back by the restore itself, never finished first.
+            saved = dict(firstHost=self.first, reimage=dict(run='r', hosts={self.first: dict(swapped=False, started=False)}),
+                         step='reimage-first', status='failed')
+            state_path, calls = root / 'run/state.json', []
+            fakes = dict(aws=lambda *a: calls.append(a[2]) or dict(Account='123'), ensure_pool=lambda c, hold: calls.append('pool'),
+                         preflight=lambda c: calls.append('preflight'), reimage_preflight=lambda c: calls.append('reimage-preflight'),
+                         restore=lambda c, d, s: calls.append('restore'))
+            with patch.object(rollout.reimage, 'swap_in', side_effect=lambda *a, **k: calls.append('swap')):
+                RolloutTests.run_main(self, root, 'reimage-restore', config, saved, fakes)
+                self.assertEqual(calls, ['get-caller-identity', 'restore'])
+
+                def stopped(config, directory, state):
+                    state['restoreStarted'] = True
+                    raise RuntimeError('swap back failed')
+                with self.assertRaisesRegex(RuntimeError, 'swap back failed'):
+                    RolloutTests.run_main(self, root, 'reimage-restore', config, None, dict(fakes, restore=stopped))
+                stopped_state = json.loads(state_path.read_text())
+                self.assertEqual((stopped_state['status'], stopped_state['error'], stopped_state['restoreStarted']),
+                                 ('failed', 'swap back failed', True))
+                # A refusal changes nothing; a restored run, which has restoreStarted, keeps its status too.
+                def refuse(config, directory, state):
+                    raise ValueError('refused')
+                with self.assertRaisesRegex(ValueError, 'refused'):
+                    RolloutTests.run_main(self, root, 'reimage-restore', config, saved, dict(fakes, restore=refuse))
+                self.assertEqual(json.loads(state_path.read_text()), saved)
+                restored = dict(stopped_state, status='restored', step='restored')
+                real = {name: fake for name, fake in fakes.items() if name != 'restore'}
+                with self.assertRaisesRegex(ValueError, 'ended as restored'):
+                    RolloutTests.run_main(self, root, 'reimage-restore', config, restored, real)
+                self.assertEqual(json.loads(state_path.read_text()), restored)
+            self.assertNotIn('swap', calls)
+
+    def test_rolling_refuses_a_run_being_restored_before_any_swap(self):
+        # A restore stopped inside swap_back keeps the host record; finishing that swap would put the new volume back on.
+        saved = dict(firstHost=self.first, reimage=dict(run='r', hosts={self.first: dict(swapped=False, started=False)}),
+                     restoreStarted=True, step='restore-volume', status='failed')
+        message = 'this run is being restored; finish it with reimage-restore'
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            artifact = root / 'artifact'
+            artifact.write_bytes(b'x')
+            config = dict(account='123', region='test', api='api', release=str(artifact), bridge_package=str(artifact),
+                          pool='judge-dev', request_queue_b='qb', reimage=self.reimage)
+            calls = []
+            fakes = dict(aws=lambda *a: dict(Account='123'), reimage_preflight=lambda c: calls.append('reimage-preflight'),
+                         ensure_pool=lambda c, hold: calls.append('pool'), rolling=lambda c, d, s: calls.append('rolling'))
+            with patch.object(rollout.reimage, 'swap_in', side_effect=lambda *a, **k: calls.append('swap')), \
+                    self.assertRaisesRegex(ValueError, message):
+                RolloutTests.run_main(self, root, 'rolling', config, saved, fakes)
+            self.assertEqual(calls, [])
+            self.assertEqual(json.loads((root / 'run/state.json').read_text()), saved)
+        events = []
+        with self.assertRaisesRegex(ValueError, message):
+            self.run_rolling(dict(saved), events, reimage=self.reimage)
+        self.assertEqual(events, [])

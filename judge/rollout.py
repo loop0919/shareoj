@@ -1290,11 +1290,19 @@ def publish_rolling_runtimes(config, directory, state):
 
 
 def refuse_reverted(state):
-    """Refuse a run that was reverted, or is being reverted: it must never drain or stop the workers users are back on."""
+    """Refuse a run that was reverted, or is being reverted: it must never drain or stop the workers users are back on.
+
+    A run that was restored, or is being restored, is refused too: its first burst is going back to its original root
+    volume, and finishing its swap or preparing it would put the run's new volume back in use.
+    """
     if state.get('status') == 'reverted':
         raise ValueError('this run was reverted; start a new run')
     if state.get('revertStarted'):
         raise ValueError('this run is being reverted; finish it with rolling-revert')
+    if state.get('status') == 'restored':
+        raise ValueError('this run was restored; start a new run')
+    if state.get('restoreStarted'):
+        raise ValueError('this run is being restored; finish it with reimage-restore')
 
 
 def check_rolling_config(config):
@@ -1663,7 +1671,8 @@ def revert(config, directory, state):
         # The first host holds the broken environment with its worker disabled. It would never idle-stop (idle stop runs
         # in the worker), and a running host without a worker trips its worker alarm, so it is stopped before the alarm
         # actions return. Stopped, it stays down: without its digest tag the bridge never starts it. The next rolling
-        # or run starts and prepares it again.
+        # or run starts and prepares it again, unless the run swapped its root volume: then it goes back on its
+        # original volume below.
         aws(region, 'ec2', 'stop-instances', '--instance-ids', first)
         state['firstHostStopped'] = True
         save(directory / 'state.json', state)
@@ -1701,15 +1710,30 @@ def revert(config, directory, state):
     # A rolling killed mid-switch leaves its watcher submitting and maybe test users behind; nobody else retries them,
     # because the run closes as reverted. Done once the broken worker is stopped and users are back, so it delays neither.
     end_stale_watch(config, directory, state)
+    if 'revertVolume' not in state:
+        # Decided once: swap_back removes the record as its last act, so a resumed revert must not look for it again.
+        state['revertVolume'] = first in state.get('reimage', {}).get('hosts', {})
+        save(directory / 'state.json', state)
+    if state['revertVolume'] and not state.get('revertVolumeRestored'):
+        checkpoint(directory, state, 'revert-volume')
+        # Users are back on the old environment and the settings match the bridge, so this slow step delays neither.
+        # The original volume holds the old environment, so the burst may judge again once its tag is back.
+        reimage.swap_back(config, state, first, functools.partial(save, directory / 'state.json', state))
+        # The tag came off before the swap and again at revert-stop; the bridge starts a stopped burst only with it.
+        tag_digest(config, [first], previous)
+        wait_ssm_online(region, [first])
+        state['revertVolumeRestored'] = True
+        save(directory / 'state.json', state)
     if not state.get('revertBurstsReady'):
         checkpoint(directory, state, 'revert-bursts')
         # hold-bursts stopped every burst. The others still hold the old environment and their worker.env still names
-        # the old lane, so enabling them is enough. The enable waits until each worker is ready (minutes); the check
-        # then confirms the lane and digest, because a burst that judges nothing gives no contest capacity.
-        others = [node for node in bursts if node != first]
-        if others:
-            ssm_step(directory, 'revert-bursts', config, others, ENABLE_WORKER)
-            lane_worker_ready(config, directory, others, state['previousQueue'], previous, label='revert-bursts-check')
+        # the old lane, so enabling them is enough, as it is for the first burst back on its original volume.
+        # The enable waits until each worker is ready (minutes); the check then confirms the lane and digest, because
+        # a burst that judges nothing gives no contest capacity.
+        targets = [node for node in bursts if state['revertVolume'] or node != first]
+        if targets:
+            ssm_step(directory, 'revert-bursts', config, targets, ENABLE_WORKER)
+            lane_worker_ready(config, directory, targets, state['previousQueue'], previous, label='revert-bursts-check')
         state['revertBurstsReady'] = True
         save(directory / 'state.json', state)
     if 'maintenanceHoldReleased' not in state:
@@ -1722,6 +1746,50 @@ def revert(config, directory, state):
         state['revertApiReport'] = str(api_smoke(config, directory, primaries[:1]))
         save(directory / 'state.json', state)
     checkpoint(directory, state, 'reverted', status='reverted')
+
+
+def restore(config, directory, state):
+    """Give up a reimage rolling stopped before the lane switch: put the first burst back on its original root volume.
+
+    The operator decides; nothing calls this automatically. Users are judged on the old environment throughout, and the
+    pool goes back as finish_unchanged leaves it: alarm actions on, every burst judging on the lane in use, the hold
+    shortened. Each step is recorded, so the same command resumes an interrupted restore; a restored run is closed.
+    """
+    # These checks change nothing; the last one only reads the bridge's status.
+    if state.get('status') in ('passed', 'reverted', 'restored', 'unchanged'):
+        raise ValueError('this run ended as ' + state['status'] + '; reimage-restore takes only a run stopped before the lane switch')
+    first = state.get('firstHost')
+    # swap_back removes the record as its last act, so a started restore goes on without it.
+    if not state.get('restoreStarted') and first not in state.get('reimage', {}).get('hosts', {}):
+        raise ValueError('this run has no root volume swap of the first burst; there is nothing for reimage-restore to put back')
+    if state.get('digestSwitched') or (state.get('laneSwitchAttempted') and bridge_switched(config, state)):
+        raise ValueError('the lane was switched, so users are judged on the new environment; resume the rolling, '
+                         'or use rolling-revert if the new environment is broken')
+    region, previous = config['region'], state['previousDigest']
+    bursts = pool_bursts(config)
+    if not state.get('volumeRestored'):
+        # Saved before anything changes. From here rolling refuses the run, so nothing finishes the swap or prepares
+        # the burst on the volume being taken off.
+        checkpoint(directory, state, 'restore-volume', restoreStarted=True)
+        reimage.swap_back(config, state, first, functools.partial(save, directory / 'state.json', state))
+        # The swap took the tag off. The original volume holds the published environment again, so the bridge may
+        # start this burst like the others once it idle-stops.
+        tag_digest(config, [first], previous)
+        wait_ssm_online(region, [first])
+        state['volumeRestored'] = True
+        save(directory / 'state.json', state)
+    # Every call from here is safe to repeat, so a resumed restore runs them all again.
+    checkpoint(directory, state, 'restore-pool')
+    # A rolling killed after its watcher started leaves it submitting; the run closes as restored, so nobody else ends it.
+    end_stale_watch(config, directory, state)
+    # Before the bursts start, which waits minutes for each worker and can fail: the primaries' alarm actions must not
+    # stay off meanwhile. The held bursts' alarms are in alarm already, so turning the actions on notifies nothing.
+    restore_alarms(config, state)
+    # hold-bursts only stopped the workers. Every burst, the first one on its original volume included, holds the old
+    # environment with a worker.env naming the old lane, so enabling them is enough; the check confirms lane and digest.
+    ssm_step(directory, 'restore-bursts', config, bursts, ENABLE_WORKER)
+    lane_worker_ready(config, directory, bursts, state['previousQueue'], previous, label='restore-bursts-check')
+    checkpoint(directory, state, 'restored', status='restored', maintenanceHoldReleased=release_hold(config))
 
 
 def runtime_archive_option(config):
@@ -1756,7 +1824,7 @@ def require_runtime_object(config, state):
 def main():
     global LOG_DIRECTORY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'finish', 'run', 'prune', 'rolling', 'rolling-revert'])
+    parser.add_argument('action', choices=['prepare', 'finish', 'run', 'prune', 'rolling', 'rolling-revert', 'reimage-restore'])
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--run-dir', type=Path, required=True)
     parser.add_argument('--report', type=Path)
@@ -1800,6 +1868,18 @@ def main():
             except BaseException as error:
                 # A refusal changes nothing; a started revert records where it stopped.
                 if state.get('revertStarted'):
+                    state.update(status='failed', error=str(error))
+                    save(state_path, state)
+                raise
+            return
+        if args.action == 'reimage-restore':
+            # Like rolling-revert, it uses no artifact, so neither an artifact check, a pool start nor preflight runs.
+            # Nor are interrupted swaps finished first: swap_back undoes one from wherever it stopped.
+            try:
+                restore(config, directory, state)
+            except BaseException as error:
+                # A refusal changes nothing, also that of a restored run; a started restore records where it stopped.
+                if state.get('restoreStarted') and state.get('status') != 'restored':
                     state.update(status='failed', error=str(error))
                     save(state_path, state)
                 raise
