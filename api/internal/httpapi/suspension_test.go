@@ -142,7 +142,7 @@ func TestSuspendedSubmissionsAreHidden(t *testing.T) {
 		t.Fatalf("before: total %d, solvers %d", total(), solvers())
 	}
 	before := standings()["dave"]
-	if before.Points != 100 {
+	if before.Points != 100 || before.Problems[cp].SubmissionID != daveContest {
 		t.Fatalf("dave's row: %+v", before)
 	}
 
@@ -170,6 +170,13 @@ func TestSuspendedSubmissionsAreHidden(t *testing.T) {
 	}
 	if row.Points != before.Points || row.TimeMS != before.TimeMS || row.Rank != before.Rank {
 		t.Fatalf("dave's row: %+v, was %+v", row, before)
+	}
+	// The row's cell no longer links to the hidden run, while carol's still does.
+	if got := row.Problems[cp].SubmissionID; got != "" {
+		t.Fatalf("dave's cell links to %q", got)
+	}
+	if got := standings()["carol"].Problems[cp].SubmissionID; got != carolContest {
+		t.Fatalf("carol's cell links to %q", got)
 	}
 	if solvers() != 2 {
 		t.Fatalf("solvers %d, want 2", solvers())
