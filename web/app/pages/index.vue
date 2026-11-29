@@ -75,9 +75,9 @@ useSharePreview({ type: 'website', title: 'Share Online Judge', path: '/', descr
       <div class="hero-copy">
         <p class="hero-kicker"><span aria-hidden="true" />SHARE ONLINE JUDGE</p>
         <h1 id="hero-title">
-          <!-- The site icon (public/favicon.svg), drawn with the theme's colours so it stays visible on a dark page. -->
+          <!-- The site icon (public/favicon.svg). On a dark page its square takes the surface colour and an outline, so it does not sink into the background. -->
           <svg class="hero-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <rect width="64" height="64" rx="12" />
+            <rect x="1" y="1" width="62" height="62" rx="11" />
             <path d="m15 22-7 10 7 10M49 22l7 10-7 10" />
             <path d="m22 33 8 8 12-18" />
           </svg>
@@ -154,10 +154,10 @@ useSharePreview({ type: 'website', title: 'Share Online Judge', path: '/', descr
 .hero h1 { display: flex; align-items: center; gap: .3em; margin: 0 0 28px; font-size: clamp(2.25rem, 4.5vw, 3.5rem); line-height: 1.55; letter-spacing: -.055em; font-weight: 750; }
 .hero-name span { color: var(--color-accent); }
 .hero-mark { flex: none; width: 1em; height: 1em; }
-.hero-mark rect { fill: var(--color-ink); }
-.hero-mark path { stroke: var(--color-paper); stroke-width: 5; stroke-linecap: square; }
-/* The tick sits on the ink square, so it takes the accent of the opposite theme. */
-.hero-mark path:last-child { stroke: light-dark(#57e3a0, #18794e); }
+.hero-mark rect { fill: light-dark(#192431, var(--color-surface)); stroke: light-dark(#192431, var(--color-line)); stroke-width: 2; }
+.hero-mark path { stroke: light-dark(#fff, var(--color-ink)); stroke-width: 5; stroke-linecap: square; }
+/* The square is dark in both themes, so the tick keeps the favicon's bright green. */
+.hero-mark path:last-child { stroke: #57e3a0; }
 .hero-description { margin-bottom: 36px; font-size: .9375rem; line-height: 2.1; color: var(--color-muted); word-break: keep-all; word-break: auto-phrase; overflow-wrap: anywhere; }
 .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 28px; }
 .hero-actions a { display: inline-flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 52px; font-size: .875rem; font-weight: 600; white-space: nowrap; text-decoration: none; }
