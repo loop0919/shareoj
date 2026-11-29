@@ -368,7 +368,7 @@ test('home keeps its navigation and retries when the delivery API fails', async 
   const payload = await (await page.request.get('/api/featured')).json()
   await page.route('**/api/featured**', route => failing ? route.fulfill({ status: 502, json: {} }) : route.fulfill({ json: payload }))
   await page.locator('header').getByRole('link', { name: /ShareOJ/ }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('考える楽しさを、')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('ShareOJ')
   await expect(page.getByRole('alert')).toContainText('定期便を取得できませんでした')
   failing = false
   await page.getByRole('button', { name: '再試行' }).click()
