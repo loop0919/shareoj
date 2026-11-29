@@ -2,6 +2,7 @@
 import { contestSubmissionsPath } from '~~/shared/types/contest'
 import type { Submission } from '~~/shared/types/submission'
 import { shortId } from '~~/shared/utils/short-id'
+import { unwatchSubmission } from '~/utils/submission-watch'
 const props = defineProps<{ id: string, contestId?: string }>()
 useSeoMeta({ title: '提出結果 | ShareOJ', robots: 'noindex, nofollow' })
 const route = useRoute()
@@ -22,7 +23,11 @@ function load() {
     if (shared) {
       const path = submission.contestId ? `/contests/${shortId(submission.contestId)}` : `/problems/${shortId(submission.problemId)}`
       void navigateTo(`${path}/submissions/${shortId(submission.id)}`, { replace: true })
-    } else item.value = submission
+    } else {
+      item.value = submission
+      // The result is on screen, so nothing else needs to announce it.
+      if (submission.status === 'DONE' && user.value) unwatchSubmission(user.value.id, submission.id)
+    }
   }, error => {
     message.value = (error as { statusCode?: number }).statusCode === 404
       ? '提出が見つからないか、まだ公開されていません。自分の提出はログインして確認してください。'

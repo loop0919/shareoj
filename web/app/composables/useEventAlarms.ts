@@ -42,7 +42,8 @@ let reread: (() => void) | undefined
 export function refreshEventAlarms() { reread?.() }
 
 // Contest starts and ends and 定期便 releases and editorials are known in advance, so the open page notifies at those
-// times with one-shot timers, which Chrome barely delays in hidden tabs (ADR 0027). The schedule is read again every 10
+// times with one-shot timers, which Chrome barely delays in hidden tabs (ADR 0027). A browser that does not receive
+// contest starts and ends as notifications shows them as toasts on the page (ADR 0048). The schedule is read again every 10
 // minutes by a chain of timeouts rather than usePolling, which pauses in hidden tabs. The layout calls this once.
 // Timers stop while the computer sleeps, so on waking every alarm is set again from the clock, and one whose time
 // passed within five minutes rings at once.
@@ -50,7 +51,10 @@ export function useEventAlarms() {
   const { user } = useAccount()
   const { wants, show } = useBrowserNotifications()
   const { streaming } = useStreamingMode()
+  const { showToast } = useToast()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  // Toasts whose time came while the tab was hidden, shown when the tab is.
+  const held = new Map<string, Alarm>()
   // Keys this page rang for the user; the stored ones add those of reloads and other tabs.
   const rung = new Set<string>()
   let owner: string | undefined
@@ -67,6 +71,7 @@ export function useEventAlarms() {
   function clear() {
     for (const timer of timers.values()) clearTimeout(timer)
     timers.clear()
+    held.clear()
   }
   // Storage is read each time, so a key another tab rang a moment ago counts.
   function rang(key: string) {
@@ -76,9 +81,13 @@ export function useEventAlarms() {
   function ring(alarm: Alarm) {
     timers.delete(alarm.key)
     if (Date.now() - alarm.at > late || rang(alarm.key)) return false
+    const notify = wants(alarm.kind)
+    // Nobody reads a toast in a hidden tab, and the tab in view may show it first.
+    if (!notify && document.hidden) { held.set(alarm.key, alarm); return false }
     rung.add(alarm.key)
     if (owner) storeRung(owner, alarm)
-    show(alarm)
+    if (notify) show(alarm)
+    else if (alarm.toast) showToast(alarm.toast.message, 'info', { to: alarm.url, label: alarm.toast.label })
     return true
   }
   // Every wanted alarm gets a fresh timer from the clock, replacing its old one; one whose time just passed rings now.
@@ -86,9 +95,10 @@ export function useEventAlarms() {
     clear()
     const now = Date.now()
     for (const alarm of alarms) {
-      if (!wants(alarm.kind) || now - alarm.at > late || alarm.at > now + horizon || rang(alarm.key)) continue
+      if (!(wants(alarm.kind) || alarm.toast) || now - alarm.at > late || alarm.at > now + horizon || rang(alarm.key)) continue
       if (alarm.at <= now) ring(alarm)
-      else timers.set(alarm.key, setTimeout(() => { if (ring(alarm)) soon() }, alarm.at - now))
+      // A contest's start and end bring no new times, and at a start every participant's page rings at once.
+      else timers.set(alarm.key, setTimeout(() => { if (ring(alarm) && alarm.kind !== 'contests') soon() }, alarm.at - now))
     }
   }
   // A ring may bring new times, as a 定期便 release brings the next round's, so the schedule is read again.
@@ -112,8 +122,13 @@ export function useEventAlarms() {
     beat = setTimeout(pulse, minute)
     if (asleep()) wake()
   }
-  // Showing the page catches up only after a sleep; a tab switch alone keeps the timers and reads nothing.
-  function visible() { if (document.visibilityState === 'visible' && asleep()) wake() }
+  // Showing the page catches up only after a sleep; a tab switch alone keeps the timers and reads nothing, and shows
+  // the toasts held meanwhile.
+  function visible() {
+    if (document.visibilityState !== 'visible') return
+    if (asleep()) { wake(); return }
+    for (const alarm of [...held.values()]) { held.delete(alarm.key); ring(alarm) }
+  }
   function start() {
     if (beat !== undefined) return
     last = Date.now()
@@ -133,12 +148,12 @@ export function useEventAlarms() {
   async function read() {
     clearTimeout(next)
     const current = ++request
-    const contests = wants('contests')
+    // Contests are read with or without notifications, for the toasts; 定期便 only for its notifications.
     const releases = wants('featured') || wants('editorials')
-    if (!user.value || streaming.value || !(contests || releases)) { stop(); return }
+    if (!user.value || streaming.value) { stop(); return }
     start()
     const [mine, page] = await Promise.allSettled([
-      contests ? $fetch('/api/my/contest-schedule') : null,
+      $fetch('/api/my/contest-schedule'),
       releases ? $fetch('/api/featured') : null,
     ])
     if (current !== request) return

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-const { settings, supported, permission, enable } = useBrowserNotifications()
+const { settings, supported, permission, enable, chosen } = useBrowserNotifications()
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
 const kinds = [
+  ['submissions', '提出の結果'],
   ['clarifications', '質問と回答（全体公開を含む）'],
   ['contests', 'コンテストの開始と終了'],
   ['featured', '定期便の出題'],
@@ -29,10 +30,11 @@ function setKind(kind: typeof kinds[number][0], value: boolean) {
       <div id="browser-notification-help">
         <p class="hint">ShareOJを開いているあいだ、このブラウザに通知を出します。閉じているときは届きません。</p>
         <p class="hint">質問と回答と結果の公開は、ベルにも残ります。</p>
+        <p class="hint">提出の結果と、コンテストの開始と終了は、受け取らないときも、開いている画面の上に表示します。</p>
       </div>
       <p v-if="permission === 'denied'" class="hint denied">ブラウザで通知が拒否されています。ブラウザのサイトの設定で通知を許可してください。</p>
       <div v-else-if="receiving" class="kinds">
-        <InlineSwitch v-for="[kind, label] in kinds" :key="kind" :model-value="settings.kinds[kind]" @update:model-value="setKind(kind, $event)">{{ label }}</InlineSwitch>
+        <InlineSwitch v-for="[kind, label] in kinds" :key="kind" :model-value="chosen(kind)" @update:model-value="setKind(kind, $event)">{{ label }}</InlineSwitch>
       </div>
     </template>
   </section>

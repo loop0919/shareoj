@@ -1,4 +1,4 @@
-export type BrowserNotificationKind = 'clarifications' | 'contests' | 'featured' | 'editorials'
+export type BrowserNotificationKind = 'submissions' | 'clarifications' | 'contests' | 'featured' | 'editorials'
 export interface BrowserNotificationSettings { enabled: boolean, kinds: Record<BrowserNotificationKind, boolean> }
 export interface BrowserNotice { key: string, title: string, body: string, url: string }
 
@@ -7,7 +7,7 @@ export interface BrowserNotice { key: string, title: string, body: string, url: 
 // reliably, so they count as unsupported.
 export function useBrowserNotifications() {
   const settings = useCookie<BrowserNotificationSettings>('openoj-browser-notifications', {
-    default: () => ({ enabled: false, kinds: { clarifications: true, contests: true, featured: true, editorials: true } }),
+    default: () => ({ enabled: false, kinds: { submissions: true, clarifications: true, contests: true, featured: true, editorials: true } }),
     maxAge: 60 * 60 * 24 * 365,
     sameSite: 'lax',
     path: '/',
@@ -29,8 +29,10 @@ export function useBrowserNotifications() {
   }
   // Streaming mode shows no notifications.
   const { streaming } = useStreamingMode()
+  // A kind added after the browser saved its choice is on, as every kind is when receiving is first turned on.
+  const chosen = (kind: BrowserNotificationKind) => settings.value.kinds[kind] ?? true
   function wants(kind: BrowserNotificationKind) {
-    return !streaming.value && supported.value && permission.value === 'granted' && settings.value.enabled && settings.value.kinds[kind]
+    return !streaming.value && supported.value && permission.value === 'granted' && settings.value.enabled && chosen(kind)
   }
   // Never throws, so a failure leaves the bell and the remaining alarms alone.
   function show(notice: BrowserNotice) {
@@ -53,5 +55,5 @@ export function useBrowserNotifications() {
       shown.close()
     }
   }
-  return { settings, supported, permission, enable, wants, show }
+  return { settings, supported, permission, enable, chosen, wants, show }
 }

@@ -3,15 +3,17 @@ import type { FeaturedPage } from '~~/shared/types/featured'
 import { shortId } from '~~/shared/utils/short-id'
 import type { BrowserNotice, BrowserNotificationKind } from '~/composables/useBrowserNotifications'
 
-export interface Alarm extends BrowserNotice { at: number, kind: BrowserNotificationKind }
+// `toast` is what the page shows instead in a browser that does not receive the kind (ADR 0048); an alarm without it
+// is a browser notification or nothing.
+export interface Alarm extends BrowserNotice { at: number, kind: BrowserNotificationKind, toast?: { message: string, label: string } }
 
 // The browser notices due at known times (ADR 0027). Each key holds its time, so a moved start makes a new alarm.
 export function eventAlarms(contests: ScheduledContest[], featured: FeaturedPage | null): Alarm[] {
   const alarms = contests.flatMap((contest): Alarm[] => {
     const page = `/contests/${shortId(contest.id)}`
     return [
-      { key: `contest-start:${contest.id}:${contest.startsAt}`, at: Date.parse(contest.startsAt), kind: 'contests', title: 'コンテストが始まりました', body: contest.title, url: `${page}?view=problems` },
-      { key: `contest-end:${contest.id}:${contest.endsAt}`, at: Date.parse(contest.endsAt), kind: 'contests', title: 'コンテストが終了しました', body: contest.title, url: `${page}?view=standings` },
+      { key: `contest-start:${contest.id}:${contest.startsAt}`, at: Date.parse(contest.startsAt), kind: 'contests', title: 'コンテストが始まりました', body: contest.title, url: `${page}?view=problems`, toast: { message: `${contest.title}が始まりました`, label: '問題を見る' } },
+      { key: `contest-end:${contest.id}:${contest.endsAt}`, at: Date.parse(contest.endsAt), kind: 'contests', title: 'コンテストが終了しました', body: contest.title, url: `${page}?view=standings`, toast: { message: `${contest.title}が終了しました`, label: '順位表を見る' } },
     ]
   })
   if (!featured) return alarms
