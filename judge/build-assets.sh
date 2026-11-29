@@ -18,10 +18,14 @@ runtime_sha=$(sha256sum "$RUNTIME_ARCHIVE" | cut -d ' ' -f1)
 printf '%s\n' "$runtime_sha" > "$build_dir/runtime-archive.sha256"
 # Counting the expanded bytes takes minutes, so cache the count per archive.
 bytes_cache=".build/runtime-tree-bytes.$runtime_sha"
-if [ ! -s "$bytes_cache" ]; then
-  gzip -dc "$RUNTIME_ARCHIVE" | wc -c > "$bytes_cache.tmp"
+tree_bytes=$(cat "$bytes_cache" 2> /dev/null || true)
+# The installer checks the free space against this number, so a cache that is not one number is counted again.
+if [[ ! "$tree_bytes" =~ ^[0-9]+$ ]]; then
+  gzip -dc "$RUNTIME_ARCHIVE" | wc -c | tr -d '[:space:]' > "$bytes_cache.tmp"
   mv "$bytes_cache.tmp" "$bytes_cache"
+  tree_bytes=$(cat "$bytes_cache")
+  [[ "$tree_bytes" =~ ^[0-9]+$ ]]
 fi
-printf '%s' "$(tr -d '[:space:]' < "$bytes_cache")" > "$build_dir/runtime-tree-bytes"
+printf '%s' "$tree_bytes" > "$build_dir/runtime-tree-bytes"
 tar -C "$build_dir" -I 'gzip -1' -cf .build/worker.tar.gz .
 sha256sum .build/worker.tar.gz

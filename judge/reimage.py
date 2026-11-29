@@ -313,20 +313,29 @@ def delete_old_volumes(config, state, persist):
     """Delete the original volumes of swapped hosts that nothing uses and that carry this run's old tags; returns their IDs."""
     region, run = config['region'], state['reimage']
     deleted, kept = run.setdefault('deleted', []), run.setdefault('kept', {})
+    # Volumes whose delete was sent; saved first, so a run that dies before saving the result knows it was its own.
+    pending = run.setdefault('deleting', [])
     removed = []
     for host in run['hosts'].values():
         old = host['old']
         if old in deleted:
             continue
         # Until the swap is done the original may be the only disk the host can boot.
-        reason = keep_reason(run, describe_volume(region, old)) if host['swapped'] else 'host not swapped'
-        if reason:
-            kept[old] = reason
-        else:
+        volume = describe_volume(region, old) if host['swapped'] else None
+        if not (old in pending and (not volume or volume['State'] == 'deleting')):
+            reason = keep_reason(run, volume) if host['swapped'] else 'host not swapped'
+            if reason:
+                kept[old] = reason
+                persist()
+                continue
+            if old not in pending:
+                pending.append(old)
+                persist()
             aws(region, 'ec2', 'delete-volume', '--volume-id', old)
-            deleted.append(old)
-            removed.append(old)
-            kept.pop(old, None)
+        deleted.append(old)
+        removed.append(old)
+        kept.pop(old, None)
+        pending.remove(old)
         persist()
     return removed
 
@@ -377,7 +386,8 @@ trap 'rm -rf "$dir"' EXIT
 cd "$dir"
 printf %s ''' + encode(installer) + ''' | base64 -d > install-observability.sh
 printf %s ''' + encode(agent_config) + ''' | base64 -d > agent.json
-curl --fail --location --proto '=https' --output agent.deb ''' + shlex.quote(deb_url) + '''
+# Quiet, so that the progress meter cannot push the real error out of the 24,000 characters SSM keeps.
+curl --fail --silent --show-error --location --proto '=https' --output agent.deb ''' + shlex.quote(deb_url) + '''
 bash install-observability.sh "$dir/agent.deb" ''' + sha256 + ''' "$dir/agent.json" ec2
 systemctl is-active --quiet amazon-cloudwatch-agent || { echo 'amazon-cloudwatch-agent is not active' >&2; exit 1; }
 echo 'amazon-cloudwatch-agent is active'

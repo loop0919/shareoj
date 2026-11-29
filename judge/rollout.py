@@ -721,7 +721,8 @@ if [ ! -e "$state/boot-id" ]; then
   # SSM keeps only the first 24,000 characters of output; the last line must report the package list.
   # Without --error-on=any, apt-get update only warns on failed fetches and the upgrade sees stale indexes.
   # Phased updates depend on the machine ID; every host must select the same versions.
-  # The old kernel and the apt cache are removed here so that the disk does not fill up over repeated updates.
+  # Unused packages and the apt cache go here, so that the disk does not fill up over repeated updates. autoremove
+  # keeps the running kernel (the reboot comes later), so only kernels older than it go here.
   if ! { apt-get update --error-on=any && apt-get -y -o APT::Get::Never-Include-Phased-Updates=true \\
       -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade \\
       && apt-get -y autoremove --purge && apt-get clean; } > "$state/apt.log" 2>&1; then
@@ -1444,6 +1445,28 @@ def finish_interrupted_swaps(config, directory, state):
         reimage.swap_in(config, state, node, persist, untag=node == state.get('firstHost'))
 
 
+def first_swapped(state):
+    """Whether the run recorded a root volume swap of its first burst; a host that already has the size has none."""
+    return state.get('firstHost') in state.get('reimage', {}).get('hosts', {})
+
+
+def require_published_first_burst(config, state):
+    """Refuse to swap the root volume of a first burst that is not tagged as a host of the published digest.
+
+    reimage-restore and rolling-revert put the burst back on its original volume and tag it with the previous digest.
+    After an earlier rolling-revert that volume holds the reverted environment (and the burst no tag), so the burst
+    would come back as a published host that judges nothing. Once the swap is recorded the tag is off by design.
+    """
+    if first_swapped(state):
+        return
+    first = state['firstHost']
+    instance = aws(config['region'], 'ec2', 'describe-instances', '--instance-ids', first)['Reservations'][0]['Instances'][0]
+    tags = {tag['Key']: tag['Value'] for tag in instance.get('Tags', [])}
+    if tags.get('JudgeInstalledDigest') != state['previousDigest']:
+        raise ValueError('the JudgeInstalledDigest tag of the first burst ' + first + ' is not the published digest, so its root '
+                         'volume is not swapped; prepare the burst by an ordinary rollout (without reimage) first')
+
+
 def plan_gate(directory):
     """Refuse while Terraform plans to change or replace a pool host, such as growing a swapped root volume back.
 
@@ -1509,6 +1532,10 @@ def rolling(config, directory, state):
             state.update(previousLane=lane['active'], previousQueue=lane['active_url'],
                          activeLane='b' if lane['active'] == 'a' else 'a', activeQueue=lane['standby_url'])
             save(directory / 'state.json', state)
+        if 'reimage' in config and not state.get('firstReimaged'):
+            # Here a refusal comes before the alarms or any burst change; reimage-first repeats it right before the swap.
+            # Not once that phase is over: nothing is swapped then, and after the switch the tag names the new digest.
+            require_published_first_burst(config, state)
         if 'alarm_actions' not in state:
             alarms = aws(region, 'cloudwatch', 'describe-alarms', '--alarm-names', *config['worker_alarms'])['MetricAlarms']
             state['alarm_actions'] = {a['AlarmName']: a['ActionsEnabled'] for a in alarms}
@@ -1521,6 +1548,7 @@ def rolling(config, directory, state):
                 # The first burst's worker is stopped; the primaries judge on the old environment meanwhile.
                 checkpoint(directory, state, 'reimage-first')
                 reimage.start_run(config, state, functools.partial(save, directory / 'state.json', state))
+                require_published_first_burst(config, state)
                 reimage_hosts(config, directory, state, [first], 'first', untag=True)
                 state['firstReimaged'] = True
                 save(directory / 'state.json', state)
@@ -1537,7 +1565,9 @@ def rolling(config, directory, state):
         try:
             switch(config, directory, state, first, rest, verification)
         except NothingToSwitch:
-            if 'reimage' in config:
+            # Decided by the record, not the configuration: with the block left in after the migration nothing was
+            # swapped, reimage-restore would refuse the run, and the bursts would stay held.
+            if first_swapped(state):
                 # A new root volume always changes the package list. Put back as unchanged, the burst would judge on a
                 # disk the published digest does not describe, and its original volume would be left behind.
                 raise ValueError('the prepared runtime digest equals the published one although the first burst has a new '
@@ -2006,7 +2036,6 @@ def main():
                 if key + 'SHA256' in state and state[key + 'SHA256'] != digest:
                     raise ValueError('release files changed; do not resume with different artifacts')
                 state[key + 'SHA256'] = digest
-            pin_runtime_reference(config, state)
             if state.get('status') == 'passed':
                 cleanup_after_success(config, directory, state)
                 print('already complete for these artifact hashes')
@@ -2014,6 +2043,8 @@ def main():
             if args.action == 'rolling' and state.get('step') == 'switch-watch-failed':
                 # Everything else finished and the hold was released; do not touch the pool, only repeat the verdict.
                 raise ValueError(watch_failed_message(state))
+            # After the returns above: a run completed with an old-format release, which this refuses, stays as it ended.
+            pin_runtime_reference(config, state)
             require_runtime_object(config, state)
             if args.action == 'rolling':
                 # A configuration rolling refuses must not start the stopped bursts with a 6-hour hold first.

@@ -49,6 +49,8 @@ class InstallCommandTests(unittest.TestCase):
         subprocess.run(['bash', '-n'], input=command, text=True, check=True)
         self.assertIn("JUDGE_RUNTIME_URL='https://example.com/r?c=3&d=4' bash /opt/judge-release/install.sh", command)
         self.assertLess(command.index('sha256sum -c'), command.index('install.sh'))
+        # Without the progress meter, which could push the real error out of SSM's 24,000 characters.
+        self.assertIn("curl --fail --silent --show-error --location --proto \"=https\" 'https://example.com/w?a=1&b=2' -o", command)
 
 
 class RuntimeObjectTests(unittest.TestCase):

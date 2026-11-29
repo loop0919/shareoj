@@ -1042,13 +1042,14 @@ class RollingTests(PublishedFixture, unittest.TestCase):
 
     def run_rolling(self, state=None, events=None, live=None, directory=None, queues=None, in_flight=(0,), requeued=0,
                     prepared=None, action=None, clock=None, purges=None, watch=None, contest_at=None, extra=None, s3=None,
-                    **overrides):
+                    instance_tags=None, **overrides):
         """Run rolling (or another action) against fakes; lane a is 'qa' (queues[0]) and lane b is 'qb' (request_queue_b).
 
         Pass the same live, queues, clock and purges to a resumed run: they are the AWS side, which outlives a process.
         A run in a directory that already holds state.json resumes from that file, as the command does.
         `contest_at` is the bridge's next contest window; `extra` replaces any fake; `s3` (the aws fake of fake_s3) answers
-        the account and S3 calls.
+        the account and S3 calls; `instance_tags` maps a host to its JudgeInstalledDigest tag (None: no tag) where it is
+        not the published digest.
         """
         events = [] if events is None else events
         prepared = prepared or self.new
@@ -1073,6 +1074,12 @@ class RollingTests(PublishedFixture, unittest.TestCase):
             if operation == 'get-function-configuration':
                 variables = live[args[args.index('--function-name') + 1]]
                 return dict(Environment=dict(Variables=dict(variables)), Timeout=120)
+            if operation == 'describe-instances':
+                tags = {} if instance_tags is None else instance_tags
+                digests = {node: tags.get(node, self.old) for node in args[args.index('--instance-ids') + 1:]}
+                return dict(Reservations=[dict(Instances=[
+                    dict(InstanceId=node, Tags=[] if digest is None else [dict(Key='JudgeInstalledDigest', Value=digest)])
+                    for node, digest in digests.items()])])
             if operation == 'describe-alarms':
                 return dict(MetricAlarms=[dict(AlarmName='alarm', ActionsEnabled=True)])
             if operation == 'purge-queue':
@@ -3246,3 +3253,114 @@ class RollingTests(PublishedFixture, unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '--node'):
                 RolloutTests.run_main(self, root, 'reimage-redo', config, saved, fakes)
             self.assertEqual(calls, ['get-caller-identity'])
+
+    def test_an_unchanged_digest_without_a_swap_ends_unchanged_although_reimage_is_configured(self):
+        # The block was left in after the migration: the first burst has the size already, so it was not swapped and
+        # there is no volume for reimage-restore to put back.
+        events = []
+        unswapped = dict(reimage_hosts=lambda c, d, s, nodes, label, untag=False: events.append(('reimage', label)))
+        state, events = self.run_rolling({}, events, prepared=self.old, reimage=self.reimage, extra=unswapped)
+        self.assertEqual((state['status'], state['step']), ('unchanged', 'unchanged'))
+        self.assertEqual(state['reimage']['hosts'], {})
+        # The pool is put back as after any unchanged run: the alarms, and every burst judging on the lane in use.
+        self.assertInOrder(events, ('reimage', 'first'), ('enable-alarm-actions', '--alarm-names', 'alarm'), ('start', 'verify-first', 'qa'),
+                           ('ssm', 'release-bursts', (self.other,)), ('ready', (self.first, self.other), 'qa', self.old))
+        self.assertFalse(any(e[:2] == ('env', 'bridge') for e in events))
+
+    def test_reimage_refuses_a_first_burst_that_is_not_a_host_of_the_published_digest(self):
+        # After an earlier rolling-revert the burst holds the reverted environment and has no tag; a restore or a
+        # revert of this run would put it back, on that volume, as a host of the published digest.
+        for tag in (None, self.new):
+            with self.subTest(tag=tag):
+                events, state = [], {}
+                with self.assertRaisesRegex(ValueError, 'ordinary rollout'):
+                    self.run_rolling(state, events, reimage=self.reimage, instance_tags={self.first: tag})
+                # Refused before the alarms, the bursts or any volume change.
+                self.assertFalse(any(e[0] in ('reimage', 'disable-alarm-actions', 'ssm', 'prepare') for e in events))
+                self.assertNotIn('reimage', state)
+        # The tag is looked at again right before the swap: here it went away while the bursts were being held.
+        tags, events, state = {}, [], {}
+
+        def hold(directory, step, config, nodes, script):
+            events.append(('ssm', step, tuple(nodes)))
+            tags[self.first] = None
+        with self.assertRaisesRegex(ValueError, 'ordinary rollout'):
+            self.run_rolling(state, events, reimage=self.reimage, instance_tags=tags, extra=dict(ssm_step=hold))
+        self.assertEqual(state['step'], 'reimage-first')
+        self.assertIn(('ssm', 'hold-bursts', (self.first, self.other)), events)
+        self.assertFalse(any(e[0] in ('reimage', 'prepare') for e in events))
+        self.assertEqual(state['reimage']['hosts'], {})
+
+    def test_the_first_burst_tag_is_not_asked_for_once_its_swap_is_recorded_or_without_reimage(self):
+        # The swap itself takes the tag off, so a resumed run finds none.
+        with tempfile.TemporaryDirectory() as name:
+            directory, live, tags = Path(name), self.live_lambdas(), {}
+            with self.assertRaises(Interrupted):
+                self.run_rolling({}, Interrupt(('prepare', 'first')), live=live, directory=directory, reimage=self.reimage, instance_tags=tags)
+            tags[self.first] = None
+            state, _ = self.run_rolling({}, live=live, directory=directory, reimage=self.reimage, instance_tags=tags)
+        self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
+        # A burst that has the size already is never swapped and has no record. Once its phase is over the tag is not
+        # asked for either: after the switch it names the new digest, and the run must still be able to resume.
+        unswapped = dict(reimage_hosts=lambda c, d, s, nodes, label, untag=False: None)
+        with tempfile.TemporaryDirectory() as name:
+            directory, live, tags = Path(name), self.live_lambdas(), {}
+            with self.assertRaises(Interrupted):
+                self.run_rolling({}, Interrupt(('count', 'qa')), live=live, directory=directory, reimage=self.reimage,
+                                 instance_tags=tags, extra=unswapped)
+            tags[self.first] = self.new
+            state, _ = self.run_rolling({}, live=live, directory=directory, reimage=self.reimage, instance_tags=tags, extra=unswapped)
+        self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
+        self.assertEqual(state['reimage']['hosts'], {})
+        # A rolling without reimage swaps nothing and does not look at the tag.
+        state, _ = self.run_rolling(instance_tags={self.first: None})
+        self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
+
+    def test_swaps_are_not_finished_for_a_run_that_is_over(self):
+        hosts = {self.first: dict(started=False), self.primary: dict(started=False)}
+        over = (dict(status='reverted', step='reverted'), dict(status='passed', step='complete'), dict(status='unchanged', step='unchanged'),
+                dict(status='failed', step='switch-watch-failed', switchWatchFailed=True, switchWatch=dict(status='failed', maxWaitMs=30000)))
+        for ended in over:
+            with self.subTest(step=ended['step']), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                artifact = root / 'artifact'
+                artifact.write_bytes(b'x')
+                config = dict(account='123', region='test', api='api', release=str(artifact), bridge_package=str(artifact),
+                              pool='judge-dev', request_queue_b='qb', reimage=self.reimage)
+                saved = dict(firstHost=self.first, reimage=dict(run='r', hosts=hosts), **ended)
+                calls = []
+                fakes = dict(aws=lambda *a: dict(Account='123'), reimage_preflight=lambda c: calls.append('reimage-preflight'),
+                             finish_interrupted_swaps=lambda c, d, s: calls.append('finish-swaps'),
+                             ensure_pool=lambda c, hold: calls.append('pool'), rolling=lambda c, d, s: calls.append('rolling'),
+                             cleanup_after_success=lambda c, d, s, strict=False: calls.append('cleanup'))
+                with patch.object(rollout.reimage, 'swap_in', side_effect=lambda *a, **k: calls.append('swap')), \
+                        contextlib.suppress(ValueError):
+                    RolloutTests.run_main(self, root, 'rolling', config, json.loads(json.dumps(saved)), fakes)
+                # No host of a finished run is stopped or started again.
+                self.assertEqual(calls, ['cleanup'] if ended['status'] == 'passed' else [])
+
+    def test_reinvoking_a_finished_run_of_an_old_format_release_keeps_its_result(self):
+        # A run completed before the release was split: its release still embeds the runtime archive.
+        watch = dict(status='failed', step='switch-watch-failed', switchWatchFailed=True, switchWatch=dict(status='failed', maxWaitMs=30000))
+        for ended, action in ((dict(status='passed', step='complete', releasePruned=True), 'rolling'),
+                              (dict(status='passed', step='complete', releasePruned=True), 'run'), (watch, 'rolling')):
+            with self.subTest(step=ended['step'], action=action), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                artifact = root / 'artifact'
+                artifact.write_bytes(b'x')
+                config = dict(account='123', region='test', api='api', release=str(artifact), bridge_package=str(artifact),
+                              pool='judge-dev', request_queue_b='qb')
+                calls = []
+                fakes = dict(aws=lambda *a: dict(Account='123'), ensure_pool=lambda c, hold: calls.append('pool'),
+                             rolling=lambda c, d, s: calls.append('rolling'), prepare=lambda c, d, s: calls.append('prepare'))
+                with patch.object(rollout, 'runtime_reference', side_effect=ValueError('old-format release')):
+                    if ended['status'] == 'passed':
+                        output = RolloutTests.run_main(self, root, action, config, dict(ended), fakes)
+                        self.assertIn('already complete', output)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'switch latency check failed'):
+                            RolloutTests.run_main(self, root, action, config, dict(ended), fakes)
+                saved = json.loads((root / 'run/state.json').read_text())
+                self.assertEqual((saved['status'], saved['step']), (ended['status'], ended['step']))
+                self.assertNotEqual(saved.get('error'), 'old-format release')
+                self.assertEqual(calls, [])

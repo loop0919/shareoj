@@ -695,6 +695,52 @@ class ReimageTests(unittest.TestCase):
         self.assertEqual(self.operations().count('delete-volume'), 1)
         self.assertEqual((self.ec2(), self.saved), before)
 
+    def test_delete_old_volumes_resumed_from_any_call_reports_the_volume_as_deleted(self):
+        gone, attached = 'vol-0123456789abcde01', 'vol-0123456789abcde02'
+
+        def start():
+            self.reset()
+            tags = dict(JudgeReimageRun=RUN, JudgeReimageHost=NODE, JudgeReimageRole='old')
+            self.fake.add_instance('i-0123456789abcdef1')
+            self.fake.add_volume(gone, tags=tags)
+            self.fake.add_volume(attached, tags=tags, node='i-0123456789abcdef1', device='/dev/sdf')
+            self.saved['reimage']['hosts'] = {
+                'i-0123456789abcd%03x' % n: dict(old=volume, new='vol-0fedcba98765432%02x' % n, device=DEVICE, swapped=True, started=True)
+                for n, volume in enumerate((gone, attached))}
+        start()
+        self.assertEqual(self.call(reimage.delete_old_volumes), [gone])
+        expected, calls = (self.ec2(), self.saved), self.operations()
+        self.assertEqual((self.saved['reimage']['deleted'], self.saved['reimage']['kept']), ([gone], {attached: 'volume is in-use'}))
+        for index, after in self.interrupted(len(calls)):
+            with self.subTest(index=index, call=calls[index], after=after):
+                start()
+                self.fake.fail_at, self.fake.fail_after = index, after
+                with self.assertRaises(Crash):
+                    self.call(reimage.delete_old_volumes)
+                self.fake.fail_at = None
+                self.call(reimage.delete_old_volumes)
+                # A delete that took effect before the process died is not reported as a volume that was kept; the
+                # fake, like EC2, would refuse a second delete of it.
+                self.assertEqual((self.ec2(), self.saved), expected)
+
+    def test_a_volume_that_vanished_without_a_delete_of_this_run_is_reported_as_kept(self):
+        missing, going = 'vol-0123456789abcde01', 'vol-0123456789abcde02'
+        self.fake.add_volume(going, tags=dict(JudgeReimageRun=RUN, JudgeReimageHost=NODE, JudgeReimageRole='old'))
+        self.fake.volumes[going]['State'] = 'deleting'
+        self.saved['reimage']['hosts'] = {
+            'i-0123456789abcd%03x' % n: dict(old=volume, new='vol-0fedcba98765432%02x' % n, device=DEVICE, swapped=True, started=True)
+            for n, volume in enumerate((missing, going))}
+        # Nobody of this run sent a delete for them, so the run does not claim them.
+        self.assertEqual(self.call(reimage.delete_old_volumes), [])
+        self.assertEqual(self.saved['reimage']['deleted'], [])
+        self.assertEqual(self.saved['reimage']['kept'], {missing: 'volume not found', going: 'volume is deleting'})
+        # With the mark of a delete this run sent, both count as deleted.
+        self.saved['reimage']['deleting'] = [missing, going]
+        self.assertEqual(self.call(reimage.delete_old_volumes), [missing, going])
+        self.assertEqual((self.saved['reimage']['deleted'], self.saved['reimage']['kept'], self.saved['reimage']['deleting']),
+                         ([missing, going], {}, []))
+        self.assertNotIn('delete-volume', self.operations())
+
     def test_check_config_rejects_bad_values(self):
         reimage.check_config(CONFIG)
         agent = CONFIG['reimage']['cloudwatch_agent']
@@ -802,7 +848,7 @@ class HostScriptTest(unittest.TestCase):
 
     def test_observability_command_pins_download_install_and_check(self):
         install = reimage.observability_command('https://example.com/a.deb', 'a' * 64, '{}', '#!/bin/bash\n')
-        for text in ("curl --fail --location --proto '=https'", 'bash install-observability.sh', 'a' * 64,
+        for text in ("curl --fail --silent --show-error --location --proto '=https'", 'bash install-observability.sh', 'a' * 64,
                      'systemctl is-active --quiet amazon-cloudwatch-agent', 'trap', 'rm -rf',
                      base64.b64encode(b'#!/bin/bash\n').decode()):
             self.assertIn(text, install)

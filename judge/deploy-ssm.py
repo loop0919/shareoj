@@ -42,7 +42,8 @@ def install_command(release_url, release_sha, runtime_url):
         # Free the kept rollback tree first so the runtime streamed by install.sh has room.
         'rm -rf /opt/judge-runtimes.previous-*',
         'install -d -m 700 /opt/judge-release',
-        'curl --fail --location --proto "=https" ' + shlex.quote(release_url) + ' -o /opt/judge-release/worker.tar.gz',
+        # Quiet, so that the progress meter cannot push the real error out of the 24,000 characters SSM keeps.
+        'curl --fail --silent --show-error --location --proto "=https" ' + shlex.quote(release_url) + ' -o /opt/judge-release/worker.tar.gz',
         "printf '%s\\n' '" + release_sha + "  /opt/judge-release/worker.tar.gz' | sha256sum -c -",
         'tar -xzf /opt/judge-release/worker.tar.gz -C /opt/judge-release',
         # The verified release remains in S3; free its duplicate before the runtime is installed.

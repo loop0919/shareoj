@@ -12,8 +12,8 @@ assets=${JUDGE_ASSETS:-/opt/judge/assets}
 record="$assets/runtime-archive.sha256"
 tree="$parent/judge-runtimes"
 stage="$parent/judge-runtime.staging"
-[[ "$sha" =~ ^[a-f0-9]{64}$ ]]
-[[ "$tree_bytes" =~ ^[0-9]+$ ]]
+[[ "$sha" =~ ^[a-f0-9]{64}$ ]] || { echo "install-runtime.sh: the archive SHA-256 (argument 1) is not 64 hex digits: '$sha'" >&2; exit 1; }
+[[ "$tree_bytes" =~ ^[0-9]+$ ]] || { echo "install-runtime.sh: the expanded tree bytes (argument 2) are not a number: '$tree_bytes'" >&2; exit 1; }
 if [ -d "$tree" ] && [ -f "$record" ] && [ "$(cat "$record")" = "$sha" ]; then
   exit 0
 fi
@@ -39,12 +39,16 @@ rm -f "$record"
 rm -rf "${doomed[@]}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# Before the hasher starts: if this fails, no background job is left waiting on the FIFO.
+mkdir "$stage"
 mkfifo "$work/sha.fifo"
 sha256sum < "$work/sha.fifo" > "$work/sha.out" &
 hasher=$!
-mkdir "$stage"
 ok=1
-curl --fail --location --proto '=https' "$url" | tee "$work/sha.fifo" | tar -xz -C "$stage" || ok=0
+# Quiet, so that the progress meter cannot push the real error out of the 24,000 characters SSM keeps. A stream
+# below 1 KiB/s for two minutes fails here instead of hanging until the SSM timeout.
+curl --fail --silent --show-error --location --proto '=https' --speed-limit 1024 --speed-time 120 "$url" \
+  | tee "$work/sha.fifo" | tar -xz -C "$stage" || ok=0
 wait "$hasher" || ok=0
 actual=$(cut -d ' ' -f1 "$work/sha.out")
 if [ "$ok" != 1 ] || [ "$actual" != "$sha" ] || [ ! -d "$stage/judge-runtimes" ]; then
