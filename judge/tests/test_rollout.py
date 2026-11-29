@@ -424,72 +424,154 @@ class RolloutTests(unittest.TestCase):
                 self.assertEqual(state['apiReport'], smoke[smoke.index('--report') + 1])
                 self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
 
-    def test_release_cleanup_keeps_only_published_worker_version(self):
-        release = 'a' * 64
-        active_key = f'releases/{release}/worker.tar.gz'
-        old_key = f'releases/{"b" * 64}/worker.tar.gz'
-        digest = 'sha256:' + 'c' * 64
-        config = dict(region='test', account='123', api='api', bridge='bridge', bucket='bucket')
-        state = dict(status='passed', step='complete', releaseSHA256=release, runtimeDigest=digest)
-        versions = [
-            dict(Key=active_key, VersionId='active', IsLatest=True, Size=10, LastModified='2026-09-21'),
-            dict(Key=active_key, VersionId='duplicate', IsLatest=False, Size=10, LastModified='2026-09-20'),
-            dict(Key=old_key, VersionId='old', IsLatest=True, Size=20, LastModified='2026-09-19'),
-            dict(Key='releases/bridge.zip', VersionId='bridge', IsLatest=True, Size=30, LastModified='2026-09-18'),
-        ]
-        deleted = []
-        def aws(region, service, operation, *args):
-            if service == 'sts':
-                return dict(Account='123')
-            if service == 'lambda':
-                name = args[-1]
-                variable = 'JUDGE_CPP_IMAGE' if name == 'api' else 'JUDGE_RUNTIME_DIGEST'
-                return dict(Environment=dict(Variables={variable: digest}))
-            if operation == 'head-object':
-                return dict(VersionId='active')
-            if operation == 'list-object-versions':
-                return dict(Versions=versions)
-            if operation == 'delete-objects':
-                deleted.extend(json.loads(args[-1])['Objects'])
-                return {}
-            raise AssertionError(operation)
-        with patch.object(rollout, 'aws', side_effect=aws):
-            self.assertEqual(rollout.prune_worker_releases(config, state), (2, 30))
-        self.assertEqual(deleted, [dict(Key=active_key, VersionId='duplicate'), dict(Key=old_key, VersionId='old')])
+    DIGEST = 'sha256:' + 'c' * 64
 
-    def test_release_cleanup_refuses_newer_upload(self):
-        release = 'a' * 64
-        key = f'releases/{release}/worker.tar.gz'
+    def fake_s3(self, objects, published=None):
+        """Fake AWS for release cleanup; objects maps a key to its versions, published is the body of releases/published.json."""
         config = dict(region='test', account='123', api='api', bridge='bridge', bucket='bucket')
-        digest = 'sha256:' + 'c' * 64
-        state = dict(status='passed', step='complete', releaseSHA256=release, runtimeDigest=digest)
+        deleted, written = [], []
+        if published is not None:
+            objects = {**objects, 'releases/published.json': [dict(VersionId='pub', IsLatest=True, Size=1, LastModified='2026-09-01', Body=published)]}
         def aws(region, service, operation, *args):
             if service == 'sts':
                 return dict(Account='123')
             if service == 'lambda':
                 variable = 'JUDGE_CPP_IMAGE' if args[-1] == 'api' else 'JUDGE_RUNTIME_DIGEST'
-                return dict(Environment=dict(Variables={variable: digest}))
+                return dict(Environment=dict(Variables={variable: self.DIGEST}))
+            key = args[args.index('--key') + 1] if '--key' in args else None
             if operation == 'head-object':
-                return dict(VersionId='active')
+                return dict(VersionId=next(v['VersionId'] for v in objects[key] if v['IsLatest']))
             if operation == 'list-object-versions':
-                return dict(Versions=[
-                    dict(Key=key, VersionId='active', IsLatest=True, LastModified='2026-09-21'),
-                    dict(Key=f'releases/{"b" * 64}/worker.tar.gz', VersionId='newer',
-                         IsLatest=True, LastModified='2026-09-22')])
-            raise AssertionError('deletion must not be attempted')
+                prefix = args[args.index('--prefix') + 1]
+                return dict(Versions=[dict(Key=k, **{n: v[n] for n in ('VersionId', 'IsLatest', 'Size', 'LastModified')})
+                                      for k, versions in objects.items() if k.startswith(prefix) for v in versions])
+            if operation == 'get-object':
+                if key not in objects:
+                    raise rollout.AWSOperationError('s3api get-object', 'An error occurred (NoSuchKey) when calling the GetObject operation')
+                Path(args[-1]).write_text(next(v['Body'] for v in objects[key] if v['IsLatest']))
+                return {}
+            if operation == 'put-object':
+                body = Path(args[args.index('--body') + 1]).read_text()
+                written.append((key, json.loads(body)))
+                objects[key] = [dict(VersionId='new', IsLatest=True, Size=1, LastModified='2026-12-01', Body=body)]
+                return {}
+            if operation == 'delete-objects':
+                deleted.extend(json.loads(args[-1])['Objects'])
+                return {}
+            raise AssertionError(operation)
+        return config, aws, deleted, written
+
+    def release_versions(self, release, runtime, modified):
+        return {f'releases/{release * 64}/worker.tar.gz': [dict(VersionId='r' + release, IsLatest=True, Size=10, LastModified=modified)],
+                f'runtimes/{runtime * 64}/runtime.tar.gz': [dict(VersionId='t' + runtime, IsLatest=True, Size=100, LastModified=modified)]}
+
+    def published_body(self, current, previous):
+        pair = lambda value: None if value is None else dict(release=value[0] * 64, runtime=value[1] * 64)
+        return json.dumps(dict(current=pair(current), previous=pair(previous)))
+
+    def test_release_cleanup_keeps_only_published_worker_version(self):
+        active_key = f'releases/{"a" * 64}/worker.tar.gz'
+        old_key = f'releases/{"b" * 64}/worker.tar.gz'
+        objects = {
+            active_key: [dict(VersionId='active', IsLatest=True, Size=10, LastModified='2026-09-21'),
+                         dict(VersionId='duplicate', IsLatest=False, Size=10, LastModified='2026-09-20')],
+            old_key: [dict(VersionId='old', IsLatest=True, Size=20, LastModified='2026-09-19')],
+            'releases/bridge.zip': [dict(VersionId='bridge', IsLatest=True, Size=30, LastModified='2026-09-18')],
+            f'runtimes/{"1" * 64}/runtime.tar.gz': [dict(VersionId='t1', IsLatest=True, Size=100, LastModified='2026-09-21')],
+        }
+        config, aws, deleted, _ = self.fake_s3(objects, self.published_body(('a', '1'), None))
+        state = dict(status='passed', step='complete', releaseSHA256='a' * 64, runtimeArchiveSHA256='1' * 64, runtimeDigest=self.DIGEST)
+        with patch.object(rollout, 'aws', side_effect=aws):
+            self.assertEqual(rollout.prune_worker_releases(config, state), (2, 30))
+        self.assertEqual(deleted, [dict(Key=active_key, VersionId='duplicate'), dict(Key=old_key, VersionId='old')])
+
+    def test_prune_keeps_the_current_and_previous_versions(self):
+        objects = {**self.release_versions('a', '1', '2026-09-19'), **self.release_versions('b', '2', '2026-09-20'),
+                   **self.release_versions('c', '3', '2026-09-21')}
+        config, aws, deleted, _ = self.fake_s3(objects, self.published_body(('c', '3'), ('b', '2')))
+        state = dict(status='passed', step='complete', releaseSHA256='c' * 64, runtimeArchiveSHA256='3' * 64, runtimeDigest=self.DIGEST)
+        with patch.object(rollout, 'aws', side_effect=aws):
+            self.assertEqual(rollout.prune_worker_releases(config, state), (2, 110))
+        self.assertEqual(deleted, [dict(Key=f'releases/{"a" * 64}/worker.tar.gz', VersionId='ra'),
+                                   dict(Key=f'runtimes/{"1" * 64}/runtime.tar.gz', VersionId='t1')])
+
+    def test_first_publication_has_no_previous(self):
+        objects = self.release_versions('a', '1', '2026-09-21')
+        config, aws, deleted, written = self.fake_s3(objects)
+        state = dict(status='passed', step='complete', releaseSHA256='a' * 64, runtimeArchiveSHA256='1' * 64, runtimeDigest=self.DIGEST)
+        with patch.object(rollout, 'aws', side_effect=aws):
+            self.assertEqual(rollout.record_published(config, state), dict(current=dict(release='a' * 64, runtime='1' * 64), previous=None))
+            self.assertEqual(rollout.prune_worker_releases(config, state), (0, 0))
+        self.assertEqual(written, [('releases/published.json', dict(current=dict(release='a' * 64, runtime='1' * 64), previous=None))])
+        self.assertEqual(deleted, [])
+
+    def test_republishing_the_same_release_keeps_the_previous_one(self):
+        objects = {**self.release_versions('a', '1', '2026-09-20'), **self.release_versions('b', '2', '2026-09-21')}
+        config, aws, _, written = self.fake_s3(objects, self.published_body(('b', '2'), ('a', '1')))
+        state = dict(releaseSHA256='b' * 64, runtimeArchiveSHA256='2' * 64)
+        with patch.object(rollout, 'aws', side_effect=aws):
+            self.assertEqual(rollout.record_published(config, state), json.loads(self.published_body(('b', '2'), ('a', '1'))))
+        self.assertEqual(written, [])
+
+    def test_publishing_a_new_pair_moves_the_current_one_to_previous(self):
+        config, aws, _, written = self.fake_s3(self.release_versions('b', '2', '2026-09-21'), self.published_body(('b', '2'), ('a', '1')))
+        with patch.object(rollout, 'aws', side_effect=aws):
+            rollout.record_published(config, dict(releaseSHA256='c' * 64, runtimeArchiveSHA256='3' * 64))
+        self.assertEqual(written[-1][1], json.loads(self.published_body(('c', '3'), ('b', '2'))))
+
+    def test_a_release_that_keeps_the_runtime_keeps_one_runtime_archive(self):
+        objects = {**self.release_versions('a', '1', '2026-09-20'), **self.release_versions('b', '1', '2026-09-21'),
+                   **self.release_versions('c', '1', '2026-09-22')}
+        config, aws, deleted, _ = self.fake_s3(objects, self.published_body(('c', '1'), ('b', '1')))
+        state = dict(status='passed', step='complete', releaseSHA256='c' * 64, runtimeArchiveSHA256='1' * 64, runtimeDigest=self.DIGEST)
+        with patch.object(rollout, 'aws', side_effect=aws):
+            rollout.prune_worker_releases(config, state)
+        self.assertEqual(deleted, [dict(Key=f'releases/{"a" * 64}/worker.tar.gz', VersionId='ra')])
+
+    def test_prune_deletes_nothing_when_published_json_is_malformed(self):
+        objects = {**self.release_versions('a', '1', '2026-09-20'), **self.release_versions('b', '2', '2026-09-21')}
+        state = dict(status='passed', step='complete', releaseSHA256='b' * 64, runtimeArchiveSHA256='2' * 64, runtimeDigest=self.DIGEST)
+        for body in ('not json', '[]', json.dumps(dict(current=dict(release='b' * 64), previous=None)),
+                     json.dumps(dict(current=dict(release='b' * 64, runtime='2' * 64))),
+                     self.published_body(('a', '1'), None)):
+            with self.subTest(body=body):
+                config, aws, deleted, written = self.fake_s3(dict(objects), body)
+                with patch.object(rollout, 'aws', side_effect=aws), self.assertRaises(ValueError):
+                    rollout.prune_worker_releases(config, state)
+                self.assertEqual(deleted, [])
+                if body != self.published_body(('a', '1'), None):
+                    with patch.object(rollout, 'aws', side_effect=aws), self.assertRaises(ValueError):
+                        rollout.record_published(config, state)
+                    self.assertEqual(written, [])
+
+    def test_release_cleanup_refuses_newer_upload(self):
+        objects = {**self.release_versions('a', '1', '2026-09-21'), **self.release_versions('b', '2', '2026-09-22')}
+        config, aws, deleted, _ = self.fake_s3(objects, self.published_body(('a', '1'), None))
+        state = dict(status='passed', step='complete', releaseSHA256='a' * 64, runtimeArchiveSHA256='1' * 64, runtimeDigest=self.DIGEST)
         with patch.object(rollout, 'aws', side_effect=aws), self.assertRaises(ValueError):
             rollout.prune_worker_releases(config, state)
+        self.assertEqual(deleted, [])
 
     def test_release_cleanup_error_keeps_successful_rollout(self):
         with tempfile.TemporaryDirectory() as name:
             directory = Path(name)
             state = dict(status='passed', step='complete', releaseSHA256='a' * 64)
-            with patch.object(rollout, 'prune_worker_releases', side_effect=RuntimeError('temporary AWS error')):
+            with patch.object(rollout, 'record_published'), \
+                    patch.object(rollout, 'prune_worker_releases', side_effect=RuntimeError('temporary AWS error')):
                 rollout.cleanup_after_success({}, directory, state)
             saved = json.loads((directory / 'state.json').read_text())
             self.assertEqual(saved['status'], 'passed')
             self.assertEqual(saved['releasePruneError'], 'temporary AWS error')
             self.assertNotIn('releasePruned', saved)
+
+    def test_release_cleanup_records_the_publication_before_pruning(self):
+        with tempfile.TemporaryDirectory() as name:
+            calls = []
+            state = dict(status='passed', step='complete', releaseSHA256='a' * 64)
+            with patch.object(rollout, 'record_published', side_effect=lambda *a: calls.append('record')), \
+                    patch.object(rollout, 'prune_worker_releases', side_effect=lambda *a: calls.append('prune') or (0, 0)):
+                rollout.cleanup_after_success({}, Path(name), state)
+            self.assertEqual(calls, ['record', 'prune'])
 
     def test_settings_sync_checks_github_and_keeps_previous_local_values(self):
         with tempfile.TemporaryDirectory() as name:

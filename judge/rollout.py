@@ -179,8 +179,57 @@ def checkpoint(directory, state, step, **values):
     print(step, flush=True)
 
 
+PUBLISHED_KEY = 'releases/published.json'
+SHA256 = re.compile('[0-9a-f]{64}')
+
+
+def published_pair(value, nullable=False):
+    """Validate one release and runtime pair of published.json."""
+    if value is None and nullable:
+        return None
+    if not isinstance(value, dict) or set(value) != {'release', 'runtime'} or \
+            any(not isinstance(item, str) or not SHA256.fullmatch(item) for item in value.values()):
+        raise ValueError('published.json is malformed')
+    return value
+
+
+def read_published(config):
+    """The published versions recorded in S3, or None before the first publication; malformed content raises."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / 'published.json'
+        try:
+            aws(config['region'], 's3api', 'get-object', '--bucket', config['bucket'], '--key', PUBLISHED_KEY, str(path))
+        except AWSOperationError as error:
+            if error.code == 'NoSuchKey':
+                return None
+            raise
+        try:
+            published = json.loads(path.read_text())
+        except ValueError as error:
+            raise ValueError('published.json is malformed') from error
+    if not isinstance(published, dict) or set(published) != {'current', 'previous'}:
+        raise ValueError('published.json is malformed')
+    return dict(current=published_pair(published['current']), previous=published_pair(published['previous'], nullable=True))
+
+
+def record_published(config, state):
+    """Record this rollout's release and runtime as current in S3, moving the one before it to previous."""
+    if aws(config['region'], 'sts', 'get-caller-identity')['Account'] != config['account']:
+        raise ValueError('wrong AWS account')
+    pair = dict(release=state['releaseSHA256'], runtime=state['runtimeArchiveSHA256'])
+    published = read_published(config)
+    if published and published['current'] == pair:
+        return published
+    published = dict(current=pair, previous=published['current'] if published else None)
+    with tempfile.NamedTemporaryFile(mode='w') as file:
+        json.dump(published, file)
+        file.flush()
+        aws(config['region'], 's3api', 'put-object', '--bucket', config['bucket'], '--key', PUBLISHED_KEY, '--body', file.name)
+    return published
+
+
 def prune_worker_releases(config, state):
-    """Keep only the worker archive version from the published rollout."""
+    """Keep only the worker archives and runtime archives of the published and the previous version."""
     if state.get('status') != 'passed' or state.get('step') != 'complete':
         raise ValueError('release cleanup requires a completed rollout')
     region, bucket = config['region'], config['bucket']
@@ -192,14 +241,24 @@ def prune_worker_releases(config, state):
     if api['Environment']['Variables'].get('JUDGE_CPP_IMAGE') != digest or \
             bridge['Environment']['Variables'].get('JUDGE_RUNTIME_DIGEST') != digest:
         raise ValueError('published runtime digest changed; release cleanup skipped')
+    published = read_published(config)
+    if not published or published['current'] != dict(release=state['releaseSHA256'], runtime=state['runtimeArchiveSHA256']):
+        raise ValueError('published.json does not record this rollout; release cleanup skipped')
+    pairs = [published['current']] + ([published['previous']] if published['previous'] else [])
+    keep = {'releases/' + pair['release'] + '/worker.tar.gz' for pair in pairs} | {'runtimes/' + pair['runtime'] + '/runtime.tar.gz' for pair in pairs}
     key = 'releases/' + state['releaseSHA256'] + '/worker.tar.gz'
     head = aws(region, 's3api', 'head-object', '--bucket', bucket, '--key', key)
-    versions = aws(region, 's3api', 'list-object-versions', '--bucket', bucket, '--prefix', 'releases/').get('Versions', [])
-    workers = [v for v in versions if re.fullmatch(r'releases/[0-9a-f]{64}/worker\.tar\.gz', v['Key'])]
+    versions = [v for prefix in ('releases/', 'runtimes/')
+                for v in aws(region, 's3api', 'list-object-versions', '--bucket', bucket, '--prefix', prefix).get('Versions', [])]
+    archives = [v for v in versions if re.fullmatch(r'releases/[0-9a-f]{64}/worker\.tar\.gz|runtimes/[0-9a-f]{64}/runtime\.tar\.gz', v['Key'])]
+    workers = [v for v in archives if v['Key'].startswith('releases/')]
     active = [v for v in workers if v['Key'] == key and v['IsLatest'] and v['VersionId'] == head['VersionId']]
-    if len(active) != 1 or any(v['Key'] != key and v['LastModified'] >= active[0]['LastModified'] for v in workers):
+    if len(active) != 1 or any(v['Key'] not in keep and v['LastModified'] >= active[0]['LastModified'] for v in workers):
         raise ValueError('worker release changed or a newer upload exists; release cleanup skipped')
-    stale = [v for v in workers if v is not active[0]]
+    # Every published object must exist; deleting around a missing one means the record cannot be trusted.
+    if not keep <= {v['Key'] for v in archives if v['IsLatest']}:
+        raise ValueError('a published archive is missing; release cleanup skipped')
+    stale = [v for v in archives if v['Key'] not in keep or not v['IsLatest']]
     if any(not v.get('VersionId') or v['VersionId'] == 'null' for v in stale):
         raise ValueError('unversioned worker release found; release cleanup skipped')
     for offset in range(0, len(stale), 1000):
@@ -215,6 +274,7 @@ def cleanup_after_success(config, directory, state, strict=False):
     if state.get('releasePruned') or 'releaseSHA256' not in state:
         return
     try:
+        record_published(config, state)
         count, size = prune_worker_releases(config, state)
     except Exception as error:
         state['releasePruneError'] = str(error)
