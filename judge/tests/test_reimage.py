@@ -1,0 +1,533 @@
+import copy
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import reimage
+from verify import AWSOperationError
+
+REGION, ZONE, DEVICE = 'ap-northeast-1', 'ap-northeast-1c', '/dev/sda1'
+NODE, OLD = 'i-0123456789abcdef0', 'vol-0123456789abcdef0'
+AMI, SNAPSHOT = 'ami-0123456789abcdef0', 'snap-0123456789abcdef0'
+KEY = 'arn:aws:kms:ap-northeast-1:123456789012:key/01234567-89ab-4def-8123-456789abcdef'
+DEFAULT_KEY = 'arn:aws:kms:ap-northeast-1:123456789012:key/fedcba98-7654-4321-8fed-cba987654321'
+RUN = '0123456789abcdef' * 2
+DIGEST = 'sha256:' + 'a' * 64
+OLD_TAGS = {'Name': 'judge-dev-burst-1', 'Environment': 'dev', 'aws:dlm:lifecycle-policy-id': 'policy-0123456789abcdef0'}
+AGENT = 'b' * 64
+CONFIG = dict(region=REGION, pool='judge-dev', release='judge/.build/worker.tar.gz', runtime_archive='judge/.build/runtime.tar.gz',
+              reimage=dict(volume_size=34, cloudwatch_agent=dict(key='agents/' + AGENT + '/amazon-cloudwatch-agent.deb', sha256=AGENT)))
+
+
+class Crash(Exception):
+    """The process died here; the test resumes from the saved state."""
+
+
+def refuse(code):
+    raise AWSOperationError('ec2', 'An error occurred (' + code + ') when calling the operation')
+
+
+def options(args):
+    """Group CLI arguments by flag: ['--a', 'x', '--b'] -> {'--a': ['x'], '--b': []}."""
+    parsed = {}
+    for arg in args:
+        if arg.startswith('--'):
+            values = parsed[arg] = []
+        else:
+            values.append(arg)
+    return parsed
+
+
+def shorthand(text):
+    """'Key=K,Value=V' -> {'Key': 'K', 'Value': 'V'}"""
+    return dict(part.split('=', 1) for part in text.split(','))
+
+
+def tag_list(tags):
+    return [dict(Key=key, Value=value) for key, value in tags.items()]
+
+
+class FakeEC2:
+    """EC2 and the AMI parameter as dictionaries. Refuses what real EC2 refuses, so a wrong order fails a test."""
+
+    def __init__(self):
+        self.instances, self.volumes, self.calls = {}, {}, []
+        self.fail_at, self.fail_after, self.created = None, False, 0
+
+    def add_instance(self, node, tags=None, zone=ZONE):
+        self.instances[node] = dict(State='running', Zone=zone, RootDeviceName=DEVICE, Devices={}, Tags=dict(tags or {}))
+
+    def add_volume(self, volume_id, size=60, tags=None, node=None, device=DEVICE):
+        self.volumes[volume_id] = dict(Size=size, VolumeType='gp3', Encrypted=True, KmsKeyId=KEY, AvailabilityZone=ZONE,
+                                       SnapshotId=None, State='available', Tags=dict(tags or {}))
+        if node:
+            self.instances[node]['Devices'][device] = dict(VolumeId=volume_id, Status='attached', DeleteOnTermination=True)
+            self.volumes[volume_id]['State'] = 'in-use'
+
+    def __call__(self, region, service, operation, *args):
+        assert region == REGION
+        assert service == ('ssm' if operation == 'get-parameter' else 'ec2'), (service, operation)
+        index = len(self.calls)
+        self.calls.append((operation, *args))
+        if index == self.fail_at and not self.fail_after:
+            raise Crash(operation)
+        result = getattr(self, operation.replace('-', '_'))(*args)
+        # The call took effect, but the process died before it read the answer.
+        if index == self.fail_at:
+            raise Crash(operation)
+        return result
+
+    def attachment(self, volume_id):
+        for node, instance in self.instances.items():
+            for device, mapping in instance['Devices'].items():
+                if mapping['VolumeId'] == volume_id:
+                    return node, device, mapping
+        return None
+
+    def instance_view(self, node):
+        instance = self.instances[node]
+        view = dict(InstanceId=node, State=dict(Name=instance['State']), RootDeviceName=instance['RootDeviceName'],
+                    Placement=dict(AvailabilityZone=instance['Zone']),
+                    BlockDeviceMappings=[dict(DeviceName=device, Ebs=dict(mapping)) for device, mapping in instance['Devices'].items()])
+        # EC2 leaves Tags out of an untagged resource.
+        if instance['Tags']:
+            view['Tags'] = tag_list(instance['Tags'])
+        return view
+
+    def volume_view(self, volume_id):
+        volume = self.volumes[volume_id]
+        found = self.attachment(volume_id)
+        view = dict(VolumeId=volume_id, Size=volume['Size'], VolumeType=volume['VolumeType'], Encrypted=volume['Encrypted'],
+                    AvailabilityZone=volume['AvailabilityZone'], State=volume['State'],
+                    Attachments=[dict(VolumeId=volume_id, InstanceId=found[0], Device=found[1], State=found[2]['Status'])] if found else [])
+        if volume['KmsKeyId']:
+            view['KmsKeyId'] = volume['KmsKeyId']
+        if volume['Tags']:
+            view['Tags'] = tag_list(volume['Tags'])
+        return view
+
+    def field(self, volume_id, name):
+        if name == 'volume-id':
+            return volume_id
+        if name == 'attachment.status':
+            found = self.attachment(volume_id)
+            return found and found[2]['Status']
+        assert name.startswith('tag:'), name
+        return self.volumes[volume_id]['Tags'].get(name.removeprefix('tag:'))
+
+    def tags_of(self, resource):
+        found = self.instances.get(resource) or self.volumes.get(resource)
+        if not found:
+            refuse('InvalidID')
+        return found['Tags']
+
+    def get_parameter(self, *args):
+        assert options(args) == {'--name': [reimage.UBUNTU_AMI_PARAMETER]}
+        return dict(Parameter=dict(Name=reimage.UBUNTU_AMI_PARAMETER, Type='String', Value=AMI))
+
+    def describe_images(self, *args):
+        assert options(args) == {'--image-ids': [AMI]}
+        return dict(Images=[dict(ImageId=AMI, RootDeviceName=DEVICE, BlockDeviceMappings=[
+            dict(DeviceName='/dev/sdb', VirtualName='ephemeral0'),
+            dict(DeviceName=DEVICE, Ebs=dict(SnapshotId=SNAPSHOT, VolumeSize=8, VolumeType='gp3', Encrypted=False))])])
+
+    def describe_instances(self, *args):
+        nodes = options(args)['--instance-ids']
+        if any(node not in self.instances for node in nodes):
+            refuse('InvalidInstanceID.NotFound')
+        return dict(Reservations=[dict(Instances=[self.instance_view(node) for node in nodes])])
+
+    def describe_volumes(self, *args):
+        parsed = options(args)
+        if '--volume-ids' in parsed:
+            # Unlike a filter, an unknown ID is an error.
+            if any(volume_id not in self.volumes for volume_id in parsed['--volume-ids']):
+                refuse('InvalidVolume.NotFound')
+            selected = parsed['--volume-ids']
+        else:
+            selected = list(self.volumes)
+            for item in map(shorthand, parsed['--filters']):
+                selected = [v for v in selected if self.field(v, item['Name']) in item['Values'].split(',')]
+        return dict(Volumes=[self.volume_view(volume_id) for volume_id in selected])
+
+    def create_volume(self, *args):
+        parsed = options(args)
+        assert set(parsed) <= {'--availability-zone', '--snapshot-id', '--volume-type', '--size', '--encrypted',
+                               '--kms-key-id', '--tag-specifications'}, parsed
+        if '--kms-key-id' in parsed and '--encrypted' not in parsed:
+            refuse('InvalidParameterDependency')
+        if parsed.get('--snapshot-id') != [SNAPSHOT]:
+            refuse('InvalidSnapshot.NotFound')
+        if int(parsed['--size'][0]) < 8:
+            refuse('InvalidParameterValue')
+        tags = {}
+        for spec in json.loads(parsed['--tag-specifications'][0]) if '--tag-specifications' in parsed else []:
+            assert spec['ResourceType'] == 'volume'
+            tags.update((tag['Key'], tag['Value']) for tag in spec['Tags'])
+        if any(key.startswith('aws:') for key in tags):
+            refuse('InvalidParameterValue')
+        self.created += 1
+        volume_id = 'vol-%017x' % (0xfedcba9876543210 + self.created)
+        encrypted = '--encrypted' in parsed
+        self.volumes[volume_id] = dict(Size=int(parsed['--size'][0]), VolumeType=parsed.get('--volume-type', ['gp2'])[0],
+                                       Encrypted=encrypted, KmsKeyId=parsed.get('--kms-key-id', [DEFAULT_KEY if encrypted else None])[0],
+                                       AvailabilityZone=parsed['--availability-zone'][0], SnapshotId=SNAPSHOT, State='creating', Tags=tags)
+        return self.volume_view(volume_id)
+
+    def create_tags(self, *args):
+        parsed = options(args)
+        tags = dict((item['Key'], item['Value']) for item in map(shorthand, parsed['--tags']))
+        if any(key.startswith('aws:') for key in tags):
+            refuse('InvalidParameterValue')
+        for resource in parsed['--resources']:
+            self.tags_of(resource).update(tags)
+        return {}
+
+    def delete_tags(self, *args):
+        parsed = options(args)
+        for resource in parsed['--resources']:
+            tags = self.tags_of(resource)
+            for item in map(shorthand, parsed['--tags']):
+                if 'Value' not in item or tags.get(item['Key']) == item['Value']:
+                    tags.pop(item['Key'], None)
+        return {}
+
+    def stop_instances(self, *args):
+        for node in options(args)['--instance-ids']:
+            if self.instances[node]['State'] in ('pending', 'running'):
+                self.instances[node]['State'] = 'stopping'
+        return {}
+
+    def start_instances(self, *args):
+        for node in options(args)['--instance-ids']:
+            instance = self.instances[node]
+            if instance['State'] == 'stopping':
+                refuse('IncorrectInstanceState')
+            if instance['State'] == 'stopped':
+                root = instance['Devices'].get(instance['RootDeviceName'])
+                if not root or root['Status'] != 'attached':
+                    refuse('IncorrectInstanceState')
+                instance['State'] = 'pending'
+        return {}
+
+    def detach_volume(self, *args):
+        volume_id, = options(args)['--volume-id']
+        found = self.attachment(volume_id)
+        if not found or found[2]['Status'] != 'attached':
+            refuse('IncorrectState')
+        node, device, mapping = found
+        if device == self.instances[node]['RootDeviceName'] and self.instances[node]['State'] != 'stopped':
+            refuse('IncorrectState')
+        mapping['Status'] = 'detaching'
+        return {}
+
+    def attach_volume(self, *args):
+        parsed = options(args)
+        (volume_id,), (node,), (device,) = parsed['--volume-id'], parsed['--instance-id'], parsed['--device']
+        volume, instance = self.volumes[volume_id], self.instances[node]
+        if volume['State'] != 'available':
+            refuse('VolumeInUse' if volume['State'] == 'in-use' else 'IncorrectState')
+        if volume['AvailabilityZone'] != instance['Zone']:
+            refuse('InvalidVolume.ZoneMismatch')
+        if device in instance['Devices']:
+            refuse('InvalidParameterValue')
+        if instance['State'] not in (('stopped',) if device == instance['RootDeviceName'] else ('running', 'stopped')):
+            refuse('IncorrectInstanceState')
+        instance['Devices'][device] = dict(VolumeId=volume_id, Status='attaching', DeleteOnTermination=False)
+        volume['State'] = 'in-use'
+        return {}
+
+    def modify_instance_attribute(self, *args):
+        parsed = options(args)
+        assert set(parsed) == {'--instance-id', '--block-device-mappings'}, parsed
+        devices = self.instances[parsed['--instance-id'][0]]['Devices']
+        for mapping in json.loads(parsed['--block-device-mappings'][0]):
+            if mapping['DeviceName'] not in devices:
+                refuse('InvalidInstanceAttributeValue')
+            devices[mapping['DeviceName']]['DeleteOnTermination'] = mapping['Ebs']['DeleteOnTermination']
+        return {}
+
+    def delete_volume(self, *args):
+        volume_id, = options(args)['--volume-id']
+        if volume_id not in self.volumes:
+            refuse('InvalidVolume.NotFound')
+        if self.volumes[volume_id]['State'] != 'available':
+            refuse('VolumeInUse' if self.volumes[volume_id]['State'] == 'in-use' else 'IncorrectState')
+        del self.volumes[volume_id]
+        return {}
+
+    def wait(self, waiter, *args):
+        """Let time pass until the waiter's condition holds; refuse when it never would (the waiter times out)."""
+        parsed = options(args)
+        if waiter in ('instance-stopped', 'instance-running'):
+            target, passing = ('stopped', 'stopping') if waiter == 'instance-stopped' else ('running', 'pending')
+            for node in parsed['--instance-ids']:
+                if self.instances[node]['State'] == passing:
+                    self.instances[node]['State'] = target
+                if self.instances[node]['State'] != target:
+                    refuse('WaiterTimeout')
+            return {}
+        filters = {item['Name']: item['Values'] for item in map(shorthand, parsed['--filters'])}
+        assert set(parsed) == {'--filters'}, parsed
+        volume_id = filters.pop('volume-id')
+        volume, found = self.volumes.get(volume_id), self.attachment(volume_id)
+        if waiter == 'volume-available':
+            assert not filters, filters
+            if volume and volume['State'] == 'creating':
+                volume['State'] = 'available'
+            if found and found[2]['Status'] == 'detaching':
+                del self.instances[found[0]]['Devices'][found[1]]
+                volume['State'] = 'available'
+            if not volume or volume['State'] != 'available':
+                refuse('WaiterTimeout')
+            return {}
+        assert waiter == 'volume-in-use' and filters == {'attachment.status': 'attached'}, (waiter, filters)
+        if found and found[2]['Status'] == 'attaching':
+            found[2]['Status'] = 'attached'
+        if not found or found[2]['Status'] != 'attached':
+            refuse('WaiterTimeout')
+        return {}
+
+
+class ReimageTests(unittest.TestCase):
+    def setUp(self):
+        self.reset()
+        patcher = patch.object(reimage, 'aws', lambda *args: self.fake(*args))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def reset(self, size=60):
+        self.fake = FakeEC2()
+        self.fake.add_instance(NODE, tags={'Name': 'judge-dev-burst-1', 'JudgeInstalledDigest': DIGEST})
+        self.fake.add_volume(OLD, size=size, tags=OLD_TAGS, node=NODE)
+        self.saved = dict(reimage=dict(run=RUN, ami=AMI, snapshot=SNAPSHOT, hosts={}))
+        self.crash_on_persist = None
+
+    def call(self, function, *args, **kwargs):
+        """Run one invocation as a resumed process would: from the saved state.json, saving through persist."""
+        state = copy.deepcopy(self.saved)
+
+        def persist():
+            if self.crash_on_persist and self.crash_on_persist():
+                self.crash_on_persist = None
+                raise Crash('persist')
+            self.saved = copy.deepcopy(state)
+        return function(CONFIG, state, *args, persist=persist, **kwargs)
+
+    def ec2(self):
+        return copy.deepcopy((self.fake.instances, self.fake.volumes))
+
+    def operations(self):
+        return [call[0] for call in self.fake.calls]
+
+    def interrupted(self, total):
+        """Every call index, once with the call refused and once with its effect done but its answer lost."""
+        return [(index, after) for after in (False, True) for index in range(total)]
+
+    def test_swap_in_replaces_the_root_volume(self):
+        self.call(reimage.swap_in, NODE)
+        new, = set(self.fake.volumes) - {OLD}
+        self.assertEqual(self.fake.instances[NODE]['Devices'], {DEVICE: dict(VolumeId=new, Status='attached', DeleteOnTermination=True)})
+        volume = self.fake.volumes[new]
+        self.assertEqual((volume['Size'], volume['VolumeType'], volume['Encrypted'], volume['AvailabilityZone'], volume['KmsKeyId'],
+                          volume['SnapshotId']), (34, 'gp3', True, ZONE, KEY, SNAPSHOT))
+        self.assertEqual(volume['Tags'], {key: value for key, value in OLD_TAGS.items() if not key.startswith('aws:')})
+        self.assertEqual(self.fake.instances[NODE]['State'], 'running')
+        self.assertEqual(self.fake.volumes[OLD]['State'], 'available')
+        self.assertIsNone(self.fake.attachment(OLD))
+        self.assertEqual(self.fake.volumes[OLD]['Tags'], {**OLD_TAGS, 'JudgeReimageRun': RUN, 'JudgeReimageHost': NODE, 'JudgeReimageRole': 'old'})
+        self.assertLess(self.operations().index('create-volume'), self.operations().index('stop-instances'))
+        self.assertEqual(self.saved['reimage']['hosts'], {NODE: dict(old=OLD, new=new, device=DEVICE, swapped=True, started=True)})
+
+    def test_untag_removes_the_digest_tag_before_the_stop(self):
+        self.call(reimage.swap_in, NODE, untag=True)
+        untags = [i for i, call in enumerate(self.fake.calls) if call[0] == 'delete-tags' and NODE in call and 'Key=JudgeInstalledDigest' in call]
+        self.assertEqual(len(untags), 1)
+        self.assertLess(untags[0], self.operations().index('stop-instances'))
+        self.assertNotIn('JudgeInstalledDigest', self.fake.instances[NODE]['Tags'])
+        self.reset()
+        self.call(reimage.swap_in, NODE)
+        self.assertFalse(any('Key=JudgeInstalledDigest' in call for call in self.fake.calls))
+        self.assertEqual(self.fake.instances[NODE]['Tags']['JudgeInstalledDigest'], DIGEST)
+
+    def test_a_crash_between_create_and_save_reuses_the_volume(self):
+        self.crash_on_persist = lambda: self.fake.calls[-1][0] == 'create-volume'
+        with self.assertRaises(Crash):
+            self.call(reimage.swap_in, NODE)
+        self.assertIsNone(self.saved['reimage']['hosts'][NODE]['new'])
+        self.call(reimage.swap_in, NODE)
+        self.assertEqual(self.operations().count('create-volume'), 1)
+        new, = set(self.fake.volumes) - {OLD}
+        self.assertEqual(self.saved['reimage']['hosts'][NODE]['new'], new)
+        self.assertEqual(self.fake.instances[NODE]['Devices'][DEVICE]['VolumeId'], new)
+
+    def test_a_resume_from_any_call_ends_in_the_same_state(self):
+        self.call(reimage.swap_in, NODE, untag=True)
+        expected, calls = (self.ec2(), self.saved), self.operations()
+        for index, after in self.interrupted(len(calls)):
+            with self.subTest(index=index, call=calls[index], after=after):
+                self.reset()
+                self.fake.fail_at, self.fake.fail_after = index, after
+                with self.assertRaises(Crash):
+                    self.call(reimage.swap_in, NODE, untag=True)
+                self.fake.fail_at = None
+                self.call(reimage.swap_in, NODE, untag=True)
+                self.assertEqual((self.ec2(), self.saved), expected)
+                self.assertEqual(self.fake.created, 1)
+
+    def test_a_started_host_is_never_stopped_again(self):
+        self.call(reimage.swap_in, NODE)
+        before = (self.ec2(), self.saved)
+        self.fake.calls.clear()
+        self.call(reimage.swap_in, NODE, untag=True)
+        self.assertNotIn('stop-instances', self.operations())
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual((self.ec2(), self.saved), before)
+
+    def test_a_host_already_at_the_size_is_skipped(self):
+        self.reset(size=34)
+        before = (self.ec2(), self.saved)
+        self.call(reimage.swap_in, NODE)
+        self.assertNotIn('create-volume', self.operations())
+        self.assertEqual((self.ec2(), self.saved), before)
+        self.reset(size=33)
+        before = (self.ec2(), self.saved)
+        with self.assertRaises(ValueError):
+            self.call(reimage.swap_in, NODE)
+        self.assertEqual((self.ec2(), self.saved), before)
+
+    def test_swap_back_restores_the_old_volume_and_deletes_the_new(self):
+        original = self.ec2()
+        self.call(reimage.swap_in, NODE)
+        self.fake.calls.clear()
+        swapped = copy.deepcopy((self.fake, self.saved))
+        self.call(reimage.swap_back, NODE)
+        self.assertEqual(self.fake.instances[NODE]['Devices'], {DEVICE: dict(VolumeId=OLD, Status='attached', DeleteOnTermination=True)})
+        self.assertEqual(self.fake.instances[NODE]['State'], 'running')
+        self.assertEqual(set(self.fake.volumes), {OLD})
+        self.assertEqual(self.fake.volumes[OLD]['Tags'], OLD_TAGS)
+        self.assertEqual(self.saved['reimage']['hosts'], {})
+        self.assertEqual(self.ec2(), original)
+        expected, calls = (self.ec2(), self.saved), self.operations()
+        # A host without a record is left alone.
+        self.fake.calls.clear()
+        self.call(reimage.swap_back, NODE)
+        self.assertEqual(self.fake.calls, [])
+        for index, after in self.interrupted(len(calls)):
+            with self.subTest(index=index, call=calls[index], after=after):
+                self.fake, self.saved = copy.deepcopy(swapped)
+                self.fake.fail_at, self.fake.fail_after = index, after
+                with self.assertRaises(Crash):
+                    self.call(reimage.swap_back, NODE)
+                applied = self.operations()[:index + (1 if after else 0)]
+                self.fake.fail_at = None
+                self.call(reimage.swap_back, NODE)
+                self.assertEqual((self.ec2(), self.saved), expected)
+                if 'start-instances' in applied:
+                    # Resumed after the start, it does not stop the host again.
+                    self.assertNotIn('stop-instances', self.operations()[index + 1:])
+
+    def test_swap_back_after_an_interrupted_swap_in_restores_the_host(self):
+        original = self.ec2()
+        self.call(reimage.swap_in, NODE)
+        calls = self.operations()
+        for index, after in self.interrupted(len(calls)):
+            with self.subTest(index=index, call=calls[index], after=after):
+                self.reset()
+                self.fake.fail_at, self.fake.fail_after = index, after
+                with self.assertRaises(Crash):
+                    self.call(reimage.swap_in, NODE)
+                applied = self.operations()[:index + (1 if after else 0)]
+                self.fake.fail_at = None
+                self.call(reimage.swap_back, NODE)
+                self.assertEqual(self.ec2(), original)
+                self.assertEqual(self.saved['reimage']['hosts'], {})
+                if 'stop-instances' not in applied:
+                    # A host swap_in never stopped is not stopped to be put back.
+                    self.assertNotIn('stop-instances', self.operations()[index + 1:])
+
+    def test_start_run_fixes_the_ami_and_the_snapshot_once(self):
+        self.saved = {}
+        self.call(reimage.start_run)
+        run = self.saved['reimage']
+        self.assertRegex(run['run'], '^[0-9a-f]{32}$')
+        self.assertEqual(run, dict(run=run['run'], ami=AMI, snapshot=SNAPSHOT, hosts={}))
+        self.assertEqual(self.operations(), ['get-parameter', 'describe-images'])
+        before = copy.deepcopy(self.saved)
+        self.fake.calls.clear()
+        self.call(reimage.start_run)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual(self.saved, before)
+
+    def test_delete_old_volumes_skips_attached_and_untagged_volumes(self):
+        def old(run=RUN, role='old'):
+            return dict(JudgeReimageRun=run, JudgeReimageHost=NODE, JudgeReimageRole=role)
+        volumes = ['vol-0123456789abcde%02x' % n for n in range(1, 8)]
+        deletable, attached, other_run, untagged, new_role, unswapped, missing = volumes
+        self.fake.add_instance('i-0123456789abcdef1')
+        self.fake.add_volume(deletable, tags=old())
+        self.fake.add_volume(attached, tags=old(), node='i-0123456789abcdef1', device='/dev/sdf')
+        self.fake.add_volume(other_run, tags=old(run='f' * 32))
+        self.fake.add_volume(untagged)
+        self.fake.add_volume(new_role, tags=old(role='new'))
+        self.fake.add_volume(unswapped, tags=old())
+        self.saved['reimage']['hosts'] = {
+            'i-0123456789abcd%03x' % n: dict(old=volume, new='vol-0fedcba98765432%02x' % n, device=DEVICE,
+                                            swapped=volume != unswapped, started=volume != unswapped)
+            for n, volume in enumerate(volumes)}
+        self.assertEqual(self.call(reimage.delete_old_volumes), [deletable])
+        self.assertEqual(self.saved['reimage']['deleted'], [deletable])
+        self.assertEqual(self.saved['reimage']['kept'], {
+            attached: 'volume is in-use', other_run: 'JudgeReimageRun is not this run', untagged: 'JudgeReimageRun is not this run',
+            new_role: 'JudgeReimageRole is not old', unswapped: 'host not swapped', missing: 'volume not found'})
+        self.assertEqual(set(self.fake.volumes), {OLD, attached, other_run, untagged, new_role, unswapped})
+        before = (self.ec2(), self.saved)
+        self.assertEqual(self.call(reimage.delete_old_volumes), [])
+        self.assertEqual(self.operations().count('delete-volume'), 1)
+        self.assertEqual((self.ec2(), self.saved), before)
+
+    def test_check_config_rejects_bad_values(self):
+        reimage.check_config(CONFIG)
+        agent = CONFIG['reimage']['cloudwatch_agent']
+        bad = [dict(volume_size=size) for size in (29, 201, 34.0, '34', True, None)] + \
+            [dict(cloudwatch_agent=dict(agent, key=key)) for key in (
+                'agents/' + 'b' * 63 + '/amazon-cloudwatch-agent.deb', 'agents/' + 'B' * 64 + '/amazon-cloudwatch-agent.deb',
+                'x/agents/' + AGENT + '/amazon-cloudwatch-agent.deb', 'agents/' + AGENT + '/other.deb', None)] + \
+            [dict(cloudwatch_agent=dict(agent, sha256='c' * 64)), dict(cloudwatch_agent=dict(key=agent['key']))]
+        for change in bad:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                reimage.check_config(dict(CONFIG, reimage={**CONFIG['reimage'], **change}))
+        for name in ('pool', 'release', 'runtime_archive'):
+            with self.subTest(missing=name), self.assertRaises(ValueError):
+                reimage.check_config({key: value for key, value in CONFIG.items() if key != name})
+
+    def test_user_data_differences_ignores_lane_and_digest(self):
+        template = 'echo ${region}\ncat > worker.env <<ENV\n${worker_environment}\nENV\n'
+
+        def environment(queue, digest, role='burst'):
+            return 'JUDGE_POOL_ROLE=' + role + '\nJUDGE_REQUEST_QUEUE_URL=' + queue + '\nJUDGE_RUNTIME_DIGEST=' + digest
+        stored = reimage.render_user_data(template, REGION, environment('queue-a', 'sha256:' + 'c' * 64))
+        self.assertEqual(stored, 'echo ap-northeast-1\ncat > worker.env <<ENV\n' + environment('queue-a', 'sha256:' + 'c' * 64) + '\nENV\n')
+        self.assertEqual(reimage.render_user_data('${other} ${region}', REGION, ''), '${other} ap-northeast-1')
+        self.assertEqual(reimage.user_data_differences(stored, reimage.render_user_data(template, REGION, environment('queue-b', DIGEST))), [])
+        changed = reimage.render_user_data(template, REGION, environment('queue-b', DIGEST, role='primary'))
+        self.assertEqual(reimage.user_data_differences(stored, changed), ['- JUDGE_POOL_ROLE=burst', '+ JUDGE_POOL_ROLE=primary'])
+
+    def test_the_fake_refuses_what_ec2_refuses(self):
+        self.fake.add_instance('i-0123456789abcdef1', zone='ap-northeast-1a')
+        self.fake.add_volume('vol-0123456789abcdef1')
+        refused = [('detach-volume', '--volume-id', OLD),  # the root of a running host
+                   ('attach-volume', '--volume-id', OLD, '--instance-id', 'i-0123456789abcdef1', '--device', '/dev/sdf'),  # in use
+                   ('attach-volume', '--volume-id', 'vol-0123456789abcdef1', '--instance-id', 'i-0123456789abcdef1', '--device', '/dev/sdf'),
+                   ('delete-volume', '--volume-id', OLD),  # attached
+                   ('create-tags', '--resources', OLD, '--tags', 'Key=aws:x,Value=y')]
+        for operation, *args in refused:
+            with self.subTest(operation=operation, args=args), self.assertRaises(AWSOperationError):
+                self.fake(REGION, 'ec2', operation, *args)
+
+
+if __name__ == '__main__':
+    unittest.main()
