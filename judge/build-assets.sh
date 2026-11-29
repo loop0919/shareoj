@@ -10,10 +10,18 @@ curl --fail --location --proto '=https' --tlsv1.2 \
   "https://codeload.github.com/ioi/isolate/tar.gz/$ISOLATE_COMMIT" -o "$build_dir/isolate.tar.gz"
 printf '%s\n' "$ISOLATE_COMMIT" > "$build_dir/isolate-commit"
 cp runner/{host.py,tolerance.py,sandbox.py,interactive.py,interactive_smoke.py,testlib_smoke.py,worker.py,telemetry.py,pool.py,smoke.py,fingerprint.py,smoke.sh,runtimes.py,language-smoke.json} "$build_dir/"
-cp deploy/{install.sh,judge-worker.service} "$build_dir/"
+cp deploy/{install.sh,install-runtime.sh,judge-worker.service} "$build_dir/"
 : "${RUNTIME_ARCHIVE:=.build/runtime-additions.tar.gz}"
-cp "$RUNTIME_ARCHIVE" "$build_dir/runtime.tar.gz"
 mkdir -p .build
-# The large runtime archive is already compressed.
+# The runtime archive is not part of the release: hosts stream it from S3 into tar.
+runtime_sha=$(sha256sum "$RUNTIME_ARCHIVE" | cut -d ' ' -f1)
+printf '%s\n' "$runtime_sha" > "$build_dir/runtime-archive.sha256"
+# Counting the expanded bytes takes minutes, so cache the count per archive.
+bytes_cache=".build/runtime-tree-bytes.$runtime_sha"
+if [ ! -s "$bytes_cache" ]; then
+  gzip -dc "$RUNTIME_ARCHIVE" | wc -c > "$bytes_cache.tmp"
+  mv "$bytes_cache.tmp" "$bytes_cache"
+fi
+printf '%s' "$(tr -d '[:space:]' < "$bytes_cache")" > "$build_dir/runtime-tree-bytes"
 tar -C "$build_dir" -I 'gzip -1' -cf .build/worker.tar.gz .
 sha256sum .build/worker.tar.gz

@@ -1,3 +1,5 @@
+import gzip
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -19,7 +21,8 @@ class ReleaseTests(unittest.TestCase):
                 shutil.copytree(ROOT / directory, root / directory)
             shutil.copy2(ROOT / 'build-assets.sh', root)
             (root / '.build').mkdir()
-            (root / '.build/runtime-additions.tar.gz').write_bytes(b'runtime fixture')
+            runtime = gzip.compress(b'runtime fixture')
+            (root / '.build/runtime-additions.tar.gz').write_bytes(runtime)
             bin_dir = root / 'bin'
             bin_dir.mkdir()
             curl = bin_dir / 'curl'
@@ -37,8 +40,10 @@ class ReleaseTests(unittest.TestCase):
                              'fingerprint.py', 'smoke.sh', 'runtimes.py', 'language-smoke.json')
             }
             expected.update({name: (ROOT / 'deploy' / name).read_bytes()
-                             for name in ('install.sh', 'judge-worker.service')})
-            expected.update({'runtime.tar.gz': b'runtime fixture', 'isolate.tar.gz': b'isolate',
+                             for name in ('install.sh', 'install-runtime.sh', 'judge-worker.service')})
+            expected.update({'runtime-archive.sha256': hashlib.sha256(runtime).hexdigest().encode() + b'\n',
+                             'runtime-tree-bytes': str(len(gzip.decompress(runtime))).encode(),
+                             'isolate.tar.gz': b'isolate',
                              'isolate-commit': b'8f185bb37f3f23e29b33b0c7727c91c13429abe3\n'})
             with tarfile.open(root / '.build/worker.tar.gz') as archive:
                 actual = {member.name.removeprefix('./'): archive.extractfile(member).read()

@@ -37,29 +37,7 @@ printf 'root:x:0:0:root:/:/usr/sbin/nologin\nisolate:x:60000:60000::/box:/usr/sb
 printf 'root:x:0:\nisolate:x:60000:\nisolate1:x:60001:\n' > /opt/judge/sandbox-etc/group
 chmod 644 /opt/judge/sandbox-etc/*
 install -m 0644 host.py tolerance.py sandbox.py interactive.py interactive_smoke.py testlib_smoke.py worker.py telemetry.py pool.py smoke.py fingerprint.py runtimes.py language-smoke.json /opt/judge/
-test -f runtime.tar.gz
-runtime_archive_sha=$(sha256sum runtime.tar.gz | cut -d ' ' -f1)
-if [ -e /opt/judge-runtimes ]; then
-  old_runtime_sha=$(cat /opt/judge/assets/runtime-archive.sha256)
-  [[ "$old_runtime_sha" =~ ^[a-f0-9]{64}$ ]]
-else
-  old_runtime_sha=''
-fi
-if [ "$old_runtime_sha" != "$runtime_archive_sha" ]; then
-  # Keep one previous tree: the disk holds the current tree, archive and staged tree during the swap.
-  rm -rf /opt/judge-runtimes.previous-*
-  runtime_stage=$(mktemp -d /opt/judge-runtime.XXXXXX)
-  tar -xzf runtime.tar.gz -C "$runtime_stage"
-  test -d "$runtime_stage/judge-runtimes"
-  if [ -n "$old_runtime_sha" ]; then
-    runtime_backup="/opt/judge-runtimes.previous-$old_runtime_sha"
-    test ! -e "$runtime_backup"
-    mv /opt/judge-runtimes "$runtime_backup"
-  fi
-  mv "$runtime_stage/judge-runtimes" /opt/judge-runtimes
-  rmdir "$runtime_stage"
-  printf '%s\n' "$runtime_archive_sha" > /opt/judge/assets/runtime-archive.sha256
-fi
+bash ./install-runtime.sh "$(cat runtime-archive.sha256)" "$(cat runtime-tree-bytes)" "${JUDGE_RUNTIME_URL:-}"
 install -m 0755 smoke.sh /opt/judge/
 install -m 0644 isolate-commit /opt/judge/assets/
 install -d /usr/local/etc
@@ -79,6 +57,4 @@ systemd-tmpfiles --create /etc/tmpfiles.d/judge.conf
 install -m 0644 judge-worker.service /etc/systemd/system/judge-worker.service
 systemctl daemon-reload
 /usr/bin/python3 /opt/judge/fingerprint.py
-# The release stays in S3; drop the local archive copy only after a complete installation.
-rm -f runtime.tar.gz
 printf 'Installed. Configure credentials/environment, run smoke, then enable the worker.\n'
