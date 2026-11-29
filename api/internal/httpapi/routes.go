@@ -279,6 +279,14 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 	mux.HandleFunc("POST /my/problems/{id}/test-files", auth.require(problems.testFile, true, 25*time.Second))
 	mux.HandleFunc("GET /my/problems/{id}/test-files/{file}", auth.require(problems.testFile, true, 25*time.Second))
 	mux.HandleFunc("POST /my/problems/{id}/test-files/{file}/complete", auth.require(problems.testFile, true, 25*time.Second))
+	// The operator's terminal commands; only an operator gets past the handlers, and the documentation leaves them out.
+	if d.Moderation != nil {
+		moderate := moderationHandler{Moderation: d.Moderation, Operators: d.Operators}
+		private("GET /my/moderation/targets", moderate.target, false)
+		private("GET /my/moderation/suspensions", moderate.list, false)
+		private("POST /my/moderation/suspensions", moderate.suspend, false)
+		private("DELETE /my/moderation/suspensions/{number}", moderate.lift, false)
+	}
 	// The operator's Discord commands, which the public documentation leaves out. The handler sets its own deadline.
 	if d.Moderation != nil && len(d.DiscordPublicKey) == ed25519.PublicKeySize && d.DiscordGuild != "" && d.DiscordUser != "" {
 		discord := discordHandler{Moderation: d.Moderation, Key: d.DiscordPublicKey, Guild: d.DiscordGuild, User: d.DiscordUser}
