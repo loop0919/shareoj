@@ -60,7 +60,7 @@ fields @timestamp, service, event, category, reason, submissionId, attemptId, ph
 | `database-burst` | RDSの`EBSByteBalance%`が50%未満で3期間（15分） | RDSの`SwapUsage`、`FreeableMemory`、`ReadLatency`、接続数。0%になるとDBが詰まり、bridgeが送り出せない |
 | `requests-dead` / `results-dead` | DLQに可視メッセージが1件以上 | 対応する配送失敗。原因修正前に再投入しない |
 | `memory` | ホストメモリ90%以上が5期間 | ワーカーとAgentのメモリ、OOMのjournal |
-| `disk` | `/`の使用率85%以上が5期間 | 配布物、退避ランタイム、ログ。必要な復旧物を確認して整理 |
+| `disk` | `/`の使用率85%以上が5期間 | ランタイムのツリー、aptのキャッシュ、ログ。ランタイムが増えたなら[ディスクを広げる](ec2-pool.md#ディスクを広げる) |
 
 収集間隔は60秒で、実際の通知にはCloudWatchの取り込みと評価の遅延もある。
 提出の最大実行時間は約30分なので、長い正常採点でも5分の滞留警告が出る。

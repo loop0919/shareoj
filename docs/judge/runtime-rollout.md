@@ -73,10 +73,25 @@ RUNTIME_ARCHIVE=.build/runtime-adr0010.tar.gz bash judge/build-assets.sh
 
 旧版を復元する場合は`RUNTIME_ARCHIVE=.build/runtime.tar.gz`を明示する。
 変更前後のruntime treeを比較し、既存C++のコンパイラとライブラリの実体が変わっていないことを確認する。
-インストーラーは追加版を一時ディレクトリへ展開してから切り替え、旧ツリーを`/opt/judge-runtimes.previous-旧アーカイブSHA256`へ退避する。
-この退避だけではOSと制御コードを復元できないため、切り替え前のホストスナップショットも保持する。
-以下は旧版そのものを再構築する手順であり、ADR 0010の追加時には再実行しない。
 
+リリース（`worker.tar.gz`）はランタイムのアーカイブを含まず、そのSHA-256と展開後のバイト数（`runtime-archive.sha256`と`runtime-tree-bytes`）を持つ。
+アーカイブはジョブ用バケットの`runtimes/<SHA-256>/runtime.tar.gz`に置く（[配布と検証の定型コマンド](deployment-checks.md#設定の同期と受付再開)）。
+台のインストーラー（`judge/deploy/install-runtime.sh`）は、ランタイムを次のように入れる。
+台には旧ツリーを残さない（[ADR 0049](../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)）。
+
+1. 台の`/opt/judge/assets/runtime-archive.sha256`がリリースの持つ値と同じで、`/opt/judge-runtimes`があれば、ランタイムには触らない。アーカイブも取らない。
+2. 違えば、空き容量を確かめる。いまの空きと消すものの大きさの和が、展開後のバイト数＋2 GiBに足りなければ、何も消さずに失敗する。
+3. `runtime-archive.sha256`を消し、現行ツリー、前回の展開の残り（`/opt/judge-runtime.staging`、`/opt/judge-runtime.??????`）、`/opt/judge-runtimes.previous-*`を消す。
+4. S3のアーカイブを読みながら展開する。アーカイブはディスクに置かず、読みながらSHA-256を計算する。
+5. SHA-256がリリースの持つ値と一致したら、ツリーを`/opt/judge-runtimes`へ置き、`runtime-archive.sha256`を書く。一致しなければ、展開したものを消して失敗する。
+
+手順3から5の途中で止まった台には、ランタイムも`runtime-archive.sha256`もない。
+同じインストールをやり直せば、手順2から進む。
+ワーカーは起動時にツリーを照合するので、この状態では採点を始めない。
+旧版のランタイムへ戻すときは、S3に残した版のリリースを入れ直す（[旧版へ戻す](deployment-checks.md#旧版へ戻す)）。
+OSはリリースを入れ直しても戻らないため、OSを変える配布では切り替え前のホストスナップショットも保持する。
+
+以下は旧版そのものを再構築する手順であり、ADR 0010の追加時には再実行しない。
 ビルドにはUbuntu 24.04 x86_64のDocker環境と、配布物を展開できるディスク容量を用意する。
 コンパイラのビルドは2 GBのworker上では実行しない。
 取得元とSHA-256は`judge/runtime/runtime-sources.lock.json`、Rustの推移的依存は`judge/runtime/deps/rust/rust-Cargo.lock`へ固定している。
@@ -138,11 +153,13 @@ SSM Agentの`ShareCreds=false`によりworker用credentialsへの上書きを防
 
 ## 配置と実機smoke test
 
-配布スクリプトは専用S3へSHA-256を含むキーで配布物を置き、SSMからダウンロードして検証する。
+配布スクリプトは、リリースとランタイムのアーカイブを専用S3のSHA-256を含むキーに置き、台はSSMの指示でダウンロードして検証する。
+ランタイムのアーカイブがS3になければ、`--runtime-archive`で渡したファイルをアップロードする。
+S3になく`--runtime-archive`もなければ、SSMに何も登録せずに止まる。
 インストール終了時も採点サービスは停止したままとする。
 
 ```sh
-python3 judge/deploy-ssm.py --instance mi-REPLACE --bucket REPLACE
+python3 judge/deploy-ssm.py --instance mi-REPLACE --bucket REPLACE --runtime-archive REPLACE
 ```
 
 インストールが成功したらSSMで次を実行する。

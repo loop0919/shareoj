@@ -12,6 +12,7 @@ Terraformは[infra/judge](../infra/judge/)に置く。
 採点ホストは、EC2の常時稼働1台とコンテスト時に起動する増設の台へ移行する（[ADR 0012](../docs/adr/0012-run-judge-on-ec2-pool.md)）。
 EC2の台の構成、台数の制御、切り替え手順は[EC2の採点台の運用と切り替え](../docs/judge/ec2-pool.md)に従う。
 この文書のLightsailに関する手順は、切り替えが終わるまで有効である。
+ただし、配布物の導入はLightsailの台でもSSMで行う。
 
 ## ディレクトリ構成
 
@@ -121,9 +122,11 @@ export JUDGE_IPV6='REPLACE'
 ssh -6 "ubuntu@$JUDGE_IPV6" 'sudo cloud-init status --wait'
 ```
 
-リリースの配布は`judge/rollout.py`が`judge/deploy-ssm.py`を呼んで行う。
+続けて、[ランタイムの再構築と公開](../docs/judge/runtime-rollout.md#workerの作成とssm登録)のとおりSSMに登録し、`judge/deploy-ssm.py`で配布物を入れる。
+SSHで配る配置スクリプト（`judge/deploy.sh`）は消した。
+`judge/rollout.py`も、同じ`deploy-ssm.py`を呼んで配布する。
 リリースとランタイムのアーカイブはS3の別のオブジェクトで、台にはどちらも署名付きURLで渡す。
-ランタイムのアーカイブがS3になければ、`rollout.json`の`runtime_archive`のファイルをアップロードする。
+ランタイムのアーカイブがS3になければ、`deploy-ssm.py`の`--runtime-archive`（`rollout.py`では`rollout.json`の`runtime_archive`）のファイルをアップロードする。
 台はリリースのSHA-256を照合し、固定コミットのisolateをビルドする。
 Docker、Firecracker、カスタムカーネルは不要である。
 インストール時にコード、isolate、システムパッケージ一覧、カーネルの指紋を記録し、ランタイムのdigestを表示する。

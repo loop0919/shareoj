@@ -28,7 +28,7 @@ EC2の台は`infra/judge/ec2.tf`で作る。
 | `JudgeRole` | Terraform | `primary`または`burst` |
 | `JudgeHoldUntil` | bridge | コンテストや滞留のために台を動かしておく期限 |
 | `JudgeMaintenanceHoldUntil` | `judge/rollout.py` | 配布中に台を動かしておく期限。`rolling`では6時間 |
-| `JudgeInstalledDigest` | `judge/rollout.py` | 検証を通って導入されたruntime digest。`rolling`では起動した台から順に付け替える。`rolling-revert`は準備したburstから外し、その台を止める |
+| `JudgeInstalledDigest` | `judge/rollout.py` | 検証を通って導入されたruntime digest。`rolling`では起動した台から順に付け替える。`rolling-revert`は準備したburstから外し、その台を止める。`reimage`のある`rolling`は差し替えの前に最初のburstから外し、`reimage-restore`と`rolling-revert`は元のボリュームへ戻した後に旧digestを付ける |
 
 Terraformは最後の3つを`ignore_tags`で無視し、applyで消さない。
 採点台と専用VPCには`Component=judge-worker`タグも付き、GitHubの配布ロールはこれらを参照しかできない。
@@ -165,14 +165,19 @@ SSMがOnlineにならない場合や認証情報を取得できない場合は�
 sudo bash install-observability.sh amazon-cloudwatch-agent.deb 記録したSHA256 agent.json ec2
 ```
 
+`reimage`を付けた`rolling`で作り直した台には、`rollout.py`が同じインストーラーと同じ設定でエージェントを入れる。
+パッケージはジョブ用バケットの`agents/<SHA-256>/amazon-cloudwatch-agent.deb`から取り、3台に同じものを入れる。
+手順は[ルートボリュームを差し替える](deployment-checks.md#ルートボリュームを差し替える)にある。
+
 続いて、[定型コマンド](deployment-checks.md)の「配布の開始と回収」と「全ホストの実機検証」に従い、3台へ配布してsmokeを通す。
 この段階では`verify.py start`を実行しない。
 EC2の台はカーネルがLightsailと異なるため、新しいruntime digestになる。
 検証後、各台で`df -h /`と`du -sh /opt/judge-runtimes`を記録する。
 2026-09-29の初回導入後は、60 GBのうち23 GB（40%）を使っていた。
 2026年9月時点のランタイムは展開後に約20 GBある。
-更新時は、配布の前に退避ツリーを削除しても、現行ツリー、アーカイブ、展開中のツリーが同時に置かれて約50 GBになる。
-`worker_volume_size`の既定値60 GBは、この値を元にしている。
+当時のインストーラーは、更新のたびに現行ツリー、アーカイブ、展開中のツリーを同時に置いて約50 GBを使うので、台を60 GBで作った。
+いまのインストーラーは旧ツリーを消してから展開するので、更新中も「OS＋ツリー1つ」に収まる。
+`worker_volume_size`の既定値は34 GiBで、根拠にした2026-11-29の実測値は[ADR 0049](../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)にある。
 
 代表的な提出をLightsailとEC2で繰り返し実行し、CPU時間の中央値とばらつきを比べる。
 この比較のための専用ツールはまだない。
@@ -225,7 +230,7 @@ t3.smallでの全ランタイムのsmokeは、3台並列で約28分、1台あた
 
 安定期間中にLightsailへ戻す場合は、台数制御を無効にし、`nodes`と`retire_nodes`を入れ替えて配布する。
 旧digestの配布物は、切り替え前にローカルへ保存しておく。
-配布が成功すると、S3上の古い配布物は削除されるためである。
+配布が成功すると、S3には公開中の版とその直前の版だけが残るためである。
 
 ## 監視
 
@@ -239,14 +244,49 @@ burstは停止中に何も送らないのが正常なので、欠測を正常と
 | `reason` | 意味 | 最初に確認する対象 |
 | --- | --- | --- |
 | `capacity_failed` | bridgeがEC2の操作またはDBの読み取りに失敗した | bridgeのログ、EC2 APIのエラー、容量不足 |
-| `capacity_stale_instance` | 起動したい台の導入済みdigestが古い | その台を含めた配布のやり直し |
+| `capacity_stale_instance` | 起動したい台の導入済みdigestが古い | その台を含めた配布のやり直し。ルートボリュームの差し替えで台を止めている間は[想定どおり](deployment-checks.md#想定どおりの通知)である |
 | `capacity_start_timeout` | 起動を指示した台が5分たっても`running`にならない | EC2コンソールの状態遷移理由 |
 | `pool_hold_unavailable` | burstが保持期限のタグを読めない | IMDSの設定、nftables、タグの値 |
 | `request_release_failed` | 停止時に処理中の提出をキューへ戻せなかった | SQSへの接続。提出は35分後に再配信される |
 
+## ディスクを広げる
+
+34 GiBのルートボリュームで使えるのは、約31.9 GiBである。
+ランタイムを増やす配布の後に使用率が80%を超える見込みなら、配布の前にボリュームを広げる。
+見込みは、いまの`df -h /`の使用量に、新しいアーカイブと配布中のアーカイブの展開後のバイト数（`judge/.build/runtime-tree-bytes.<アーカイブのSHA-256>`）の差を足して出す。
+ディスクのアラーム（使用率85%以上が5分）は変えない。
+広げ忘れて、空き容量（消す旧ツリーの分を含む）が展開後のバイト数＋2 GiBに足りないときは、インストーラーが何も消さずに失敗する（`Not enough disk space for the runtime tree`）。
+足りても使用率が85%を超えれば、ディスクのアラームが鳴る。
+3台を1 GiB広げると、月約0.29 USD増える。
+
+Terraformは`aws_instance.pool`のルートボリュームの大きさを無視するので、`terraform apply`では広がらない。
+EBSは台を動かしたまま広げられるが、小さくはできない。
+同じボリュームを次に変更できるのは、6時間後である。
+
+1. 台ごとにボリュームを広げる。例の値は台のインスタンスIDとボリュームIDに置き換える。
+   ```sh
+   aws ec2 describe-volumes --filters Name=attachment.instance-id,Values=i-0123456789abcdef0 \
+     --query 'Volumes[].[VolumeId,Size]' --output text
+   aws ec2 modify-volume --volume-id vol-0123456789abcdef0 --size 36
+   aws ec2 describe-volumes-modifications --volume-ids vol-0123456789abcdef0 \
+     --query 'VolumesModifications[].ModificationState' --output text
+   ```
+   状態が`optimizing`か`completed`になったら次へ進む。
+2. 台の上で、区画とファイルシステムを広げる。Session Managerか`aws ssm send-command`で実行する。止まっているburstは、起動してから行う。
+   ```sh
+   lsblk
+   sudo growpart /dev/nvme0n1 1
+   sudo resize2fs /dev/nvme0n1p1
+   df -h /
+   ```
+   ルートの区画が`nvme0n1p1`であることを`lsblk`で確かめてから実行する。
+   起動のときにcloud-initが広げていれば、`growpart`は`NOCHANGE`と表示する。そのときは`df -h /`で大きさを確かめるだけでよい。
+3. `infra/judge/terraform.tfvars`の`worker_volume_size`を同じ大きさにする。新しく作る台にだけ効き、いまの台のplanには変更が出ない。
+
 ## 費用
 
-月額はAWSの公開料金（東京、2026年9月）で約32 USDと見込む。
-primaryのSavings Plans約12.5 USD、ディスク（gp3で60 GB × 3台）約17.3 USD、burstの稼働（毎週4時間）約2.0 USDの合計である。
+月額はAWSの公開料金（東京）で約24 USDと見込む。
+primaryのSavings Plans約12.5 USD、ディスク（gp3で34 GiB × 3台）約9.8 USD、burstの稼働（毎週4時間）約2.0 USDの合計である。
 停止中の台もディスク代はかかる。
-ディスクを増やす前に、手順3で記録したピーク時の使用量を確認する。
+ディスクは`reimage`を付けた`rolling`で60 GiBから34 GiBへ移す（[ADR 0049](../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)）。
+移すまでは60 GiB × 3台で約17.3 USD、合計約32 USDである。
