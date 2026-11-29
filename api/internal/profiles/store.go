@@ -18,10 +18,16 @@ var (
 	ErrConflict    = errors.New("profile changed")
 	// ErrDeleted marks an account removed by its owner; its tokens must not act as it.
 	ErrDeleted = errors.New("account deleted")
+	// ErrSuspended marks an account an operator suspended; its tokens must not act as it until the suspension is lifted.
+	ErrSuspended = errors.New("account suspended")
 )
 
 // DeletedHandle matches the placeholder that replaces a deleted account's handle; nobody can choose it.
 var DeletedHandle = regexp.MustCompile(`^deleted_[0-9a-f]{11}$`)
+
+// HandleLock locks a handle until the transaction ends; $1 is 'handle:' and the handle. Whatever takes a handle or lets
+// one go holds it, so that the handle a suspension keeps cannot be taken between a check and a write.
+const HandleLock = `SELECT pg_advisory_xact_lock(hashtextextended($1, 709091003))`
 
 type Accounts struct {
 	X          string `json:"x"`
@@ -43,7 +49,7 @@ type Store struct{ pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
-// columns are what scan reads, in its order. Get reads one more column after them.
+// columns are what scan reads, in its order. Get reads two more columns after them.
 const columns = `handle,avatar,version,created_at,accounts,folder_view`
 
 func scan(row pgx.Row) (Profile, error) {
@@ -52,13 +58,16 @@ func scan(row pgx.Row) (Profile, error) {
 	return p, err
 }
 
+// Get tells a suspension before a deletion, since a suspended profile is replaced as a deleted one is.
 func (s *Store) Get(ctx context.Context, owner string) (Profile, error) {
 	var p Profile
-	var deleted bool
-	err := s.pool.QueryRow(ctx, `SELECT `+columns+`,deleted_at IS NOT NULL FROM user_profiles WHERE owner_id=$1`, owner).Scan(&p.Handle, &p.Avatar, &p.Version, &p.CreatedAt, &p.Accounts, &p.FolderView, &deleted)
+	var deleted, suspended bool
+	err := s.pool.QueryRow(ctx, `SELECT `+columns+`,deleted_at IS NOT NULL,EXISTS(SELECT 1 FROM account_suspensions s WHERE s.owner_id=$1 AND s.lifted_at IS NULL) FROM user_profiles WHERE owner_id=$1`, owner).Scan(&p.Handle, &p.Avatar, &p.Version, &p.CreatedAt, &p.Accounts, &p.FolderView, &deleted, &suspended)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		err = ErrNotFound
+	case err == nil && suspended:
+		return Profile{}, ErrSuspended
 	case err == nil && deleted:
 		return Profile{}, ErrDeleted
 	}
