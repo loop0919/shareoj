@@ -1,6 +1,8 @@
+import base64
 import copy
 import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -527,6 +529,34 @@ class ReimageTests(unittest.TestCase):
         for operation, *args in refused:
             with self.subTest(operation=operation, args=args), self.assertRaises(AWSOperationError):
                 self.fake(REGION, 'ec2', operation, *args)
+
+
+class HostScriptTest(unittest.TestCase):
+    def test_host_scripts_parse_and_carry_their_inputs(self):
+        check = reimage.bootstrap_check_command(34)
+        subprocess.run(['bash', '-n'], input=check, text=True, check=True)
+        self.assertIn(str(int((34 * 1024 - 1024) * 0.95)), check)
+        install = reimage.observability_command("https://example.com/a?x=1&y='2'", 'a' * 64, '{"agent": {}}', '#!/bin/bash\necho ok\n')
+        subprocess.run(['bash', '-n'], input=install, text=True, check=True)
+        self.assertIn(base64.b64encode(b'{"agent": {}}').decode(), install)
+        self.assertIn(' ec2', install)
+        with self.assertRaises(ValueError):
+            reimage.observability_command('https://example.com/a', '$(id)', '{}', '')
+
+    def test_bootstrap_check_pins_each_host_condition(self):
+        check = reimage.bootstrap_check_command(34)
+        for text in ('cloud-init status --wait --long', 'status: done', 'df ', 'swapon --noheadings',
+                     'nftables', '/opt/judge/worker.env'):
+            self.assertIn(text, check)
+        self.assertIn(str(int((50 * 1024 - 1024) * 0.95)), reimage.bootstrap_check_command(50))
+
+    def test_observability_command_pins_download_install_and_check(self):
+        install = reimage.observability_command('https://example.com/a.deb', 'a' * 64, '{}', '#!/bin/bash\n')
+        for text in ("curl --fail --location --proto '=https'", 'bash install-observability.sh', 'a' * 64,
+                     'systemctl is-active --quiet amazon-cloudwatch-agent', 'trap', 'rm -rf',
+                     base64.b64encode(b'#!/bin/bash\n').decode()):
+            self.assertIn(text, install)
+        self.assertIn("--output agent.deb 'https://example.com/a?x=1&y=2'", reimage.observability_command('https://example.com/a?x=1&y=2', 'a' * 64, '{}', ''))
 
 
 if __name__ == '__main__':

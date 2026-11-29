@@ -1,7 +1,9 @@
 """Replace a judge host's root volume with a smaller one made from the current Ubuntu AMI, for rollout.py rolling."""
+import base64
 import difflib
 import json
 import re
+import shlex
 import uuid
 
 from verify import aws
@@ -269,3 +271,46 @@ def user_data_differences(stored, rendered):
     """Lines that differ, as '- stored' and '+ rendered', leaving out the lane and the digest."""
     lines = [[line for line in text.splitlines() if not line.startswith(VOLATILE_LINES)] for text in (stored, rendered)]
     return [line for line in difflib.ndiff(*lines) if line.startswith(('- ', '+ '))]
+
+
+def bootstrap_check_command(volume_size):
+    """Fail unless the re-imaged host finished cloud-init and shows what user-data sets up."""
+    # The root volume holds volume_size GiB; 1024 MiB and 5% go to the file system and its reserve.
+    minimum = int((volume_size * 1024 - 1024) * 0.95)
+    return '''set -eu
+# cloud-init exits non-zero for errors it recovered from too, so judge by the reported status.
+status=$(cloud-init status --wait --long 2>&1) || true
+if ! printf '%s\\n' "$status" | grep -qx 'status: done'; then
+  printf '%s\\n' "$status" >&2; exit 1
+fi
+size=$(df -BM --output=size / | tail -n 1 | tr -dc 0-9)
+if [ "$size" -lt ''' + str(minimum) + ''' ]; then
+  echo "root file system is $size MiB, below ''' + str(minimum) + '''" >&2; exit 1
+fi
+if [ -n "$(swapon --noheadings)" ]; then
+  echo 'swap is on' >&2; exit 1
+fi
+systemctl is-active --quiet nftables || { echo 'nftables is not active' >&2; exit 1; }
+test -s /opt/judge/worker.env || { echo '/opt/judge/worker.env is missing or empty' >&2; exit 1; }
+echo "cloud-init done, root $size MiB"
+'''
+
+
+def observability_command(deb_url, sha256, agent_config, installer):
+    """Install the CloudWatch agent with the repository's installer, carrying its files as base64."""
+    if not re.fullmatch('[a-f0-9]{64}', sha256):
+        raise ValueError('invalid agent package digest')
+
+    def encode(text):
+        return base64.b64encode(text.encode()).decode()
+    return '''set -eu
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+printf %s ''' + encode(installer) + ''' | base64 -d > install-observability.sh
+printf %s ''' + encode(agent_config) + ''' | base64 -d > agent.json
+curl --fail --location --proto '=https' --output agent.deb ''' + shlex.quote(deb_url) + '''
+bash install-observability.sh "$dir/agent.deb" ''' + sha256 + ''' "$dir/agent.json" ec2
+systemctl is-active --quiet amazon-cloudwatch-agent || { echo 'amazon-cloudwatch-agent is not active' >&2; exit 1; }
+echo 'amazon-cloudwatch-agent is active'
+'''
