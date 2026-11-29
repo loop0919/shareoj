@@ -17,7 +17,7 @@ import time
 import urllib.request
 
 from admission import publication
-from verify import NODE_ID, aws, collect, new_run, save, submit
+from verify import NODE_ID, aws, collect, new_run, runtime_reference, save, submit
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG_DIRECTORY = None
@@ -745,7 +745,7 @@ def prepare_hosts(config, directory, state, nodes, label, expected_digest=None):
             if not install.exists():
                 run(sys.executable, 'judge/deploy-ssm.py', '--instance', node, '--bucket', config['bucket'],
                     '--region', config['region'], '--release', config['release'], '--expected-sha256', state['releaseSHA256'],
-                    '--run-dir', str(install), '--no-wait')
+                    '--run-dir', str(install), '--no-wait', *runtime_archive_option(config))
         for node in nodes:
             run(sys.executable, 'judge/verify.py', 'collect', '--run-dir', str(directory / ('install-' + node)), '--wait')
     else:
@@ -1500,6 +1500,22 @@ def revert(config, directory, state):
     checkpoint(directory, state, 'reverted', status='reverted')
 
 
+def runtime_archive_option(config):
+    return ['--runtime-archive', config['runtime_archive']] if config.get('runtime_archive') else []
+
+
+def pin_runtime_reference(config, state):
+    """Record the runtime archive the release points at, and refuse a local archive that is a different file."""
+    if not config.get('release'):
+        return
+    reference = runtime_reference(Path(config['release']))
+    if config.get('runtime_archive'):
+        with Path(config['runtime_archive']).open('rb') as file:
+            if hashlib.file_digest(file, 'sha256').hexdigest() != reference:
+                raise ValueError('runtime_archive is not the archive the release points at')
+    state['runtimeArchiveSHA256'] = reference
+
+
 def main():
     global LOG_DIRECTORY
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1556,14 +1572,17 @@ def main():
         # Before anything is saved, so a reverted run keeps its status and stays closed.
         refuse_reverted(state)
         try:
-            for key in ('release', 'bridge_package'):
+            for key in ('release', 'bridge_package', 'runtime_archive'):
                 if key == 'release' and args.action == 'rolling' and not config.get('release'):
                     continue  # An OS-only rolling update fingerprints the installed worker.
+                if key == 'runtime_archive' and not config.get(key):
+                    continue  # Optional: hosts already holding the archive need no local copy.
                 with Path(config[key]).open('rb') as file:
                     digest = hashlib.file_digest(file, 'sha256').hexdigest()
                 if key + 'SHA256' in state and state[key + 'SHA256'] != digest:
                     raise ValueError('release files changed; do not resume with different artifacts')
                 state[key + 'SHA256'] = digest
+            pin_runtime_reference(config, state)
             if state.get('status') == 'passed':
                 cleanup_after_success(config, directory, state)
                 print('already complete for these artifact hashes')
@@ -1592,7 +1611,7 @@ def main():
                     if not install.exists():
                         run(sys.executable, 'judge/deploy-ssm.py', '--instance', node, '--bucket', config['bucket'],
                             '--region', config['region'], '--release', config['release'], '--expected-sha256', state['releaseSHA256'],
-                            '--run-dir', str(install), '--no-wait')
+                            '--run-dir', str(install), '--no-wait', *runtime_archive_option(config))
                 for i in range(len(config['nodes'])):
                     run(sys.executable, 'judge/verify.py', 'collect', '--run-dir', str(directory / ('install-' + str(i + 1))), '--wait')
                 checkpoint(directory, state, 'verify')

@@ -119,10 +119,12 @@ SSHのホスト鍵を確認した後、cloud-initの完了を待つ。
 ```sh
 export JUDGE_IPV6='REPLACE'
 ssh -6 "ubuntu@$JUDGE_IPV6" 'sudo cloud-init status --wait'
-bash judge/deploy.sh
 ```
 
-配置スクリプトはリリースのSHA-256を照合し、固定コミットのisolateをホストでビルドする。
+リリースの配布は`judge/rollout.py`が`judge/deploy-ssm.py`を呼んで行う。
+リリースとランタイムのアーカイブはS3の別のオブジェクトで、台にはどちらも署名付きURLで渡す。
+ランタイムのアーカイブがS3になければ、`rollout.json`の`runtime_archive`のファイルをアップロードする。
+台はリリースのSHA-256を照合し、固定コミットのisolateをビルドする。
 Docker、Firecracker、カスタムカーネルは不要である。
 インストール時にコード、isolate、システムパッケージ一覧、カーネルの指紋を記録し、ランタイムのdigestを表示する。
 この値を`terraform.tfvars`の`runtime_digest`に設定する。

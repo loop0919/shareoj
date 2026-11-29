@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 import subprocess
+import tarfile
 import tempfile
 import time
 import uuid
@@ -29,6 +30,18 @@ def aws(region, *args):
         # Requests can include presigned URLs; never echo argv or credentials.
         raise AWSOperationError(' '.join(args[:2]), result.stderr)
     return json.loads(result.stdout or '{}')
+
+
+def runtime_reference(release):
+    """Return the SHA-256 of the runtime archive a release points at; a release that still embeds the archive is refused."""
+    with tarfile.open(release) as archive:
+        names = {member.name.removeprefix('./') for member in archive.getmembers()}
+        if 'runtime.tar.gz' in names or 'runtime-archive.sha256' not in names:
+            raise ValueError('old-format release')
+        reference = archive.extractfile(next(m for m in archive.getmembers() if m.name.removeprefix('./') == 'runtime-archive.sha256')).read().decode().strip()
+    if not re.fullmatch(r'[0-9a-f]{64}', reference):
+        raise ValueError('runtime-archive.sha256 is not a SHA-256')
+    return reference
 
 
 def save(path, value):

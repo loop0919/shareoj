@@ -6,6 +6,7 @@
   "bridge": "judge-dev-judge-bridge",
   "bridge_package": "api/.build/judge-bridge.zip",
   "release": "judge/.build/worker.tar.gz",
+  "runtime_archive": "judge/.build/runtime-functional.tar.gz",
   "bucket": "judge-dev-judge-0123456789abcdef0123456789",
   "dispatch_rule": "judge-dev-judge-dispatch",
   "result_mapping": "01234567-89ab-4def-8123-456789abcdef",

@@ -19,6 +19,12 @@ import rollout
 
 
 class RolloutTests(unittest.TestCase):
+    def setUp(self):
+        # The fake release files are not tarballs; the reference the real release carries is covered in test_deploy_ssm.
+        patcher = patch.object(rollout, 'runtime_reference', return_value='e' * 64)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_rolling_additions_require_ready_reports_from_every_host(self):
         digest = 'sha256:' + 'a' * 64
         config = dict(region='test', bridge='bridge', api='api', nodes=['first', 'rest'],
@@ -651,6 +657,12 @@ class Interrupt(list):
 
 
 class RollingTests(unittest.TestCase):
+    def setUp(self):
+        # The fake release files are not tarballs; the reference the real release carries is covered in test_deploy_ssm.
+        patcher = patch.object(rollout, 'runtime_reference', return_value='e' * 64)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     first, primary, other = 'i-0123456789abcdef1', 'i-0123456789abcdef0', 'i-0123456789abcdef2'
     old, new = 'sha256:' + 'a' * 64, 'sha256:' + 'b' * 64
     window = 'revert is only possible between the lane switch and the old worker stop'
@@ -1827,6 +1839,45 @@ class RollingTests(unittest.TestCase):
             host['runtimeDigest'] = report_digest
             with self.assertRaises(ValueError):
                 rollout.prepare_hosts(config, directory, state, [self.primary, self.other], 'again', expected_digest=self.new)
+
+    def test_prepare_hosts_passes_the_runtime_archive_only_when_configured(self):
+        for extra in (dict(runtime_archive='runtime.tar.gz'), {}):
+            commands = []
+            with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'ssm_step', return_value={}), \
+                    patch.object(rollout, 'run', side_effect=lambda *args: commands.append(args) or ''), \
+                    patch.object(rollout, 'command_output', return_value='packages=' + 'c' * 64 + ' kernel=7.0.0-1014-aws\n'), \
+                    patch.object(rollout, 'publication'):
+                (Path(name) / 'verify-first').mkdir()
+                (Path(name) / 'verify-first' / 'report.json').write_text(json.dumps(dict(hosts={self.first: {}})))
+                config = dict(region='test', bucket='bucket', release='worker.tar.gz', runtimes=['python314'], **extra)
+                rollout.prepare_hosts(config, Path(name), dict(releaseSHA256='d' * 64), [self.first], 'first')
+            install = [args for args in commands if 'judge/deploy-ssm.py' in args][0]
+            if extra:
+                self.assertEqual(install[install.index('--runtime-archive') + 1], 'runtime.tar.gz')
+            else:
+                self.assertNotIn('--runtime-archive', install)
+
+    def test_the_runtime_reference_is_recorded_and_a_different_archive_refused(self):
+        with tempfile.TemporaryDirectory() as name:
+            archive = Path(name) / 'runtime.tar.gz'
+            archive.write_bytes(b'runtime')
+            sha = hashlib.sha256(b'runtime').hexdigest()
+            for configured, reference, expected in ((True, sha, sha), (False, 'f' * 64, 'f' * 64), (True, 'f' * 64, None)):
+                config = dict(release='worker.tar.gz')
+                if configured:
+                    config['runtime_archive'] = str(archive)
+                state = {}
+                with patch.object(rollout, 'runtime_reference', return_value=reference):
+                    if expected is None:
+                        with self.assertRaises(ValueError):
+                            rollout.pin_runtime_reference(config, state)
+                        self.assertEqual(state, {})
+                    else:
+                        rollout.pin_runtime_reference(config, state)
+                        self.assertEqual(state, dict(runtimeArchiveSHA256=expected))
+            state = {}
+            rollout.pin_runtime_reference(dict(), state)
+            self.assertEqual(state, {})
 
     def test_api_smoke_requires_concurrency_only_with_several_hosts(self):
         calls = []
