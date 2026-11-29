@@ -3,8 +3,6 @@ package accounts
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"time"
 
@@ -122,13 +120,7 @@ func (s *Store) delete(ctx context.Context, owner, handle string, removeIdentity
 			return err
 		}
 	}
-	suffix := make([]byte, 6)
-	if _, err = rand.Read(suffix); err != nil {
-		return err
-	}
-	// The placeholder fits the handle rule, so every query that joins profiles keeps working.
-	placeholder := "deleted_" + hex.EncodeToString(suffix)[:11]
-	if _, err = tx.Exec(ctx, `UPDATE user_profiles SET handle=$2,avatar='',accounts='{}',deleted_at=clock_timestamp(),version=version+1 WHERE owner_id=$1`, owner, placeholder); err != nil {
+	if err = profiles.Erase(ctx, tx, owner); err != nil {
 		return err
 	}
 	if err = removeIdentity(ctx); err != nil {

@@ -3,6 +3,8 @@ package profiles
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"regexp"
 	"time"
@@ -24,6 +26,18 @@ var (
 
 // DeletedHandle matches the placeholder that replaces a deleted account's handle; nobody can choose it.
 var DeletedHandle = regexp.MustCompile(`^deleted_[0-9a-f]{11}$`)
+
+// Erase gives the owner's profile the anonymous shape a deleted account shows (ADR 0016), in the caller's transaction.
+// Deletion and suspension both use it, so a suspended account shows exactly what a deleted one does.
+// The placeholder fits the handle rule, so every query that joins profiles keeps working.
+func Erase(ctx context.Context, tx pgx.Tx, owner string) error {
+	suffix := make([]byte, 6)
+	if _, err := rand.Read(suffix); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE user_profiles SET handle=$2,avatar='',accounts='{}',deleted_at=clock_timestamp(),version=version+1 WHERE owner_id=$1`, owner, "deleted_"+hex.EncodeToString(suffix)[:11])
+	return err
+}
 
 // HandleLock locks a handle until the transaction ends; $1 is 'handle:' and the handle. Whatever takes a handle or lets
 // one go holds it, so that the handle a suspension keeps cannot be taken between a check and a write.

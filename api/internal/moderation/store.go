@@ -4,8 +4,6 @@ package moderation
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"time"
 
@@ -172,12 +170,7 @@ func (s *Store) suspend(ctx context.Context, owner string) (Outcome, error) {
 		if err = tx.QueryRow(ctx, `INSERT INTO account_suspensions(owner_id,handle,avatar,accounts) SELECT owner_id,handle,avatar,accounts FROM user_profiles WHERE owner_id=$1 RETURNING number`, owner).Scan(&out.Number); err != nil {
 			return out, err
 		}
-		// The placeholder is the one a deletion gives (accounts.Store.Delete), so the account shows as a deleted user.
-		suffix := make([]byte, 6)
-		if _, err = rand.Read(suffix); err != nil {
-			return out, err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE user_profiles SET handle=$2,avatar='',accounts='{}',deleted_at=clock_timestamp(),version=version+1 WHERE owner_id=$1`, owner, "deleted_"+hex.EncodeToString(suffix)[:11]); err != nil {
+		if err = profiles.Erase(ctx, tx, owner); err != nil {
 			return out, err
 		}
 		kept = &handle
