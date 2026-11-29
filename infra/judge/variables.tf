@@ -46,9 +46,9 @@ variable "worker_availability_zones" {
   }
 }
 variable "worker_volume_size" {
-  description = "Root gp3 size in GB. An upgrade holds the current runtime (about 20 GB), its archive and the staged runtime at once."
+  description = "Root gp3 size in GB for hosts created from now on; Terraform does not change the size of existing hosts. The installed runtime is about 20 GB and an upgrade keeps only one copy at a time."
   type        = number
-  default     = 60
+  default     = 34
   validation {
     condition     = var.worker_volume_size >= 30 && var.worker_volume_size <= 200
     error_message = "worker_volume_size must be 30 to 200 GB."

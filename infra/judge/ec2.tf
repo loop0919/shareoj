@@ -139,6 +139,9 @@ resource "aws_instance" "pool" {
   tags      = merge(local.pool_tags, { Name = each.key, JudgeRole = each.value.role, JudgePool = local.name })
   lifecycle {
     # A new AMI or bootstrap must not replace installed hosts; OS changes go through rollout.
-    ignore_changes = [ami, user_data]
+    # rollout.py swaps each host's root volume for a smaller one outside Terraform, and EBS cannot
+    # shrink, so Terraform must never resize an existing host's root volume. To grow one, follow
+    # docs/judge/ec2-pool.md. worker_volume_size only sizes hosts created from now on.
+    ignore_changes = [ami, user_data, root_block_device[0].volume_size]
   }
 }

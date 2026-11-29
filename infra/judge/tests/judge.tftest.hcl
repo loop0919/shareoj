@@ -243,9 +243,9 @@ run "pool_hosts" {
       host.metadata_options[0].http_tokens == "required" && host.metadata_options[0].http_put_response_hop_limit == 1 &&
       host.metadata_options[0].http_protocol_ipv6 == "enabled" && host.metadata_options[0].instance_metadata_tags == "enabled" &&
       !host.associate_public_ip_address && host.ipv6_address_count == 1 && host.instance_initiated_shutdown_behavior == "stop" &&
-      host.root_block_device[0].encrypted && host.root_block_device[0].volume_type == "gp3" && host.root_block_device[0].volume_size == 60
+      host.root_block_device[0].encrypted && host.root_block_device[0].volume_type == "gp3" && host.root_block_device[0].volume_size == 34
     )])
-    error_message = "Hosts must be unthrottled, IPv6-only, IMDSv2-only, stop on shutdown and hold an upgrade on disk."
+    error_message = "Hosts must be unthrottled, IPv6-only, IMDSv2-only, stop on shutdown and have a 34 GB root disk."
   }
   assert {
     condition = (
