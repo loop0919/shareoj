@@ -154,9 +154,17 @@ func scan(row pgx.Row) (Contest, error) {
 	return c, err
 }
 
+// Hidden tells whether the contest is hidden, as suspending its owner leaves it. A hidden contest is gone for everyone,
+// its setters included, until it is shown again. An id that names no contest is not hidden.
+func (s *Store) Hidden(ctx context.Context, id string) (bool, error) {
+	var hidden bool
+	err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM contests WHERE id=$1 AND hidden_at IS NOT NULL)`, id).Scan(&hidden)
+	return hidden, err
+}
+
 func (s *Store) List(ctx context.Context, owner string, offset int) ([]Contest, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+fields+` FROM contests c JOIN user_profiles u ON u.owner_id=c.owner_id
- WHERE ($1='' OR contest_setter(c.id,$1)) ORDER BY c.starts_at DESC,c.created_at DESC,c.id DESC LIMIT 51 OFFSET $2`, owner, offset)
+ WHERE c.hidden_at IS NULL AND ($1='' OR contest_setter(c.id,$1)) ORDER BY c.starts_at DESC,c.created_at DESC,c.id DESC LIMIT 51 OFFSET $2`, owner, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -422,14 +430,15 @@ func save(ctx context.Context, tx pgx.Tx, actor, id string, in Input, policy Jud
 // Release materializes due publications from the periodic dispatcher and before API requests.
 // PublishedAt is the scheduled end, even if there was no traffic at that instant. Each problem after A is published a
 // millisecond after the one before, so lists by publication time keep the contest's order instead of following the IDs.
-// No resident timer is needed, so the same behavior works in Lambda and locally.
+// No resident timer is needed, so the same behavior works in Lambda and locally. A hidden contest waits until it is
+// shown again.
 func (s *Store) Release(ctx context.Context) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, `SELECT id FROM contests WHERE NOT released AND ends_at<=statement_timestamp() ORDER BY id FOR UPDATE`)
+	rows, err := tx.Query(ctx, `SELECT id FROM contests WHERE NOT released AND hidden_at IS NULL AND ends_at<=statement_timestamp() ORDER BY id FOR UPDATE`)
 	if err != nil {
 		return err
 	}

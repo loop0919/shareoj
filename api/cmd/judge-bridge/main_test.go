@@ -602,6 +602,11 @@ func TestRollingUpdateHoldsAndRebindsUndispatchedSubmissions(t *testing.T) {
 	contest("44444444-4444-4444-8444-444444444441", time.Hour, 2*time.Hour, false)
 	contest("44444444-4444-4444-8444-444444444442", -3*time.Hour, -time.Hour, true)
 	contest("44444444-4444-4444-8444-444444444443", 3*time.Hour, 5*time.Hour, true)
+	// Nor does a hidden one, which takes no submissions.
+	contest("44444444-4444-4444-8444-444444444445", 20*time.Minute, time.Hour, true)
+	if _, err := db.Exec(ctx, `UPDATE contests SET hidden_at=clock_timestamp() WHERE id='44444444-4444-4444-8444-444444444445'`); err != nil {
+		t.Fatal(err)
+	}
 	fake := newFakeAWS(t)
 	b := fake.bridge(db, current)
 	b.previous, b.enabled, b.paused = old, "python314", true

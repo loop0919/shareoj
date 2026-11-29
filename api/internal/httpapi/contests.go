@@ -31,13 +31,22 @@ func (p contestHandler) available(w http.ResponseWriter) bool {
 }
 
 // contestID returns the route's contest id once the contest store is available; notFound is the route's code for an
-// id that cannot exist.
+// id that cannot exist. A hidden contest is gone for everyone, its setters included, so its id gets the same answer.
 func (p contestHandler) contestID(w http.ResponseWriter, r *http.Request, notFound string) (string, bool) {
 	if !p.available(w) {
 		return "", false
 	}
 	id := r.PathValue("id")
 	if !problemID.MatchString(id) {
+		authError(w, 404, notFound)
+		return "", false
+	}
+	hidden, err := p.Contests.Hidden(r.Context(), id)
+	if err != nil {
+		contestError(w, err)
+		return "", false
+	}
+	if hidden {
 		authError(w, 404, notFound)
 		return "", false
 	}

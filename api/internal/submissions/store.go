@@ -299,8 +299,9 @@ func (s *Store) CreateRun(ctx context.Context, in RunInput) (Submission, error) 
 	defer func() { _ = tx.Rollback(ctx) }()
 	query := tx.QueryRow
 	if contestID != "" {
+		// A hidden contest takes no submissions, as one that does not exist.
 		var locked string
-		err = tx.QueryRow(ctx, `SELECT id FROM contests WHERE id=$1 FOR SHARE`, contestID).Scan(&locked)
+		err = tx.QueryRow(ctx, `SELECT id FROM contests WHERE id=$1 AND hidden_at IS NULL FOR SHARE`, contestID).Scan(&locked)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Submission{}, ErrNotReady
 		}

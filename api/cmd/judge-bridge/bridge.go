@@ -51,12 +51,13 @@ func (b bridge) deploymentStatus(ctx context.Context) (any, error) {
 		PreviousInFlight int64 `json:"previousInFlight"`
 		// A rolling update must not change the environment within a contest (ADR 0014).
 		// The window runs from 30 minutes before the start to 15 minutes after the end of each contest.
-		// Unlike the burst hold, it has no 3-hour cap and needs only one participant.
+		// Unlike the burst hold, it has no 3-hour cap and needs only one participant. A hidden contest, which takes no
+		// submissions, has none.
 		NextContestWindowAt *time.Time `json:"nextContestWindowAt"`
 	}{Kind: "judge-deployment-status", RuntimeDigest: b.runtime, PreviousRuntimeDigest: b.previous, DispatchPaused: b.paused, RequestQueueURL: b.queueURL}
 	err := b.db.QueryRow(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE dispatched_at IS NULL),
       (SELECT MIN(c.starts_at-interval '30 minutes') FROM contests c
-        WHERE c.ends_at+interval '15 minutes' > statement_timestamp()
+        WHERE c.ends_at+interval '15 minutes' > statement_timestamp() AND c.hidden_at IS NULL
           AND EXISTS (SELECT 1 FROM contest_participants p WHERE p.contest_id=c.id)),
       CASE WHEN $2 = '' THEN 0 ELSE
         (SELECT COUNT(*) FROM submissions WHERE runtime=ANY($1::text[]) AND status <> 'DONE' AND dispatched_at IS NOT NULL AND job->>'image' = $2)
