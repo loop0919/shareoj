@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures/account'
-import { judgeCodeRuntimes, preferredRuntime, usableRuntimes } from '../app/utils/judge-catalog'
+import { judgeCodeRuntimes, preferredRuntime, runtimeGroups, usableRuntimes } from '../app/utils/judge-catalog'
 
 // Opens new checker and aggregator code and checks the runtime each starts in, the runtimes offered and the protocol.
 async function expectNewCode(page: Page, runtime: string, options: string[], protocol: string) {
@@ -126,4 +126,64 @@ test('judge code runtimes drop Text and keep the order', () => {
   const items = [{ id: 'text' }, { id: 'cpp17' }, { id: 'python314' }]
   expect(judgeCodeRuntimes(items)).toEqual([{ id: 'cpp17' }, { id: 'python314' }])
   expect(preferredRuntime(judgeCodeRuntimes([{ id: 'text' }]))).toBe('cpp23-gcc')
+})
+
+test('runtimes fall under their language in the order of the languages, and the rest follow under no heading', () => {
+  const [gcc, node, clang, deno, old] = [{ id: 'cpp23-gcc' }, { id: 'javascript-node24' }, { id: 'cpp23-clang' }, { id: 'javascript-deno29' }, { id: 'cpp17' }]
+  const languages = [
+    { label: 'Rust', runtimes: [{ id: 'rust2024' }] },
+    { label: 'JavaScript', runtimes: [{ id: 'javascript-node24' }, { id: 'javascript-deno29' }] },
+    // cpp23-clang is listed first, but the runtimes on offer keep their own order.
+    { label: 'C++', runtimes: [{ id: 'cpp23-clang' }, { id: 'cpp23-gcc' }] },
+  ]
+  expect(runtimeGroups([gcc, node, clang, deno, old], languages)).toEqual([
+    { label: 'JavaScript', runtimes: [node, deno] },
+    { label: 'C++', runtimes: [gcc, clang] },
+    { label: '', runtimes: [old] },
+  ])
+  // An older API's catalogue lists no languages.
+  expect(runtimeGroups([gcc, node], undefined)).toEqual([{ label: '', runtimes: [gcc, node] }])
+  expect(runtimeGroups([], languages)).toEqual([])
+})
+
+// Each heading of a language select with the runtimes under it.
+function groupsOf(select: Locator) {
+  return select.locator('optgroup').evaluateAll(groups => groups.map(group => [(group as HTMLOptGroupElement).label, ...[...group.querySelectorAll('option')].map(option => option.textContent)]))
+}
+const fixtureGroups = [['C++', 'C++23 (GCC)', 'C++17 (GCC)'], ['Python', 'Python 3.14']]
+
+for (const { name, path } of [
+  { name: 'submission form', path: '/problems/11111111-1111-4111-8111-111111111111' },
+  { name: 'code runner', path: '/run' },
+]) {
+  test(`the ${name} lists each runtime under its language`, async ({ page }) => {
+    await page.goto(path)
+    const select = page.getByRole('combobox', { name: '言語', exact: true })
+    await expect(select.locator('optgroup')).toHaveCount(2)
+    expect(await groupsOf(select)).toEqual(fixtureGroups)
+    // Runtimes no language lists stay pickable below the groups.
+    await expect(select.locator(':scope > option')).toHaveText(['-- 未選択 --', 'Whitespace (whitespacers 1.3)', 'Text (cat 9.4)'])
+    await select.selectOption('python314')
+    await expect(select).toHaveValue('python314')
+  })
+}
+
+test('the problem editor lists each judge code runtime under its language', async ({ page }) => {
+  await page.goto('/problems/new?fresh=1')
+  await page.getByRole('button', { name: '生成・検証・判定', exact: true }).click()
+  const generator = page.locator('.generator-options select')
+  await page.getByRole('group', { name: '生成・検証・判定の種類' }).getByRole('button', { name: '判定方法', exact: true }).click()
+  await page.getByRole('combobox', { name: '判定方法', exact: true }).selectOption('special')
+  const checker = page.getByLabel('検証コードの言語')
+  await page.getByRole('button', { name: '採点', exact: true }).click()
+  await page.getByRole('group', { name: '採点方式' }).getByRole('radio', { name: '部分点採点' }).check()
+  await page.getByRole('switch', { name: '集計コードで採点する' }).check()
+  const aggregator = page.getByLabel('集計コードの言語')
+  for (const select of [generator, checker, aggregator]) {
+    await expect(select.locator('optgroup')).toHaveCount(2)
+    expect(await groupsOf(select)).toEqual(fixtureGroups)
+    // Text cannot be judge code; Whitespace has no language in this catalogue.
+    await expect(select.locator(':scope > option')).toHaveText(['Whitespace (whitespacers 1.3)'])
+    await expect(select).toHaveValue('cpp23-gcc')
+  }
 })

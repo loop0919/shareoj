@@ -114,7 +114,7 @@ async function submit(requested: Action = 'submit') {
       <label for="submission-language">言語</label>
       <select id="submission-language" v-model="runtime" :disabled="sending" @change="rememberRuntime">
         <option value="">-- 未選択 --</option>
-        <option v-for="item in available" :key="item.id" :value="item.id">{{ item.label }}</option>
+        <RuntimeOptions :items="available" :languages="catalog?.languages" />
       </select>
       <p><NuxtLink to="/docs/languages" target="_blank" rel="noopener noreferrer">使える言語と実行環境の仕様 ↗</NuxtLink></p>
       <p v-if="catalogError || !available.length" class="notice" role="status">現在、提出受付を停止しています。</p>

@@ -142,7 +142,7 @@ const compileError = computed(() => result.value?.verdict === 'CE')
         <div class="code-runner-language-row">
           <select id="code-run-language" v-model="runtime" :disabled="pending">
             <option value="">-- 未選択 --</option>
-            <option v-for="item in available" :key="item.id" :value="item.id">{{ item.label }}</option>
+            <RuntimeOptions :items="available" :languages="catalog?.languages" />
           </select>
           <NuxtLink to="/docs/languages" target="_blank" rel="noopener noreferrer">使える言語と実行環境の仕様 ↗</NuxtLink>
         </div>
