@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import rollout
+import verify
 
 REQUIRE_RUNTIME_OBJECT = rollout.require_runtime_object  # The test classes patch the module attribute.
 
@@ -886,6 +887,7 @@ class RollingTests(unittest.TestCase):
     first, primary, other = 'i-0123456789abcdef1', 'i-0123456789abcdef0', 'i-0123456789abcdef2'
     old, new = 'sha256:' + 'a' * 64, 'sha256:' + 'b' * 64
     window = 'revert is only possible between the lane switch and the old worker stop'
+    reimage = dict(volume_size=34, cloudwatch_agent=dict(key='agents/' + 'd' * 64 + '/amazon-cloudwatch-agent.deb', sha256='d' * 64))
     # The real guard, kept before any test patches it; it reads the faked bridge status.
     contest_guard = staticmethod(rollout.contest_guard)
 
@@ -990,6 +992,11 @@ class RollingTests(unittest.TestCase):
             api_smoke=lambda c, d, nodes: events.append(('api', tuple(nodes))) or d / 'api.json',
             healthy_workers=lambda c, d, digest, queue=None: events.append(('healthy', digest)),
             run=lambda *a: events.append(('cmd',) + a[:3]),
+            # Root volume swaps; a dotted name is patched on that module of rollout.
+            reimage_hosts=lambda c, d, s, nodes, label, untag=False: events.append(('reimage', label, tuple(nodes), untag)),
+            plan_gate=lambda d: events.append(('plan-gate',)), reimage_preflight=lambda c: events.append(('reimage-preflight',)),
+            **{'reimage.start_run': lambda c, s, persist: s.setdefault('reimage', dict(run='r', hosts={})),
+               'reimage.delete_old_volumes': lambda c, s, persist: events.append(('delete-old',)) or []},
             # By default the watcher is silent and passes; `watch` replaces any of these.
             **{'start_watch': lambda c, d, s: object(), 'stop_watch': lambda h, d: dict(status='passed', maxWaitMs=1200),
                'collect_stale_watch': lambda c, d, s: None, 'wait_for_baseline': lambda h, d: None,
@@ -999,7 +1006,8 @@ class RollingTests(unittest.TestCase):
             name = stack.enter_context(tempfile.TemporaryDirectory())
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             for function, fake in fakes.items():
-                stack.enter_context(patch.object(rollout, function, side_effect=fake))
+                module, _, attribute = function.rpartition('.')
+                stack.enter_context(patch.object(getattr(rollout, module) if module else rollout, attribute, side_effect=fake))
             stack.enter_context(patch.object(rollout.time, 'sleep', side_effect=sleep))
             stack.enter_context(patch.object(rollout.time, 'monotonic', side_effect=lambda: clock[0]))
             (action or rollout.rolling)(config, directory or Path(name), state)
@@ -2151,3 +2159,265 @@ class RollingTests(unittest.TestCase):
                     patch.object(rollout.urllib.request, 'urlopen', return_value=catalog):
                 rollout.api_smoke(config, Path(name), nodes)
         self.assertEqual([[a[i + 1] for i, arg in enumerate(a) if arg == '--instance'] for a in calls], [[], [self.first, self.primary]])
+
+    def test_reimage_runs_where_the_workers_are_stopped(self):
+        state, events = self.run_rolling(reimage=self.reimage)
+        rest = (self.primary, self.other)
+        self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
+        self.assertInOrder(events, ('ssm', 'hold-bursts', (self.first, self.other)), ('reimage', 'first', (self.first,), True),
+                           ('plan-gate',), ('prepare', 'first', (self.first,), None), ('ssm', 'switch-stop', rest),
+                           ('reimage', 'rest', rest, False), ('prepare', 'rest', rest, self.new),
+                           ('api', (self.primary, self.first, self.other)), ('delete-old',))
+        self.assertTrue(state['firstReimaged'] and state['restReimaged'])
+        self.assertEqual([e for e in events if e[0] in ('reimage', 'plan-gate', 'delete-old')],
+                         [('reimage', 'first', (self.first,), True), ('plan-gate',), ('reimage', 'rest', rest, False), ('delete-old',)])
+
+    def test_rolling_without_reimage_does_not_touch_volumes(self):
+        state, events = self.run_rolling()
+        self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
+        self.assertFalse(any(e[0] in ('reimage', 'plan-gate', 'delete-old', 'reimage-preflight') for e in events))
+        self.assertFalse({'reimage', 'firstReimaged', 'restReimaged'} & set(state))
+
+    def test_a_failed_plan_gate_stops_before_the_switch(self):
+        events, again, state, live = [], [], {}, self.live_lambdas()
+
+        def refuse(directory):
+            events.append(('plan-gate',))
+            raise ValueError('Terraform would change aws_instance.pool')
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            with self.assertRaisesRegex(ValueError, 'would change aws_instance.pool'):
+                self.run_rolling(state, events, live=live, directory=directory, reimage=self.reimage, extra=dict(plan_gate=refuse))
+            self.assertFalse(any(e[:2] == ('env', 'bridge') or e[0] in ('prepare', 'start', 'standby') for e in events))
+            # A resumed run checks the plan again before it switches, and does not swap the first burst again.
+            state, again = self.run_rolling(state, again, live=live, directory=directory, reimage=self.reimage)
+        switch = dict(JUDGE_REQUEST_QUEUE_URL='qb', JUDGE_RUNTIME_DIGEST=self.new, JUDGE_PREVIOUS_RUNTIME_DIGEST=self.old)
+        self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
+        self.assertInOrder(again, ('plan-gate',), ('prepare', 'first', (self.first,), None), ('env', 'bridge', switch))
+        self.assertFalse(any(e[:2] == ('reimage', 'first') for e in again))
+
+    def test_resume_after_the_switch_does_not_reimage_the_first_host_again(self):
+        rest = (self.primary, self.other)
+        with tempfile.TemporaryDirectory() as name:
+            directory, live, events = Path(name), self.live_lambdas(), Interrupt(('count', 'qa'))
+            # Stopped in the drain: users are judged by the new environment on the first burst.
+            with self.assertRaises(Interrupted):
+                self.run_rolling({}, events, live=live, directory=directory, reimage=self.reimage)
+            stopped = len(events)
+            state, _ = self.run_rolling({}, events, live=live, directory=directory, reimage=self.reimage)
+        self.assertEqual((state['status'], state['step']), ('passed', 'complete'))
+        self.assertEqual([e for e in events if e[:2] == ('reimage', 'first')], [('reimage', 'first', (self.first,), True)])
+        # The plan was checked before the switch; the resumed run neither checks it again nor switches again.
+        self.assertEqual(events.count(('plan-gate',)), 1)
+        self.assertFalse(any(e[:2] == ('env', 'bridge') for e in events[stopped:]))
+        self.assertInOrder(events[stopped:], ('ssm', 'switch-stop', rest), ('reimage', 'rest', rest, False), ('delete-old',))
+
+    def test_old_volumes_are_deleted_even_when_the_watch_failed(self):
+        events, state = [], {}
+        with self.assertRaisesRegex(ValueError, 'switch latency check failed'):
+            self.run_rolling(state, events, reimage=self.reimage, watch=self.watching(events, dict(status='failed', maxWaitMs=30000)))
+        self.assertEqual(state['step'], 'switch-watch-failed')
+        self.assertInOrder(events, ('api', (self.primary, self.first, self.other)), ('delete-old',),
+                           ('cmd', 'terraform', '-chdir=infra/api', 'plan'))
+
+    def test_reimage_with_an_unchanged_digest_asks_for_restore(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            for attempt in ('first', 'resumed'):
+                with self.subTest(attempt):
+                    events, state = [], {}
+                    with self.assertRaisesRegex(ValueError, 'reimage-restore'):
+                        self.run_rolling(state, events, directory=directory, prepared=self.old, reimage=self.reimage)
+                    # Nothing starts on the swapped burst, and the pool is not put back as an unchanged run would.
+                    self.assertFalse(any(e[0] in ('start', 'env', 'standby', 'enable-alarm-actions') or e[:2] == ('ssm', 'release-bursts')
+                                         for e in events))
+                    self.assertNotIn('nothingToSwitch', state)
+                    self.assertEqual(sum(e[:2] == ('reimage', 'first') for e in events), 1 if attempt == 'first' else 0)
+
+    def test_run_refuses_reimage(self):
+        for action in ('run', 'prepare', 'finish'):
+            with self.subTest(action), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                artifact = root / 'artifact'
+                artifact.write_bytes(b'x')
+                config = dict(account='123', region='test', api='api', release=str(artifact), bridge_package=str(artifact),
+                              pool='judge-dev', request_queue_b='qb', reimage=self.reimage)
+                calls = []
+                fakes = dict(aws=lambda *a: calls.append(a[2]) or dict(Account='123'), ensure_pool=lambda c, hold: calls.append('pool'),
+                             prepare=lambda c, d, s: calls.append('prepare'), finish=lambda c, d, s, report: calls.append('finish'))
+                with self.assertRaisesRegex(ValueError, 'reimage is only for rolling'):
+                    RolloutTests.run_main(self, root, action, config, dict(prepared=True), fakes)
+                self.assertEqual(calls, [])
+                self.assertFalse((root / 'run/config.json').exists())
+                self.assertEqual(json.loads((root / 'run/state.json').read_text()), dict(prepared=True))
+
+    def test_rolling_checks_reimage_before_starting_the_pool(self):
+        for second, refused in ((None, 'request_queue_b'), ('qb', 'user data differs'), ('qb', None)):
+            with self.subTest(refused=refused), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                artifact = root / 'artifact'
+                artifact.write_bytes(b'x')
+                config = dict(account='123', region='test', api='api', release=str(artifact), bridge_package=str(artifact),
+                              pool='judge-dev', request_queue_b=second, reimage=self.reimage)
+                calls = []
+
+                def preflight(c):
+                    calls.append('reimage-preflight')
+                    if refused:
+                        raise ValueError(refused)
+                fakes = dict(aws=lambda *a: dict(Account='123'), reimage_preflight=preflight,
+                             ensure_pool=lambda c, hold: calls.append('pool'), rolling=lambda c, d, s: calls.append('rolling'))
+                if refused:
+                    with self.assertRaisesRegex(ValueError, refused):
+                        RolloutTests.run_main(self, root, 'rolling', config, None, fakes)
+                else:
+                    RolloutTests.run_main(self, root, 'rolling', config, None, fakes)
+                # The rolling configuration first, then the reimage checks, and only then is a stopped burst started.
+                self.assertEqual(calls, {'request_queue_b': [], 'user data differs': ['reimage-preflight']}.get(
+                    refused, ['reimage-preflight', 'pool', 'rolling']))
+
+    def test_plan_gate_refuses_a_change_to_a_pool_host(self):
+        def change(kind, name, actions):
+            return dict(address=kind + '.' + name + '["judge-dev-judge-primary"]', mode='managed', type=kind, name=name,
+                        change=dict(actions=actions))
+        for resource, refused in ((change('aws_instance', 'pool', ['update']), True), (change('aws_instance', 'pool', ['delete', 'create']), True),
+                                  (change('aws_instance', 'pool', ['no-op']), False), (change('aws_lambda_function', 'bridge', ['update']), False)):
+            with self.subTest(type=resource['type'], actions=resource['change']['actions']), tempfile.TemporaryDirectory() as name:
+                directory, commands = Path(name), []
+
+                def run(*args):
+                    commands.append(args)
+                    return json.dumps(dict(resource_changes=[change('aws_vpc', 'pool', ['no-op']), resource])) if 'show' in args else ''
+                with patch.object(rollout, 'run', side_effect=run):
+                    if refused:
+                        with self.assertRaises(ValueError) as caught:
+                            rollout.plan_gate(directory)
+                        self.assertIn(resource['address'], str(caught.exception))
+                    else:
+                        rollout.plan_gate(directory)
+                plan = str(directory / 'reimage.tfplan')
+                self.assertEqual(commands, [('terraform', '-chdir=infra/judge', 'plan', '-input=false', '-out=' + plan),
+                                            ('terraform', '-chdir=infra/judge', 'show', '-json', plan)])
+
+    def pool_outputs(self, environment=None):
+        """Terraform outputs for the three hosts, keyed by output name; `environment(name)` gives a host's worker.env."""
+        names = {self.primary: 'judge-dev-judge-primary', self.first: 'judge-dev-judge-burst-1', self.other: 'judge-dev-judge-burst-2'}
+        environment = environment or (lambda name: 'JUDGE_POOL_ROLE=' + ('primary' if name.endswith('primary') else 'burst'))
+        return names, dict(pool_hosts={name: dict(id=node, role='primary' if node == self.primary else 'burst') for node, name in names.items()},
+                           pool_worker_environments={name: environment(name) for name in names.values()},
+                           cloudwatch_agent_configs={name: json.dumps(dict(agent=dict(region='test'), host=name)) for name in names.values()})
+
+    def test_preflight_refuses_changed_user_data(self):
+        template = (rollout.ROOT / 'infra/judge/user-data-ec2.sh.tftpl').read_text()
+
+        def environment(name, lane='qa', digest=None):
+            role = 'primary' if name.endswith('primary') else 'burst'
+            return '\n'.join(['AWS_DEFAULT_REGION=test', 'JUDGE_POOL_ROLE=' + role, 'JUDGE_REQUEST_QUEUE_URL=' + lane,
+                              'JUDGE_RUNTIME_DIGEST=' + (digest or self.old)])
+        names, outputs = self.pool_outputs(environment)
+        config = dict(region='test', bucket='bucket', pool='judge-dev', release='worker.tar.gz', runtime_archive='runtime.tar.gz',
+                      nodes=[self.primary, self.first, self.other], reimage=self.reimage)
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                # The hosts were created on the other lane with an older digest; only those two lines may differ.
+                stored = {node: rollout.reimage.render_user_data(template, 'test', environment(name, 'qb', self.new)) for node, name in names.items()}
+                if changed:
+                    stored[self.first] = stored[self.first].replace('JUDGE_POOL_ROLE=burst', 'JUDGE_POOL_ROLE=primary')
+                calls = []
+
+                def aws(region, service, operation, *args):
+                    calls.append((operation,) + args)
+                    if operation == 'describe-instance-attribute':
+                        node = args[args.index('--instance-id') + 1]
+                        return dict(InstanceId=node, UserData=dict(Value=base64.b64encode(stored[node].encode()).decode()))
+                    return {}
+                with patch.object(rollout, 'aws', side_effect=aws), patch.object(rollout, 'run', side_effect=lambda *a: json.dumps(outputs[a[-1]])):
+                    if changed:
+                        with self.assertRaises(ValueError) as caught:
+                            rollout.reimage_preflight(config)
+                        self.assertIn(self.first, str(caught.exception))
+                        self.assertIn('JUDGE_POOL_ROLE=primary', str(caught.exception))
+                    else:
+                        rollout.reimage_preflight(config)
+                # EC2 and S3 are only read: the agent package and each host's stored user data.
+                self.assertEqual({c[0] for c in calls}, {'head-object', 'describe-instance-attribute'})
+                self.assertIn(('head-object', '--bucket', 'bucket', '--key', self.reimage['cloudwatch_agent']['key']), calls)
+                self.assertEqual(sum(c[0] == 'describe-instance-attribute' for c in calls), 2 if changed else 3)
+
+    def test_preflight_refuses_a_missing_agent_package_and_a_bad_setting(self):
+        config = dict(region='test', bucket='bucket', pool='judge-dev', release='worker.tar.gz', runtime_archive='runtime.tar.gz',
+                      nodes=[self.primary], reimage=self.reimage)
+        missing = rollout.AWSOperationError('s3api head-object', 'An error occurred (404) when calling HeadObject')
+        with patch.object(rollout, 'aws', side_effect=missing) as aws, patch.object(rollout, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'agent package is not in S3'):
+                rollout.reimage_preflight(config)
+            self.assertEqual(aws.call_count, 1)
+            run.assert_not_called()
+            with self.assertRaisesRegex(ValueError, 'volume_size'):
+                rollout.reimage_preflight(dict(config, reimage=dict(self.reimage, volume_size=20)))
+            self.assertEqual(aws.call_count, 1)
+
+    def test_reimage_hosts_swaps_waits_checks_and_installs_the_agent_per_host(self):
+        names, outputs = self.pool_outputs()
+        config = dict(region='test', bucket='bucket', nodes=[self.primary, self.first, self.other], reimage=self.reimage)
+        key, url = self.reimage['cloudwatch_agent']['key'], 'https://bucket.s3.dualstack.test.amazonaws.com/agent.deb?X-Amz-Signature=x'
+        installer = (rollout.ROOT / 'judge/deploy/install-observability.sh').read_text()
+        for nodes, label, untag in (((self.primary, self.other), 'rest', False), ((self.first,), 'first', True)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as name:
+                directory, events, scripts, state = Path(name), [], {}, {}
+
+                def run(*args):
+                    if args[:3] == ('aws', 's3', 'presign'):
+                        events.append(('presign',) + args[3:])
+                        return url + '\n'
+                    return json.dumps(outputs[args[-1]])
+
+                def ssm_step(directory, step, config, targets, script):
+                    events.append(('ssm', step, tuple(targets)))
+                    scripts[step] = script('run') if callable(script) else script
+
+                def swap_in(config, state, node, persist, untag=False):
+                    events.append(('swap', node, untag))
+                    state['swapped'] = node
+                    persist()
+                with patch.object(rollout.reimage, 'swap_in', side_effect=swap_in), patch.object(rollout, 'ssm_step', side_effect=ssm_step), \
+                        patch.object(rollout, 'wait_ssm_online', side_effect=lambda region, targets: events.append(('online', region, tuple(targets)))), \
+                        patch.object(rollout, 'run', side_effect=run):
+                    rollout.reimage_hosts(config, directory, state, list(nodes), label, untag=untag)
+                self.assertEqual(json.loads((directory / 'state.json').read_text()), dict(swapped=nodes[-1]))
+                presign = ('presign', 's3://bucket/' + key, '--region', 'test', '--endpoint-url', 'https://s3.dualstack.test.amazonaws.com',
+                           '--expires-in', '3600')
+                # The download URL lasts an hour, so it is made as each host's command is sent.
+                self.assertEqual(events, [('swap', node, untag) for node in nodes] + [('online', 'test', nodes), ('ssm', 'reimage-check-' + label, nodes)]
+                                 + [item for node in nodes for item in (('ssm', 'reimage-agent-' + node, (node,)), presign)])
+                self.assertEqual(scripts['reimage-check-' + label], rollout.reimage.bootstrap_check_command(34))
+                for node in nodes:
+                    self.assertEqual(scripts['reimage-agent-' + node], rollout.reimage.observability_command(
+                        url, 'd' * 64, outputs['cloudwatch_agent_configs'][names[node]], installer))
+
+    def test_a_stuck_bootstrap_check_ends_as_a_failed_step(self):
+        # cloud-init status --wait has no timeout of its own; SSM's execution timeout or collect's deadline ends the step.
+        config = dict(region='test', bucket='bucket', nodes=[self.first], reimage=self.reimage)
+        for status in ('TimedOut', 'InProgress'):
+            with self.subTest(status), tempfile.TemporaryDirectory() as name:
+                sent, clock = [], [0.0]
+
+                def aws(region, service, operation, *args):
+                    if operation == 'get-caller-identity':
+                        return dict(Account='123456789012')
+                    if operation == 'send-command':
+                        sent.append(json.loads(args[args.index('--parameters') + 1]))
+                        return dict(Command=dict(CommandId='00000000-0000-4000-8000-000000000000'))
+                    return dict(CommandInvocations=[dict(Status=status)])
+
+                def sleep(seconds):
+                    clock[0] += seconds
+                with patch.object(verify, 'aws', side_effect=aws), patch.object(rollout.reimage, 'swap_in'), \
+                        patch.object(rollout, 'wait_ssm_online'), patch.object(rollout, 'run') as run, \
+                        patch.object(verify.time, 'sleep', side_effect=sleep), patch.object(verify.time, 'monotonic', side_effect=lambda: clock[0]), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(RuntimeError, 'SSM verification failed' if status == 'TimedOut' else 'reimage-check-first did not finish'):
+                        rollout.reimage_hosts(config, Path(name), {}, [self.first], 'first', untag=True)
+                # Only the check was sent, with SSM's own execution timeout; the agent step never started.
+                self.assertEqual([p['executionTimeout'] for p in sent], [['7200']])
+                run.assert_not_called()

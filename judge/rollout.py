@@ -3,6 +3,7 @@
 import argparse
 import base64
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ import time
 import urllib.request
 
 from admission import publication
+import reimage
 from verify import NODE_ID, AWSOperationError, aws, collect, new_run, runtime_reference, save, submit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -162,6 +164,11 @@ def ensure_pool(config, hold=4 * 3600):
     if stopped:
         aws(region, 'ec2', 'start-instances', '--instance-ids', *stopped)
     run('aws', 'ec2', 'wait', 'instance-running', '--region', region, '--instance-ids', *nodes)
+    wait_ssm_online(region, nodes)
+
+
+def wait_ssm_online(region, nodes):
+    """Wait up to ten minutes until SSM reports each of `nodes` online."""
     for _ in range(60):
         info = aws(region, 'ssm', 'describe-instance-information', '--filters',
                    'Key=InstanceIds,Values=' + ','.join(nodes))['InstanceInformationList']
@@ -1299,6 +1306,91 @@ def check_rolling_config(config):
         raise ValueError('a rolling update needs request_queue_b')
 
 
+def presign(config, key):
+    """A one-hour download URL for an object of the release bucket, on the dual-stack endpoint the IPv6-only hosts reach."""
+    region = config['region']
+    return run('aws', 's3', 'presign', 's3://' + config['bucket'] + '/' + key, '--region', region,
+               '--endpoint-url', 'https://s3.dualstack.' + region + '.amazonaws.com', '--expires-in', '3600').strip()
+
+
+def terraform_output(name):
+    return json.loads(run('terraform', '-chdir=infra/judge', 'output', '-json', name))
+
+
+def pool_host_names(config):
+    """Terraform's name of each rolling target, which keys its worker environment and its agent configuration."""
+    names = {host['id']: name for name, host in terraform_output('pool_hosts').items()}
+    missing = [node for node in config['nodes'] if node not in names]
+    if missing:
+        raise ValueError('Terraform pool_hosts does not list ' + ', '.join(missing))
+    return names
+
+
+def reimage_preflight(config):
+    """Refuse a rolling that swaps root volumes before any host changes; EC2, S3 and Terraform are only read."""
+    reimage.check_config(config)
+    region, key = config['region'], config['reimage']['cloudwatch_agent']['key']
+    try:
+        aws(region, 's3api', 'head-object', '--bucket', config['bucket'], '--key', key)
+    except AWSOperationError as error:
+        if error.code not in ('404', 'NotFound', 'NoSuchKey'):
+            raise
+        raise ValueError('the CloudWatch agent package is not in S3: ' + key) from None
+    names = pool_host_names(config)
+    environments, agents = terraform_output('pool_worker_environments'), terraform_output('cloudwatch_agent_configs')
+    template = (ROOT / 'infra/judge/user-data-ec2.sh.tftpl').read_text()
+    for node in config['nodes']:
+        # Missing later, it would stop the run on a host already swapped, after the old workers stopped.
+        if names[node] not in environments or names[node] not in agents:
+            raise ValueError('Terraform has no worker environment or agent configuration for ' + names[node])
+        # A new root volume runs the user data stored at creation from the start, and Terraform ignores user_data
+        # changes. Only the lane and the digest may differ: the worker start rewrites both.
+        stored = aws(region, 'ec2', 'describe-instance-attribute', '--instance-id', node, '--attribute', 'userData')['UserData']
+        differences = reimage.user_data_differences(base64.b64decode(stored.get('Value', '')).decode(),
+                                                    reimage.render_user_data(template, region, environments[names[node]]))
+        if differences:
+            raise ValueError('the stored user data of ' + node + ' differs from Terraform: ' + ' | '.join(differences))
+
+
+def reimage_hosts(config, directory, state, nodes, label, untag=False):
+    """Move hosts whose workers are stopped onto new root volumes, confirm what user data set up, then install the agent.
+
+    Safe to repeat: swap_in returns at once for a host it started, so a host that may judge is never stopped again,
+    and a resumed SSM step only collects the commands it saved.
+    """
+    settings = config['reimage']
+    persist = functools.partial(save, directory / 'state.json', state)
+    for node in nodes:
+        reimage.swap_in(config, state, node, persist, untag=untag)
+    # cloud-init reconfigures and restarts the SSM agent, so a swapped host is offline for a few minutes.
+    wait_ssm_online(config['region'], nodes)
+    # The check waits for cloud-init without a limit of its own; SSM's execution timeout (verify.submit) fails a host
+    # that never finishes.
+    ssm_step(directory, 'reimage-check-' + label, config, nodes, reimage.bootstrap_check_command(settings['volume_size']))
+    names, agents = pool_host_names(config), terraform_output('cloudwatch_agent_configs')
+    installer = (ROOT / 'judge/deploy/install-observability.sh').read_text()
+    agent = settings['cloudwatch_agent']
+    for node in nodes:
+        # Each host has its own agent configuration. The download URL lasts an hour, so it is made only as the command
+        # is sent.
+        ssm_step(directory, 'reimage-agent-' + node, config, [node], lambda run_id, node=node: reimage.observability_command(
+            presign(config, agent['key']), agent['sha256'], agents[names[node]], installer))
+
+
+def plan_gate(directory):
+    """Refuse while Terraform plans to change or replace a pool host, such as growing a swapped root volume back.
+
+    Found before the switch, users are still on the old environment and the first burst can go back to its volume.
+    Other resources are not looked at.
+    """
+    plan = directory / 'reimage.tfplan'
+    run('terraform', '-chdir=infra/judge', 'plan', '-input=false', '-out=' + str(plan))
+    changes = json.loads(run('terraform', '-chdir=infra/judge', 'show', '-json', str(plan))).get('resource_changes', [])
+    changed = [c['address'] for c in changes if c['type'] == 'aws_instance' and c['name'] == 'pool' and c['change']['actions'] != ['no-op']]
+    if changed:
+        raise ValueError('Terraform plans to change pool hosts; the lane was not switched: ' + ', '.join(changed))
+
+
 def rolling(config, directory, state):
     """Roll an OS update through the pool while admission and dispatch stay open (ADR 0014, two request lanes)."""
     refuse_reverted(state)
@@ -1357,6 +1449,19 @@ def rolling(config, directory, state):
         aws(region, 'cloudwatch', 'disable-alarm-actions', '--alarm-names', *config['worker_alarms'])
         # Burst workers start at boot with the old digest; keep every burst out of the queue from here on.
         ssm_step(directory, 'hold-bursts', config, bursts, stop_command)
+        if config.get('reimage'):
+            if not state.get('firstReimaged'):
+                # The first burst's worker is stopped; the primaries judge on the old environment meanwhile.
+                checkpoint(directory, state, 'reimage-first')
+                reimage.start_run(config, state, functools.partial(save, directory / 'state.json', state))
+                reimage_hosts(config, directory, state, [first], 'first', untag=True)
+                state['firstReimaged'] = True
+                save(directory / 'state.json', state)
+            # Checked on every pass until the bridge update may have been sent, so that a resumed run never switches
+            # past a plan it did not check; after that the run must finish instead.
+            if not (state.get('laneSwitchAttempted') or state.get('digestSwitched')):
+                checkpoint(directory, state, 'reimage-plan')
+                plan_gate(directory)
         checkpoint(directory, state, 'prepare-first')
         verification = prepare_hosts(config, directory, state, [first], 'first')
         if not state.get('digestSwitched'):
@@ -1365,11 +1470,22 @@ def rolling(config, directory, state):
         try:
             switch(config, directory, state, first, rest, verification)
         except NothingToSwitch:
+            if config.get('reimage'):
+                # A new root volume always changes the package list. Put back as unchanged, the burst would judge on a
+                # disk the published digest does not describe, and its original volume would be left behind.
+                raise ValueError('the prepared runtime digest equals the published one although the first burst has a new '
+                                 'root volume; nothing was switched. Put the burst back on its volume with reimage-restore') from None
             finish_unchanged(config, directory, state, bursts, verification)
             return
         checkpoint(directory, state, 'prepare-rest', switched=True)
     digest = state['runtimeDigest']
     aws(region, 'ec2', 'create-tags', '--resources', *config['nodes'], '--tags', 'Key=JudgeMaintenanceHoldUntil,Value=' + hold_time(ROLLING_HOLD))
+    if config.get('reimage') and not state.get('restReimaged'):
+        # The old workers are stopped; the first burst judges alone on the new environment meanwhile, as without a swap.
+        checkpoint(directory, state, 'reimage-rest')
+        reimage_hosts(config, directory, state, rest, 'rest')
+        state['restReimaged'] = True
+        save(directory / 'state.json', state)
     verification = prepare_hosts(config, directory, state, rest, 'rest', expected_digest=digest)
     checkpoint(directory, state, 'start-rest')
     start_workers(verification, request_queue=state['activeQueue'])
@@ -1380,6 +1496,11 @@ def rolling(config, directory, state):
     config = publish_rolling_runtimes(config, directory, state)
     report = api_smoke(config, directory, config['nodes'])
     restore_alarms(config, state)
+    if config.get('reimage'):
+        # The original volumes stay until every host has judged through the public API. A failed switch watch keeps
+        # none: the rollout itself is done.
+        checkpoint(directory, state, 'delete-old-volumes')
+        reimage.delete_old_volumes(config, state, functools.partial(save, directory / 'state.json', state))
     checkpoint(directory, state, 'refresh-state')
     refresh_terraform(directory)
     released = release_hold(config)
@@ -1620,6 +1741,10 @@ def main():
     args = parser.parse_args()
     os.chdir(ROOT)
     config = json.loads(args.config.read_text())
+    if config.get('reimage') and args.action in ('prepare', 'finish', 'run'):
+        # Only rolling swaps root volumes. Refused before anything is read or saved, so that a maintenance rollout
+        # never passes on the disks it was configured to replace.
+        raise ValueError('reimage is only for rolling')
     directory = args.run_dir.resolve()
     os.environ['AWS_DEFAULT_REGION'] = config['region']
     if aws(config['region'], 'sts', 'get-caller-identity')['Account'] != config['account']:
@@ -1688,6 +1813,8 @@ def main():
             if args.action == 'rolling':
                 # A configuration rolling refuses must not start the stopped bursts with a 6-hour hold first.
                 check_rolling_config(config)
+                if config.get('reimage'):
+                    reimage_preflight(config)
             save(state_path, state)
             ensure_pool(config, ROLLING_HOLD if args.action == 'rolling' else 4 * 3600)
             if args.action == 'rolling':
