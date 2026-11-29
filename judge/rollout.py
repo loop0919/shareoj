@@ -1802,13 +1802,17 @@ def restore(config, directory, state):
     pool goes back as finish_unchanged leaves it: alarm actions on, every burst judging on the lane in use, the hold
     shortened. Each step is recorded, so the same command resumes an interrupted restore; a restored run is closed.
     """
-    # These checks change nothing; the last one only reads the bridge's status.
+    # These checks change nothing; the last one only waits for the bridge and reads its status.
     if state.get('status') in ('passed', 'reverted', 'restored', 'unchanged'):
         raise ValueError('this run ended as ' + state['status'] + '; reimage-restore takes only a run stopped before the lane switch')
     first = state.get('firstHost')
     # swap_back removes the record as its last act, so a started restore goes on without it.
     if not state.get('restoreStarted') and first not in state.get('reimage', {}).get('hosts', {}):
         raise ValueError('this run has no root volume swap of the first burst; there is nothing for reimage-restore to put back')
+    if state.get('laneSwitchAttempted') and not state.get('digestSwitched'):
+        # A rolling killed inside the bridge update's wait leaves the update being applied. Until it lands the bridge
+        # answers with the old configuration, and afterwards sends everything to the lane only the first burst reads.
+        run('aws', 'lambda', 'wait', 'function-updated-v2', '--region', config['region'], '--function-name', config['bridge'])
     if state.get('digestSwitched') or (state.get('laneSwitchAttempted') and bridge_switched(config, state)):
         raise ValueError('the lane was switched, so users are judged on the new environment; resume the rolling, '
                          'or use rolling-revert if the new environment is broken')
@@ -1830,7 +1834,9 @@ def restore(config, directory, state):
     # A rolling killed after its watcher started leaves it submitting; the run closes as restored, so nobody else ends it.
     end_stale_watch(config, directory, state)
     # Before the bursts start, which waits minutes for each worker and can fail: the primaries' alarm actions must not
-    # stay off meanwhile. The held bursts' alarms are in alarm already, so turning the actions on notifies nothing.
+    # stay off meanwhile. The other held bursts' alarms are in alarm already, so turning the actions on notifies nothing
+    # for them. The first burst is different: the swap-back has just started it, without a worker, so its alarm can go
+    # to ALARM after the actions are back and send one ALARM and OK pair.
     restore_alarms(config, state)
     # hold-bursts only stopped the workers. Every burst, the first one on its original volume included, holds the old
     # environment with a worker.env naming the old lane, so enabling them is enough; the check confirms lane and digest.

@@ -2739,7 +2739,8 @@ class RollingTests(PublishedFixture, unittest.TestCase):
                 if mark:
                     rollout.save(directory / 'state.json', dict(json.loads((directory / 'state.json').read_text()), **mark))
                 state, events = self.run_restore(state, live, directory)
-                self.assertEqual(self.without_hold_time(events), [
+                # Only a run that may have sent the bridge update waits for it to be applied before asking the bridge.
+                self.assertEqual(self.without_hold_time(events), ([self.bridge_wait] if mark else []) + [
                     ('swap-back', self.first), self.digest_tag(self.old), ('online', (self.first,)),
                     ('enable-alarm-actions', '--alarm-names', 'alarm'), ('ssm', 'restore-bursts', (self.first, self.other)),
                     ('ready', (self.first, self.other), 'qa', self.old), hold])
@@ -2760,8 +2761,35 @@ class RollingTests(PublishedFixture, unittest.TestCase):
                 saved, events = (directory / 'state.json').read_text(), []
                 with self.assertRaisesRegex(ValueError, 'resume the rolling.*rolling-revert'):
                     self.run_restore(state, live, directory, events)
-                self.assertEqual(events, [])
+                # A recorded switch needs no question; an unrecorded one is asked about once the update has settled.
+                self.assertEqual(events, [] if at is None else [self.bridge_wait])
                 self.assertEqual((directory / 'state.json').read_text(), saved)
+
+    bridge_wait = ('cmd', 'aws', 'lambda', 'wait')
+
+    def test_restore_waits_for_a_bridge_update_that_is_still_being_applied(self):
+        # rolling was killed inside the bridge update's wait: the bridge answers with the old configuration until the
+        # update lands, and would then send everything to a lane whose only worker the restore had stopped.
+        switched = dict(JUDGE_REQUEST_QUEUE_URL='qb', JUDGE_RUNTIME_DIGEST=self.new, JUDGE_PREVIOUS_RUNTIME_DIGEST=self.old)
+        with tempfile.TemporaryDirectory() as name:
+            directory, events, waits = Path(name), [], []
+            state, live = self.before_the_switch(directory, ('standby',))
+            rollout.save(directory / 'state.json', dict(json.loads((directory / 'state.json').read_text()),
+                                                        laneSwitchAttempted=True, step='switch-lane'))
+            saved = (directory / 'state.json').read_text()
+
+            def run(*args):
+                events.append(('cmd',) + args[:3])
+                if args[:4] == ('aws', 'lambda', 'wait', 'function-updated-v2'):
+                    waits.append(args[4:])
+                    # The update lands while the restore waits.
+                    live['bridge'].update(switched)
+            with self.assertRaisesRegex(ValueError, 'resume the rolling.*rolling-revert'):
+                self.run_restore(state, live, directory, events, extra=dict(run=run))
+            # The wait came first, so the bridge was asked only after the update; nothing was changed.
+            self.assertEqual(waits, [('--region', 'test', '--function-name', 'bridge')])
+            self.assertEqual(events, [self.bridge_wait])
+            self.assertEqual((directory / 'state.json').read_text(), saved)
 
     def test_restore_refuses_a_run_without_reimage(self):
         # A rolling without reimage, and one with it stopped before the first burst was swapped: no volume to put back.
