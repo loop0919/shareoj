@@ -70,6 +70,7 @@ export const retryAfterCodes = [
   'code_run_rate_limited',
   'creation_quota_exceeded',
   'contest_attempts_limited',
+  'handle_change_limit',
 ] as const
 
 // The app types its messages and comparisons by these, so a code that is in neither list fails the type check there.

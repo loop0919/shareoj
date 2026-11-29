@@ -213,6 +213,14 @@ createServer(async (req, res) => {
     if (path === '/auth/me') return res.end(JSON.stringify({ id: 'session-user' }))
     if (path.startsWith('/my/images/')) return res.setHeader('Content-Type', 'image/png').end(Buffer.concat([pngHeader, Buffer.from('private')]))
     if (path === '/my/public-problems') return problemList(req, res, true)
+    if (path === '/my/profile' && req.method === 'PUT') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      if (JSON.parse(raw || '{}').handle === 'limited') {
+        res.setHeader('Retry-After', '9000')
+        return res.writeHead(429).end(JSON.stringify({ error: 'handle_change_limit' }))
+      }
+    }
     if (path === '/my/profile') return res.end(JSON.stringify({ profile: { handle: 'alice', avatar: '', version: 1, createdAt: '2026-09-10T00:00:00Z' } }))
     if (req.method === 'PUT' && /^\/my\/(problems|contests|posts)\/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa$/.test(path)) {
       res.setHeader('Retry-After', '7200')
