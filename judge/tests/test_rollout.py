@@ -1786,6 +1786,12 @@ class RollingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rollout.seal_command('sha256:$(id)')
 
+    def test_os_update_removes_unused_packages_and_the_apt_cache(self):
+        script = rollout.os_update_command('a' * 32)
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+        order = [script.index(text) for text in ('full-upgrade', 'apt-get -y autoremove --purge', 'apt-get clean', '> "$state/packages.txt"')]
+        self.assertEqual(order, sorted(order))
+
     def test_rest_of_pool_must_match_the_first_package_list_and_digest(self):
         scripts, commands = {}, []
         host = dict(runtimeDigest=self.new, passedRuntimes=['python314-isolate'], failedRuntimes=[])

@@ -590,8 +590,10 @@ if [ ! -e "$state/boot-id" ]; then
   # SSM keeps only the first 24,000 characters of output; the last line must report the package list.
   # Without --error-on=any, apt-get update only warns on failed fetches and the upgrade sees stale indexes.
   # Phased updates depend on the machine ID; every host must select the same versions.
+  # The old kernel and the apt cache are removed here so that the disk does not fill up over repeated updates.
   if ! { apt-get update --error-on=any && apt-get -y -o APT::Get::Never-Include-Phased-Updates=true \\
-      -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade; } > "$state/apt.log" 2>&1; then
+      -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade \\
+      && apt-get -y autoremove --purge && apt-get clean; } > "$state/apt.log" 2>&1; then
     tail -n 40 "$state/apt.log" >&2; exit 1
   fi
   LC_ALL=C ''' + PACKAGE_LIST + ''' > "$state/packages.txt"
