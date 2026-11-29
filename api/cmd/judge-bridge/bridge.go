@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"judge/api/internal/moderation"
 	"judge/api/internal/submissions"
 )
 
@@ -25,6 +26,9 @@ type bridge struct {
 	previous, enabled string
 	paused            bool      // rollout holds requests while the hosts switch digests
 	capacity          *capacity // nil until the EC2 pool is enabled
+	alerts            alerter   // nil until the publication alert function is set
+	bursts            moderation.BurstConfig
+	siteURL           string
 }
 
 type envelope struct {
@@ -100,6 +104,9 @@ func (b bridge) handle(ctx context.Context, raw json.RawMessage) (any, error) {
 	// Only the minute schedule sizes the pool; per-submission wake-ups never call EC2.
 	if b.capacity != nil && event.Source == "aws.events" && event.DetailType == "Scheduled Event" {
 		b.capacity.run(ctx, b.db, b.runtime)
+	}
+	if event.Source == "aws.events" && event.DetailType == "Scheduled Event" {
+		b.watchPublications(ctx)
 	}
 	if err != nil {
 		return nil, errors.New("dispatch failed; see operational logs")

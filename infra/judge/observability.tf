@@ -13,6 +13,47 @@ variable "discord_webhook_secret_key" {
   type        = string
   default     = ""
 }
+variable "publication_alert_account_count" {
+  description = "Publications by one account within the account window that raise a Discord alert. 0 turns the check off."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.publication_alert_account_count >= 0 && floor(var.publication_alert_account_count) == var.publication_alert_account_count
+    error_message = "publication_alert_account_count must be a non-negative integer."
+  }
+}
+variable "publication_alert_account_minutes" {
+  description = "Length in minutes of the per-account publication window."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.publication_alert_account_minutes >= 0 && floor(var.publication_alert_account_minutes) == var.publication_alert_account_minutes
+    error_message = "publication_alert_account_minutes must be a non-negative integer."
+  }
+}
+variable "publication_alert_site_count" {
+  description = "Publications across the site within the site window that raise a Discord alert. 0 turns the check off."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.publication_alert_site_count >= 0 && floor(var.publication_alert_site_count) == var.publication_alert_site_count
+    error_message = "publication_alert_site_count must be a non-negative integer."
+  }
+}
+variable "publication_alert_site_minutes" {
+  description = "Length in minutes of the site-wide publication window."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.publication_alert_site_minutes >= 0 && floor(var.publication_alert_site_minutes) == var.publication_alert_site_minutes
+    error_message = "publication_alert_site_minutes must be a non-negative integer."
+  }
+}
+variable "public_site_url" {
+  description = "Public site URL used in links inside publication alerts, without a trailing slash."
+  type        = string
+  default     = ""
+}
 variable "notify_package_path" {
   type    = string
   default = "../../api/.build/judge-notify.zip"

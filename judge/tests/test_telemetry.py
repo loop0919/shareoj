@@ -184,6 +184,31 @@ class NotificationTests(unittest.TestCase):
             self.assertEqual(send.call_args.args[0], 'https://discord.com/api/webhooks/test')
             self.assertNotIn('private', str(send.call_args))
 
+    def message(self, event):
+        sdk = Mock()
+        sdk.client.return_value.get_secret_value.return_value = {'SecretString': 'https://discord.com/api/webhooks/test'}
+        with patch.dict(sys.modules, boto3=sdk), patch.dict(os.environ, WEBHOOK_SECRET_ARN='arn:test', ENVIRONMENT='dev'), patch.object(notify, 'send') as send:
+            try:
+                notify.handler(event, None)
+            finally:
+                self.send = send
+
+    def test_direct_message_is_sent_with_environment_and_no_mentions(self):
+        self.message({'kind': 'message', 'content': '公開の急増\n本文'})
+        self.send.assert_called_once()
+        self.assertEqual(self.send.call_args.args[0], 'https://discord.com/api/webhooks/test')
+        self.assertEqual(self.send.call_args.args[1], {'content': '[dev] 公開の急増\n本文', 'allowed_mentions': {'parse': []}})
+
+    def test_direct_message_is_cut_to_1900_characters(self):
+        self.message({'kind': 'message', 'content': 'あ' * 3000})
+        self.assertEqual(len(self.send.call_args.args[1]['content']), 1900)
+
+    def test_malformed_direct_messages_are_rejected_without_sending(self):
+        for event in ({'kind': 'other', 'content': 'x'}, {'kind': 'message'}, {'kind': 'message', 'content': 5}, {'content': 'x'}, {}):
+            with self.subTest(event=event), self.assertRaises(RuntimeError):
+                self.message(event)
+            self.send.assert_not_called()
+
     def test_author_recovery_is_not_claimed_as_fixed_and_mentions_disabled(self):
         with patch.dict(os.environ, AWS_REGION='ap-northeast-1', ENVIRONMENT='dev', LOGS_URL='https://example.com'):
             payload = notify.notification(dict(AlarmName='judge-dev-judge-judge-code', NewStateValue='OK', StateChangeTime='now', NewStateReason='@everyone'))
