@@ -101,7 +101,7 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
           <label for="checker-language">{{ codeLabel }}の言語</label>
           <select id="checker-language" v-model="code.runtime" :disabled="disabled">
             <option v-if="!available.some(item => item.id === code?.runtime)" :value="code.runtime">{{ code.runtime }}（現在利用できません）</option>
-            <option v-for="item in available" :key="item.id" :value="item.id">{{ item.label }}</option>
+            <RuntimeOptions :items="available" :languages="catalog?.languages" />
           </select>
         </div>
         <div class="checker-option">

@@ -214,7 +214,7 @@ const aggregatorError = computed(() => aggregating.value && (!hasSource(aggregat
           <label for="aggregator-language">集計コードの言語</label>
           <select id="aggregator-language" v-model="aggregatorRuntime" :disabled="disabled">
             <option v-if="!available.some(item => item.id === aggregatorRuntime)" :value="aggregatorRuntime">{{ aggregatorRuntime }}（現在利用できません）</option>
-            <option v-for="item in available" :key="item.id" :value="item.id">{{ item.label }}</option>
+            <RuntimeOptions :items="available" :languages="catalog?.languages" />
           </select>
         </div>
         <details class="code-spec" :open="specOpen" @toggle="specOpen = ($event.target as HTMLDetailsElement).open">
