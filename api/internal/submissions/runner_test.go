@@ -316,6 +316,16 @@ func TestPythonDocker(t *testing.T) {
 	}
 }
 
+func TestLocalCommandsDefineOnlineJudgeForCurrentCpp(t *testing.T) {
+	if _, compile, _ := localCommands("cpp23-gcc-local"); !strings.Contains(compile, " -DONLINE_JUDGE ") {
+		t.Fatal(compile)
+	}
+	// Saved C++17 submissions keep the command they were accepted with.
+	if _, compile, _ := localCommands("cpp17-local"); strings.Contains(compile, "ONLINE_JUDGE") {
+		t.Fatal(compile)
+	}
+}
+
 func TestLocalJudgeRejectsUnknownRuntime(t *testing.T) {
 	for _, runtime := range []string{"", "python314-isolate", "java24-local"} {
 		job := Job{Runtime: runtime, Image: "sha256:invalid", TimeLimitMS: 1000, MemoryLimitMB: 64, Cases: []Case{{Input: "1", Output: "1"}}}

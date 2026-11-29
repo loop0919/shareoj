@@ -236,6 +236,18 @@ class RunnerTests(unittest.TestCase):
                 required.add('CE')
             self.assertTrue(required <= {case['verdict'] for case in fixtures[name]}, name)
 
+    def test_c_and_cpp_compile_with_online_judge_defined(self):
+        import json
+        fixtures = json.loads((Path(__file__).resolve().parents[1] / 'runner/language-smoke.json').read_text())
+        defined = {'c23-gcc-isolate', 'c23-clang-isolate', 'cpp23-gcc-isolate', 'cpp23-clang-isolate'}
+        for name, runtime in RUNTIMES.items():
+            self.assertEqual('-DONLINE_JUDGE' in runtime['compile'], name in defined, name)
+        # These fixtures stop compiling without the macro, so the smoke on the host shows the flag reached the compiler.
+        for name in defined:
+            for case in fixtures[name]:
+                if case['name'] in ('AC', 'WA'):
+                    self.assertIn('#ifndef ONLINE_JUDGE\n#error', case['source'], name)
+
     def test_java_artifact_rejects_symlink_directory(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

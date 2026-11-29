@@ -48,6 +48,8 @@
 :::details 言語ごとの注意点
 CとC++は`main`関数、Rustは`fn main()`を含めてください。
 
+CとC++のコンパイルでは`ONLINE_JUDGE`マクロを定義します。 手元でだけ使うデバッグ出力を`#ifndef ONLINE_JUDGE`で囲んでおくと、ジャッジでは無効になります。
+
 Javaは`Main`クラスの`public static void main(String[] args)`から実行します。 C#は`static void Main()`またはトップレベルステートメント、Goは`package main`と`func main()`、Haskellは`main :: IO ()`を含めてください。 C#のusingはソースに記述してください。プロジェクトファイルやモジュール定義の提出は不要です。
 
 Gooseは`fn main()`を含めてください。 標準入力は`import os;`で使える`read_stdin`や`read_line`で読み、インタラクティブ問題では`flush_stdout()`でフラッシュしてください。 整数の桁あふれは検査せずに折り返します。 使えるのは標準ライブラリだけで、gitから取得するパッケージには対応していません。
@@ -197,16 +199,16 @@ output only問題の答えの提出に使います。
 ジャッジは隔離環境でこれらのコマンドを実行し、ソースを`/box/`に置きます。 環境変数は省略しています。
 
 - C23 (GCC)
-  - コンパイル: `/opt/judge-runtimes/gcc/bin/gcc -std=c23 -O2 -pipe /box/main.c -lm -Wl,-rpath,/opt/judge-runtimes/gcc/lib64 -o /box/main`
+  - コンパイル: `/opt/judge-runtimes/gcc/bin/gcc -std=c23 -O2 -pipe -DONLINE_JUDGE /box/main.c -lm -Wl,-rpath,/opt/judge-runtimes/gcc/lib64 -o /box/main`
   - 実行: `/box/main`
 - C23 (Clang)
-  - コンパイル: `/opt/judge-runtimes/llvm/bin/clang -std=c23 -O2 -pipe /box/main.c --gcc-toolchain=/opt/judge-runtimes/gcc -lm -Wl,-rpath,/opt/judge-runtimes/gcc/lib64 -o /box/main`
+  - コンパイル: `/opt/judge-runtimes/llvm/bin/clang -std=c23 -O2 -pipe -DONLINE_JUDGE /box/main.c --gcc-toolchain=/opt/judge-runtimes/gcc -lm -Wl,-rpath,/opt/judge-runtimes/gcc/lib64 -o /box/main`
   - 実行: `/box/main`
 - C++23 (GCC)
-  - コンパイル: `/opt/judge-runtimes/gcc/bin/g++ -std=c++23 -O2 -pipe /box/main.cpp -I/opt/judge-runtimes/include -Wl,-rpath,/opt/judge-runtimes/gcc/lib64 -o /box/main`
+  - コンパイル: `/opt/judge-runtimes/gcc/bin/g++ -std=c++23 -O2 -pipe -DONLINE_JUDGE /box/main.cpp -I/opt/judge-runtimes/include -Wl,-rpath,/opt/judge-runtimes/gcc/lib64 -o /box/main`
   - 実行: `/box/main`
 - C++23 (Clang)
-  - コンパイル: `/opt/judge-runtimes/llvm/bin/clang++ -std=c++23 -O2 -pipe /box/main.cpp --gcc-toolchain=/opt/judge-runtimes/gcc -stdlib=libstdc++ -I/opt/judge-runtimes/include -Wl,-rpath,/opt/judge-runtimes/gcc/lib64 -o /box/main`
+  - コンパイル: `/opt/judge-runtimes/llvm/bin/clang++ -std=c++23 -O2 -pipe -DONLINE_JUDGE /box/main.cpp --gcc-toolchain=/opt/judge-runtimes/gcc -stdlib=libstdc++ -I/opt/judge-runtimes/include -Wl,-rpath,/opt/judge-runtimes/gcc/lib64 -o /box/main`
   - 実行: `/box/main`
 - Python (CPython 3.14)
   - 構文検査: `/opt/judge-runtimes/python/bin/python3.14 -I -B -c "import ast; ast.parse(open('/box/main.py').read())"`

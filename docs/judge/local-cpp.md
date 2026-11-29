@@ -29,7 +29,7 @@ make dev
 `JUDGE_CPP_IMAGE`にはタグではなく、取得したイメージの`sha256:`から始まるIDを設定する。
 提出時にイメージIDを保存するため、後でタグが変わっても既存提出の環境は変わらない。
 [公式Pythonイメージ](https://github.com/docker-library/python/blob/master/3.14/trixie/Dockerfile)に含まれるGCC 14.2とCPython 3.14.7を使う。
-C++23は`g++ -std=c++23 -O2 -pipe`でコンパイルし、Pythonは構文チェックして生成したバイトコードを`python3 -I -B`で実行する。
+C++23は`g++ -std=c++23 -O2 -pipe -DONLINE_JUDGE`でコンパイルし、Pythonは構文チェックして生成したバイトコードを`python3 -I -B`で実行する。
 `JUDGE_RUNTIME`が未設定または`docker-local`なら、この2言語を公開する。
 保存するランタイムIDは`cpp23-gcc-local`と`python314-local`である。
 検証コードと集計コードにもこの2言語を使える。
