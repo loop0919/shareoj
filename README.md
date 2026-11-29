@@ -2,12 +2,10 @@
   <a href="https://www.share-oj.net/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-      <img src="docs/readme/hero-light.png" alt="考える楽しさを、次の一問へ。" width="880">
+      <img src="docs/readme/hero-light.png" alt="ShareOJ" width="880">
     </picture>
   </a>
 </p>
-
-<h1 align="center">ShareOJ</h1>
 
 <p align="center">
   プログラミング問題を解き、作り、共有できるオンラインジャッジ
