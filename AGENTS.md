@@ -35,6 +35,9 @@ Rules:
 - `switchWatch: "interrupted"`で`passed`になった`rolling`は切り替えを測っていない。待ちが10秒以内だったとは報告しない。
 - `rolling`の`status: unchanged`は、digestが変わらず何も配っていない状態である。配布したとは報告しない。
 - 新しい環境が壊れていたときは、旧ワーカーを止める前に限り`judge/rollout.py rolling-revert`で戻す。手でbridgeやAPIを戻さない。`status: reverted`になるまで再開する。
+- `reimage`のある`rolling`が止まったときは、レーンを切り替える前なら`judge/rollout.py reimage-restore`で、切り替えた後で旧ワーカーを止める前なら`rolling-revert`で戻す。
+- 差し替えに失敗した台は`judge/rollout.py reimage-redo`でやり直す。手でボリュームを付け替えたり消したりしない。
+- `reimage-restore`の`status: restored`は、差し替えをやめて元のボリュームへ戻した状態である。配布したとは報告しない。
 - 要求のDLQからレーンへ再送しない。
 - 長時間の実機検証は`judge/verify.py`でSSMに登録し、receiptとJSONレポートを保存する。待機は`collect --wait`に任せ、単発のSSM進捗確認を何十回も繰り返さない。
 - 本番提出の検証は`judge/smoke-api.py`を使い、必要な場合だけ失敗ログを調査する。処理中や起動準備中を成功として報告しない。

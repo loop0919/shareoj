@@ -103,6 +103,7 @@ Terraformの入力は、各rootの`zz-rollout.auto.tfvars.json`へ出力する�
 
 dispatchと結果受信を再開し、停止前に有効だった監視通知を戻してからAPIの受付を再開する。
 公開言語一覧の一致と、本番APIの4提出、2台の同時採点、後片付けが通過して初めて成功とする。
+通過した時点で、この版をS3の`releases/published.json`に記録する（`step: record-published`。下の配布物の説明）。
 最後にTerraformを`refresh-only`で同期する。
 通常の`terraform apply`で予定外のインフラ変更を適用することはない。
 
@@ -113,21 +114,27 @@ dispatchと結果受信を再開し、停止前に有効だった監視通知を
 | `releases/<SHA-256>/worker.tar.gz` | リリース。ワーカーのコード、インストーラー、isolate、ランタイムのアーカイブのSHA-256と展開後のバイト数 |
 | `runtimes/<SHA-256>/runtime.tar.gz` | ランタイムのアーカイブ |
 | `agents/<SHA-256>/amazon-cloudwatch-agent.deb` | 監視エージェントのパッケージ。[ルートボリュームの差し替え](#ルートボリュームを差し替える)で使う |
-| `releases/published.json` | 公開中の版（`current`）と、その直前の版（`previous`）の、リリースとランタイムのSHA-256 |
+| `releases/published.json` | 公開中の版（`current`）と、その直前の版（`previous`）。それぞれ、リリースとランタイムのSHA-256と、全台で確かめた時刻（`liveAt`）を持つ |
 
-成功記録を保存した後、S3の版を記録してから整理する。
+S3の版は、全台で確かめた時点で記録し、成功記録を保存した後に整理する。
+記録は「いま採点に使っている版」に従い、整理は合格した実行だけが行う。
 
-1. 公開中のAPIとbridgeのdigestがこの実行のものであることを確かめ、この実行のリリースとランタイムを`releases/published.json`の`current`に書く。それまでの`current`は`previous`に移る。
-2. `current`と`previous`が指すリリースとランタイムの最新の1バージョンだけを残し、`releases/`と`runtimes/`のほかのアーカイブを全バージョン消す。
+1. 記録（`step: record-published`）。全台の本番APIテストが通ると、実行はその時刻を`state.json`の`liveAt`に書く。書くのは1回だけで、再開しても変えない。続けて、公開中のAPIとbridgeのdigestがこの実行のものであることを確かめ、この実行のリリースとランタイムを`liveAt`とともに`releases/published.json`の`current`に書く。それまでの`current`は`previous`に移る。
+2. 整理。`status: passed`と`step: complete`で終わった実行だけが行う。`current`と`previous`が指すリリースとランタイムの最新の1バージョンだけを残し、`releases/`と`runtimes/`のほかのアーカイブを全バージョン消す。
 
-- 記録は1つの実行につき1回である。`releases/published.json`がこの実行の完了より後に書き換えられていれば、書かない。後の配布の記録を、古い実行で戻さないためである。
+- `rolling`は、切り替えの計測を判定する前に記録する。計測が不合格（`step: switch-watch-failed`）の実行も、全台がその版で採点しているので記録され、次の配布では`previous`として残る。
+- 記録は1つの実行につき1回である（`state.json`の`publishedRecorded`）。`current`がこの実行のリリースとランタイムなら、書かない。
+- 記録の順序は、実行どうしの`liveAt`で決める。記録されている`current`の`liveAt`が、この実行の`liveAt`と同じかそれより後なら、書かない。後の配布の記録を、古い実行で戻さないためである。旧版へ戻す配布は新しい実行なので、記録される。
+- `liveAt`のない実行は、何も書かない。全台の本番APIテストまで進まなかった実行と、`reverted`、`restored`、`unchanged`で終わった実行である。
+- 記録に失敗しても、配布は失敗にしない。`state.json`に`publishRecordError`を残して先へ進み、成功記録の後の整理が、記録からやり直す。それも失敗したときは、下の`prune`でやり直す。
+- `publishRecordError`が残った実行は、次の配布を始める前に`prune`で記録する。次の配布が公開されると、公開中のdigestがこの実行のものでなくなるので記録できず、この実行の版は次の配布の整理で消える。
 - 残す版のどれかがS3にないときは、何も消さず、`state.json`に`releasePruneError`を残す。
 - 残す版でないリリースかランタイムが、この実行のリリースと同時かそれより後に上げられているときも、準備中の配布のものとみなして何も消さず、`releasePruneError`を残す。合格しなかった実行が上げたアーカイブが、この実行のリリースより新しいときに起きる。
 - `previous`の版へ戻した配布では、残す版でないアーカイブはふつう残っていないので、整理は通り、消すアーカイブはない。
 - `agents/`と`releases/published.json`は整理しない。
 - `release`のない`rolling`は、記録も整理もしない。
 - 整理に失敗しても配布の成功記録は維持し、`state.json`に`releasePruneError`を残す。認証や一時的なAWSエラーを解消した後は、同じ実行ディレクトリで`python3 judge/rollout.py prune --config "$JUDGE_RELEASE_RUN/config.json" --run-dir "$JUDGE_RELEASE_RUN"`を実行して再試行する。
-- `prune`が記録と整理をするのは、`status: passed`と`step: complete`の実行で、公開中のdigestがその実行のものであるときだけである。ほかの実行では、何も書かず、何も消さない。
+- `prune`は、まだ記録していない実行なら上の条件で記録し、続けて整理する。整理するのは`status: passed`と`step: complete`の実行だけである。`step: switch-watch-failed`の実行では、記録だけを行い、何も消さずに`only a run that ended as passed and complete deletes archives`で終わる。
 
 ### バックアップと失敗時の操作
 
@@ -170,8 +177,9 @@ python3 judge/rollout.py finish --config judge/.build/rollout.json --run-dir "$J
 
 台には旧ランタイムのツリーを残さないので、旧版のリリースとランタイムはS3から入れ直す。
 戻す版は`releases/published.json`から選ぶ。
-`current`は最後に合格した配布の版、`previous`はその前の版である。
-失敗した配布の版は記録されないので、失敗した配布の前へ戻すなら`current`を使う。
+`current`は、最後に全台の本番APIテストまで通った配布の版、`previous`はその前の版である。
+切り替えの計測が不合格（`switch-watch-failed`）で終わった配布も、全台がその版で採点しているので`current`になる。
+全台の本番APIテストまで進まなかった配布の版は記録されないので、その配布の前へ戻すなら`current`を使う。
 
 ```sh
 bucket=$(terraform -chdir=infra/judge output -raw job_bucket)
@@ -183,7 +191,7 @@ aws s3 cp "s3://$bucket/releases/<リリースのSHA-256>/worker.tar.gz" judge/.
 - `rollout.json`の`release`をダウンロードしたファイルにし、`runtime_archive`を外して、新しい実行ディレクトリで`run`を実行する。[`rolling`を使える3条件](#rollingを使える配布)を満たせば`rolling`でもよい。
 - ランタイムはS3にあるので、台はそこから展開する。
 - OSのパッケージは戻らないので、digestは戻す前の公開と同じになるとは限らない。
-- 完了すると、この配布の版が`current`に、その前の`current`が`previous`になる。
+- 全台の本番APIテストが通ると、この配布の版が`current`に、その前の`current`が`previous`になる。
 - ランタイムを中に持つ古い形式のリリースは、`rollout.py`も`deploy-ssm.py`も拒む。新しい形式で最初に記録したときは`previous`が`null`で、そのときの整理でそれより前のリリースは消える。
 
 ## 部分点を有効にする前の配布
@@ -337,7 +345,7 @@ t3.smallの3台では、smokeを2回含めて2時間程度かかる。
 5. bridgeのタイムアウト＋5秒待ってから、APIの`JUDGE_CPP_IMAGE`を新しい値にし、準備したburstに`JudgeInstalledDigest`を付ける。60秒後に計測を止め、テスト用の利用者を片付ける。続けて、CI変数とTerraformの入力（`previous_runtime_digest`と`request_lane`を含む）を同期し、準備したburstだけで本番APIテストを通す。
 6. 旧レーンのキューと、直前のdigestの処理中の提出が3回連続で0になるまで待ち、旧ワーカーを止める。キューが3回連続で空なのに処理中の提出が残るときは、`requeue-digest`で新しい環境へ送り直し、件数を`state.json`の`requeued`に残す。45分で終わらなければ、旧ワーカーを動かしたまま失敗として終わる。
 7. primaryと残りのburstを同じ手順で更新する。パッケージ一覧が最初の台と違えば、再起動する前に止まる。指紋が切り替えたdigestと一致することを確かめ、smokeを通してから、使用中のレーンに向けて起動し、`JudgeInstalledDigest`を付ける。
-8. 全台が新しいdigestで使用中のレーンを読んでいることを確かめる。追加の言語があれば公開し、2台の同時採点を含む本番APIテストを通す。ワーカーのアラームのアクションを元へ戻し、Terraformを`refresh-only`で同期し、保持期限を15分に縮める。計測が合格なら`step: complete`、不合格なら`step: switch-watch-failed`（`status: failed`）で終わる。
+8. 全台が新しいdigestで使用中のレーンを読んでいることを確かめる。追加の言語があれば公開し、2台の同時採点を含む本番APIテストを通す。通った時刻を`liveAt`に書き、`release`のある配布ではこの版をS3の`releases/published.json`に記録する（`step: record-published`）。ワーカーのアラームのアクションを元へ戻し、Terraformを`refresh-only`で同期し、保持期限を15分に縮める。計測が合格なら`step: complete`、不合格なら`step: switch-watch-failed`（`status: failed`）で終わる。
 
 - 切り替えの瞬間に採点中だった提出は、旧ワーカーが旧レーンで最後まで採点する。
 - 切り替え前のdigestで作られた未送出の提出は、新しい環境で公開中の言語に限ってbridgeが付け替える。それ以外のdigestの提出は、従来どおりJEにする。
@@ -462,7 +470,8 @@ aws ec2 create-tags --resources $nodes \
    ```
 3. 計測が不合格だったことを、数値と`switchWatch`の値を添えて報告する。待ちの増加、拒否、JE、計測そのものの失敗のどれかを調べる。
 4. 同じコマンドで再開しても、同じ判定を表示するだけで何もしない。
-5. `prune`は`status: passed`と`step: complete`の実行しか受け付けず、この実行では何も書かず、何も消さない。この実行の版は`releases/published.json`に記録されず、S3の古い版も残る。次に`release`を含む配布が合格すると、その配布の版と、それまでの`current`が残り、この実行だけが使った版は整理で消える。
+5. この実行の版は、全台の本番APIテストが通った時点で`releases/published.json`の`current`に記録してある（`state.json`の`publishedRecorded: true`）。全台がこの版で採点しているからである。`publishRecordError`が残っていれば、次の配布を始める前に`prune`を実行して記録する。
+6. S3の古い版は、この実行では消さない。`prune`はこの実行では記録だけを行い、何も消さずにエラーで終わる。次に`release`を含む配布が合格すると、その配布の版と、`previous`になったこの実行の版が残り、それより前の版が整理で消える。
 
 `switchWatch: "interrupted"`で`passed`になった実行は、切り替えを測っていない。待ちが10秒以内だったとは報告しない。
 
@@ -546,6 +555,7 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
    }
    ```
 
+- 移行は、ADR 0049の変更を取り込んだ後の最初の`rolling`として行う。3台が同じAMIから作り直され、以後は同じ履歴を持つ。
 - `reimage`では、`pool`、`release`、`runtime_archive`のどれも省けない。ランタイムのアーカイブがS3にあっても、`runtime_archive`が要る。
 - `volume_size`は30から200までの整数（GiB）にする。いまのボリュームより大きいと、その台の差し替えで止まる。同じ大きさの台は差し替えない。
 - `cloudwatch_agent.key`は`agents/<SHA-256>/amazon-cloudwatch-agent.deb`の形にし、`sha256`はキーの中の値と同じにする。
@@ -553,9 +563,13 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
 
 新しいボリュームに入るのは、user-data、`rolling`の手順（`install.sh`を含む）、`install-observability.sh`が作るものだけである。
 台に手で入れた設定は差し替えで消え、下のuser-dataの比較でも見つからない。
-移行の前に、primaryで手で入れた設定が残っていないかを、読み取りだけで調べる。
+移行の前に、primaryとburstの1台で、手で入れた設定が残っていないかを、読み取りだけで調べる。
+primaryとburstは役割が違い、台ごとに手を入れた履歴も違うので、両方を見る。
 対象は`/etc/systemd/system`、`/etc/apt`、`/etc/sysctl.d`、`/etc/tmpfiles.d`、cron、`apt-mark showmanual`と`apt-mark showhold`、`/etc/judge`などである。
 user-dataやインストーラーが作らないものがあれば、差し替えの前にそちらへ足す。
+
+- 台の`/opt/judge/worker.env`を、`terraform -chdir=infra/judge output -json pool_worker_environments`のその台の値と比べる。レーンとdigestの行（`JUDGE_REQUEST_QUEUE_URL=`と`JUDGE_RUNTIME_DIGEST=`）のほかに違いがあれば、差し替えの前にTerraformの側を直す。新しいボリュームの`worker.env`は、user-dataがTerraformの値から書くからである。
+- `journalctl --disk-usage`でジャーナルの大きさを記録する。2026-11-29のprimaryは約217 MiBだった。上限は既定でファイルシステムの10%で、34 GiBの台では約3.2 GiBになる。
 
 実行のコマンドは、差し替えのない`rolling`と同じである（[OS更新はローリング更新で配布する](#os更新はローリング更新で配布する)）。
 差し替えた台にもOSの更新を行うので、OSの更新と同じ配布になる。
@@ -582,7 +596,7 @@ user-dataやインストーラーが作らないものがあれば、差し替�
 
 1台の差し替えは、次の順に進む。
 
-1. 新しいボリュームを作る。AMIのルートのスナップショットから、元のボリュームと同じAZに、gp3、`volume_size`の大きさで、元のボリュームと同じ鍵で暗号化して作り、元のボリュームのタグを写す。AMIは最初の台で`/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`から決め、3台とも同じものを使う。
+1. 新しいボリュームを作り、`available`になるのを待つ。AMIのルートのスナップショットから、元のボリュームと同じAZに、gp3、`volume_size`の大きさで、元のボリュームと同じ鍵で暗号化して作り、元のボリュームのタグを写す。AMIは最初の台で`/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`から決め、3台とも同じものを使う。新しいボリュームが`available`になるまで、台は止めず、タグも外さない。
 2. 元のボリュームに、`JudgeReimageRun`（この実行のID）、`JudgeReimageHost`（インスタンスID）、`JudgeReimageRole=old`のタグを付ける。
 3. 最初のburstだけ、`JudgeInstalledDigest`を外す。公開中のdigestのままだと、採点待ちが滞留したときに、bridgeが差し替えの途中で起動してしまう。
 4. 台を止め、元のボリュームを外し、新しいボリュームを同じデバイス名で付けて、インスタンスの終了時に消す設定にする。
@@ -596,7 +610,14 @@ user-dataやインストーラーが作らないものがあれば、差し替�
 
 `state.json`の`reimage`に、この実行のID、AMI、スナップショット、台ごとの元と新しいボリュームのIDと進み具合を書く。
 再開した実行は、終わった差し替えをやり直さず、新しいボリュームを二重に作らない。
+作成に失敗した（`error`の）ボリュームは引き継がず、消して作り直す。
 起動まで終えた台は、もう一度止めない。
+
+最初のburstを差し替える前に、その台の`JudgeInstalledDigest`が公開中のdigestであることを確かめる。
+タグがないか、別のdigestなら、`prepare the burst by an ordinary rollout`で拒む。
+`reimage-restore`と`rolling-revert`は、最初のburstを元のボリュームへ戻して旧digestのタグを付けるので、元のボリュームが公開中の環境でなければならないからである。
+確かめるのは、アラームとburstを止める前と、差し替えの直前（`step: reimage-first`）の2回である。
+最初のburstの差し替えを記録した後は、差し替えがタグを外すので確かめない。
 
 元のボリュームは、全台の本番APIテストが通るまで残す。
 `delete-old-volumes`は、この実行の`JudgeReimageRun`と`JudgeReimageRole=old`が付いていて、どの台にも付いていない（`available`）ボリュームだけを消す。
@@ -617,17 +638,27 @@ user-dataやインストーラーが作らないものがあれば、差し替�
 
 | 止まった時点 | 利用者の状態 | 操作 |
 | --- | --- | --- |
-| レーンの切り替えの前（`reimage-first`、`reimage-plan`、`prepare-first`など） | 旧環境で採点している | 原因を直して同じコマンドで再開する。諦めるときは、下の`reimage-restore`で最初のburstを元のボリュームへ戻す |
+| レーンの切り替えの前（`reimage-first`、`reimage-plan`、`prepare-first`など） | 旧環境で採点している | 原因を直して同じコマンドで再開する。`step: reimage-first`で、差し替えた最初のburstが起動しない、SSMに戻らないときは、下の`reimage-redo`で差し替えをやり直す。諦めるときは、下の`reimage-restore`で最初のburstを元のボリュームへ戻す |
 | 切り替えの後、旧ワーカーを止める前 | 新しい環境で採点している | 再開する。新しい環境が壊れていれば[`rolling-revert`](#切り替えを戻す)で戻す。最初のburstも元のボリュームへ戻る |
-| 旧ワーカーを止めた後（`reimage-rest`以降） | 新しい環境の最初のburstだけで採点している | 再開する。戻す手段はない。元のボリュームは`delete-old-volumes`まで残る |
+| 旧ワーカーを止めた後（`reimage-rest`以降） | 新しい環境の最初のburstだけで採点している | 再開する。旧環境へ戻す手段はない。`step: reimage-rest`で、差し替えた台が起動しない、SSMに戻らないときは、下の`reimage-redo`でその台の差し替えをやり直す。元のボリュームは`delete-old-volumes`まで残る |
 
-- 差し替えの途中（元のボリュームを外した後など）で止まった実行も、同じコマンドで再開する。`rollout.py`は、全台を起動する前に、途中の差し替えを終える。
-- `reimage-check-*`か`reimage-agent-*`が失敗したときは、再開しても同じ結果を回収するだけである。台のログで原因を調べて直し、そのディレクトリを退避してから再開する（[SSM処理そのものの失敗](#バックアップと失敗時の操作)と同じ）。
+失敗の種類ごとの操作は、次のとおりである。
+
+| 失敗 | 見え方 | 操作 |
+| --- | --- | --- |
+| 差し替えの途中で止まった（元のボリュームを外した後など） | 台にルートボリュームがなく、起動できない | 同じコマンドで再開する。`rollout.py`は、全台を起動する前に、途中の差し替えを終える |
+| 新しいボリュームの作成に失敗した | `the new root volume ... is error; the host was not stopped`か、ボリュームを待つAWSのエラー。台は止まっていない | 同じコマンドで再開する。失敗したボリュームを消して作り直す |
+| 差し替えた台がSSMに戻らない | `EC2 pool hosts did not come online in SSM`。再開しても、全台の起動待ちで同じように止まる。user-dataがSSMエージェントを設定する前に失敗している | `reimage-redo`でその台の差し替えをやり直す |
+| `reimage-check-*`が通らず、台の上では直せない（cloud-initの失敗など） | `reimage-check-first did not finish`など | `reimage-redo`でその台の差し替えをやり直す |
+| `reimage-check-*`か`reimage-agent-*`が失敗し、台の上で直せる | 再開しても同じ結果を回収するだけである | 台のログで原因を調べて直し、そのディレクトリを退避してから再開する（[SSM処理そのものの失敗](#バックアップと失敗時の操作)と同じ） |
+| 最初のburstのタグが公開中のdigestでない | `prepare the burst by an ordinary rollout` | `state.json`に`alarm_actions`がなければ、アラームもburstも変えていない。そのまま差し替えのない配布を先に行う。あれば、[切り替え前に中止する](#切り替え前に中止する)で戻してから行う |
+
 - `reimage-plan`で止まったら、実行ディレクトリの`reimage.tfplan`を読み、採点台に出た変更を調べる。`-chdir`の後の相対パスは`infra/judge`から数えるので、絶対パスで渡す。Terraformはルートボリュームの大きさを無視するので、出ているのはそれ以外の変更である。
   ```sh
   terraform -chdir=infra/judge show "$PWD/$JUDGE_RELEASE_RUN/reimage.tfplan"
   ```
-- 準備したdigestが公開中と同じになったときは、`status: unchanged`にせずに止まる。差し替えた台は公開中のdigestの環境ではないので、`reimage-restore`で戻す。
+- 最初のburstを差し替えた実行で、準備したdigestが公開中と同じになったときは、`status: unchanged`にせずに止まる。差し替えた台は公開中のdigestの環境ではないので、`reimage-restore`で戻す。
+- 最初のburstを差し替えなかった実行（もう`volume_size`の大きさだった）は、`reimage`があっても、差し替えのない`rolling`と同じく`status: unchanged`で終わる。
 
 #### `reimage-restore`
 
@@ -648,14 +679,43 @@ nohup nix develop . --command python3 judge/rollout.py reimage-restore --config 
 - 途中で止まったら、同じ`reimage-restore`で再開する。`restore-volume`を始めた実行は、`rolling`では再開できない。
 - 全burstの起動（`restore-bursts`）が時間切れになったら、その起動回の`worker_started`が出るまで待ち、`restore-bursts/`を退避してから再開する。
 
+#### `reimage-redo`
+
+差し替えた台が起動しない、SSMに戻らないときに、その台の新しいボリュームを捨てて、差し替えをやり直せるようにする。
+
+```sh
+# i-0123456789abcdef0は、やり直す台のインスタンスIDに置き換える。
+nix develop . --command python3 judge/rollout.py reimage-redo --config "$JUDGE_RELEASE_RUN/config.json" \
+  --run-dir "$JUDGE_RELEASE_RUN" --node i-0123456789abcdef0
+# 続けて、同じrollingのコマンドで再開する。
+```
+
+- 受け付けるのは、その台の差し替えで止まっている実行だけである。次のどれかに当たれば、何も変えずに拒む。
+  - `passed`、`reverted`、`restored`、`unchanged`で終わった実行と、`reimage-restore`か`rolling-revert`を始めた実行。
+  - `state.json`の`reimage.hosts`に、その台の記録がない実行。
+  - `step: reimage-first`では、最初のburst（`firstHost`）のほかの台と、bridgeの更新を送った後（`laneSwitchAttempted`か`digestSwitched`がある）。
+  - `step: reimage-rest`では、最初のburst。新しい環境で採点しているからである。
+  - それ以外の`step`。
+  - その段階のOSの更新を登録した後（実行ディレクトリに`os-first/`か`os-rest/`がある）。その段階の台はどれも差し替えを終えているので、失敗した段階を調べて再開する。
+- この2つの`step`で名指しできる台は、ワーカーが止まっている。採点中の台は名指しできない。
+- することは次のとおり。
+  1. 台を止め、新しいボリュームを外して消す。元のボリュームには触らない。
+  2. `state.json`のその台の記録を、差し替えの前へ戻す。`firstReimaged`か`restReimaged`があれば消す。
+  3. その段階の確認（`reimage-check-first/`か`reimage-check-rest/`）と、その台の`reimage-agent-<インスタンスID>/`を、`.redo-<時刻>`を付けた名前へ退避する。再開した実行が登録し直す。
+- 終わると、台は止まったまま残る。新しいボリュームを付けた後だった台には、ルートボリュームがない。`state.json`の`status`と`step`は変えない。
+- 続けて同じ`rolling`で再開すると、全台を起動する前に、その台を新しいボリュームで差し替え直す。
+- 途中で止まったら、同じ`reimage-redo`をもう一度実行する。
+- まだ動いている`rolling`は、[`rolling-revert`](#切り替えを戻す)と同じく、SIGTERMで先に止める。
+- 最初のburstをやり直した後で諦めるときも、`reimage-restore`で元のボリュームへ戻せる。
+- ボリュームを手で付け替えたり消したりしない。記録と実際がずれると、再開も`reimage-restore`も止まる。
+
 #### 前の`rolling`を`rolling-revert`で戻した後
 
 `reimage-restore`と、準備したburstを差し替えた実行の`rolling-revert`は、そのburstを元のボリュームへ戻し、旧digestのタグを付ける。
-前の`rolling`を`rolling-revert`で戻した後は、最初のburstの元のボリュームに、戻した新しい環境が残っている。
-この状態で戻すと、そのburstのワーカーは別のレーンか別のdigestを読むので、burstの確認（`restore-bursts-check-*`か`revert-bursts-check-*`）で止まる。
-利用者はprimaryで採点され、影響はない。
-新しい実行ディレクトリで`rolling`をやり直すと、そのburstは準備し直される。
-`rolling-revert`の後は、差し替えのない配布を1回終えてから`reimage`を付けた`rolling`を始めれば、この状態にならない。
+前の`rolling`を`rolling-revert`で戻した後は、最初のburstにタグがなく、ディスクには戻した新しい環境が残っている。
+この状態の台を差し替えてから戻すと、公開中のdigestの台として採点に戻せない。
+そのため`rollout.py`は、`reimage`のある`rolling`を、最初のburstを差し替える前に拒む（[差し替えの順序](#差し替えの順序)）。
+`rolling-revert`の後は、差し替えのない配布を1回終えてから、`reimage`を付けた`rolling`を始める。
 
 #### 完了の後
 
@@ -670,8 +730,26 @@ nohup nix develop . --command python3 judge/rollout.py reimage-restore --config 
   aws ssm list-command-invocations --command-id "$command" --details \
     --query 'CommandInvocations[].[InstanceId,CommandPlugins[0].Output]' --output text
   ```
+- 各台の監視エージェントのメトリクスが届いていることを確かめる。burstのアラームは欠測を正常として扱うので、エージェントが止まっていても鳴らない。台ごとに直近10分のデータ点の数を出し、0の台がないことを見る。止まったburstも0になるので、これも完了の15分以内に行う。
+  ```sh
+  alarms=$(python3 -c 'import json, sys; print(*json.load(open(sys.argv[1]))["worker_alarms"])' "$JUDGE_RELEASE_RUN/config.json")
+  for worker in $alarms; do
+    echo "$worker $(aws cloudwatch get-metric-statistics --namespace Judge/judge-dev \
+      --metric-name procstat_lookup_pid_count --dimensions "Name=Worker,Value=$worker" --period 60 --statistics Maximum \
+      --start-time "$(date -u -d '-10 min' +%Y-%m-%dT%H:%M:%SZ)" --end-time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      --query 'length(Datapoints)' --output text)"
+  done
+  ```
 - `terraform -chdir=infra/judge plan`に、採点台の変更が出ないことを確かめる。
 - `judge/.build/rollout.json`から`reimage`を外す。残したままの`rolling`は、大きさが同じ台を差し替えないが、全台の確認（`reimage-check-*`）と監視エージェントの導入を毎回繰り返す。
+- 途中でやめて`reimage-restore`もしなかった実行は、元のボリュームと、タグのないburstを残す。次の2つで探す。`JudgeReimageRole=old`のボリュームが`available`で残っていれば、その実行の`state.json`と照らし、同じ実行ディレクトリで再開するか`reimage-restore`で戻す。`JudgeInstalledDigest`が`None`で動いているburstは、bridgeが増設に使わず、自分でも止まらない。
+  ```sh
+  aws ec2 describe-volumes --filters Name=tag:JudgeReimageRole,Values=old \
+    --query 'Volumes[].[VolumeId,State,Tags[?Key==`JudgeReimageRun`]|[0].Value,Tags[?Key==`JudgeReimageHost`]|[0].Value]' --output text
+  aws ec2 describe-instances --filters Name=tag:JudgePool,Values=judge-dev Name=tag:JudgeRole,Values=burst \
+    Name=instance-state-name,Values=running \
+    --query 'Reservations[].Instances[].[InstanceId,Tags[?Key==`JudgeInstalledDigest`]|[0].Value]' --output text
+  ```
 - 翌月の請求で、EBSの容量が102 GiBぶんになったことを確かめる。
 
 以下の個別コマンドは、`run`の統合処理を分けて実行したい場合や、障害調査時に使用する。
