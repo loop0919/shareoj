@@ -1,3 +1,7 @@
+-- This runs while the API serves requests, and every query on a table waits behind a change to it that waits for a lock.
+-- A lock not had within 5 seconds fails the migration, which the deploy can run again; it holds for this file only.
+SET LOCAL lock_timeout = '5s';
+
 -- An operator suspends an account by replacing its profile as a deletion does; the record keeps what it held until the
 -- suspension is lifted. The number names the suspension to lift. handle is NULL for an account deleted before.
 CREATE TABLE account_suspensions (
@@ -58,3 +62,5 @@ CREATE TABLE publication_alerts (
     subject text PRIMARY KEY CHECK (subject <> ''),  -- an owner ID, or 'site'
     alerted_at timestamptz NOT NULL
 );
+
+SET LOCAL lock_timeout TO DEFAULT;

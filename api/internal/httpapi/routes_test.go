@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"judge/api/internal/contests"
+	"judge/api/internal/profiles"
 	"judge/api/internal/submissions"
 )
 
@@ -148,6 +151,28 @@ func TestSubmissionReadinessBeforeContentType(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	expect(t, w, 503, "judging_unavailable")
+}
+
+// A profile store that fails is refused on every route, those that need no profile included.
+func TestAuthenticationProfileFailure(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "postgresql://openoj@127.0.0.1:1/none?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	auth := authentication{Verifier: staticVerifier{}, Profiles: profiles.New(pool)}
+	for _, required := range []bool{true, false} {
+		called := false
+		h := auth.require(func(http.ResponseWriter, *http.Request, string) { called = true }, required, time.Second)
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Authorization", "Bearer token")
+		w := httptest.NewRecorder()
+		h(w, r)
+		if called {
+			t.Fatalf("profile required %v: handler called", required)
+		}
+		expect(t, w, 503, "database_unavailable")
+	}
 }
 
 func TestAuthenticationPreservesHandlerDeadline(t *testing.T) {

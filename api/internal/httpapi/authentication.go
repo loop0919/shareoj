@@ -84,10 +84,12 @@ func (a authentication) require(next actorHandler, profileRequired bool, timeout
 				// Cognito access tokens stay valid until they expire, so a deleted account is refused here.
 				authError(w, 401, "account_deleted")
 				return
-			case !profileRequired:
 			case errors.Is(err, profiles.ErrNotFound):
-				authError(w, 403, "profile_required")
-				return
+				// A route that needs no profile serves an account that has not chosen a handle yet.
+				if profileRequired {
+					authError(w, 403, "profile_required")
+					return
+				}
 			case err != nil:
 				authError(w, 503, "database_unavailable")
 				return
