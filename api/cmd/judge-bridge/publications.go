@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	lambdasvc "github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -47,21 +48,37 @@ func envCount(name string) int {
 	return n
 }
 
+// publicationWatchTimeout bounds a run of watchPublications, so that a slow database or Lambda cannot hold the bridge.
+// publicationUnmarkTimeout bounds forgetting a report that could not be sent, which may come after the run's deadline.
+var (
+	publicationWatchTimeout  = 10 * time.Second
+	publicationUnmarkTimeout = 5 * time.Second
+)
+
 // watchPublications reports publication bursts. A failure is only logged: it must not change what handle returns,
 // and its event name is not "failure" so that it does not count as a platform error.
 func (b bridge) watchPublications(ctx context.Context) {
 	if b.alerts == nil {
 		return
 	}
-	bursts, err := (&moderation.Store{Pool: b.db}).Bursts(ctx, b.bursts)
+	ctx, cancel := context.WithTimeout(ctx, publicationWatchTimeout)
+	defer cancel()
+	store := &moderation.Store{Pool: b.db}
+	// After a failure, Bursts still returns those it recorded before, which are sent.
+	bursts, err := store.Bursts(ctx, b.bursts)
 	if err != nil {
 		observe("publication_watch_failed", "", "", "", "", "stage", "query")
-		return
 	}
 	for _, burst := range bursts {
 		// The message holds user-written titles, so only the failure is logged.
 		if err := b.alerts.Alert(ctx, burst.Message(b.siteURL)); err != nil {
 			observe("publication_watch_failed", "", "", "", "", "stage", "alert")
+			// Forgetting the report lets the next run send it.
+			unmark, cancelUnmark := context.WithTimeout(context.WithoutCancel(ctx), publicationUnmarkTimeout)
+			if err := store.Unmark(unmark, burst); err != nil {
+				observe("publication_watch_failed", "", "", "", "", "stage", "unmark")
+			}
+			cancelUnmark()
 		}
 	}
 }

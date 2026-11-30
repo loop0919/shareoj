@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,5 +141,126 @@ func TestWatchPublicationsFailureIsOnlyLogged(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "alice") || strings.Contains(logs.String(), "公開の急増") {
 		t.Fatalf("message content logged: %s", logs)
+	}
+}
+
+// failedStages are the stages of the publication_watch_failed events logged, and fails on a platform failure.
+func failedStages(t *testing.T, logs *bytes.Buffer) []string {
+	t.Helper()
+	var stages []string
+	for _, event := range logEvents(t, logs) {
+		switch event["event"] {
+		case "publication_watch_failed":
+			stages = append(stages, fmt.Sprint(event["stage"]))
+		case "failure":
+			t.Fatalf("platform failure logged: %v", event)
+		}
+	}
+	return stages
+}
+
+// A burst whose message could not be sent is sent by the next run.
+func TestWatchPublicationsSendsAgainAfterFailure(t *testing.T) {
+	db := migratedDB(t)
+	seedBurst(t, db)
+	logs := captureLogs(t)
+	failing := &fakeAlerter{err: errors.New("lambda unavailable")}
+	if _, err := burstBridge(db, failing, testBursts).handle(context.Background(), json.RawMessage(scheduleEvent)); err != nil {
+		t.Fatal(err)
+	}
+	if stages := failedStages(t, logs); len(failing.sent) != 1 || !slices.Equal(stages, []string{"alert"}) {
+		t.Fatalf("sent %q, failures %v", failing.sent, stages)
+	}
+	alerts := &fakeAlerter{}
+	b := burstBridge(db, alerts, testBursts)
+	for range 2 {
+		if _, err := b.handle(context.Background(), json.RawMessage(scheduleEvent)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(alerts.sent) != 1 || alerts.sent[0] != failing.sent[0] {
+		t.Fatalf("sent %q, want once %q", alerts.sent, failing.sent[0])
+	}
+}
+
+// A burst that can be neither sent nor unmarked is logged at both stages.
+func TestWatchPublicationsUnmarkFailure(t *testing.T) {
+	db := migratedDB(t)
+	seedBurst(t, db)
+	for _, statement := range []string{
+		`CREATE FUNCTION keep_alerts() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'kept'; END $$`,
+		`CREATE TRIGGER keep_alerts BEFORE DELETE ON publication_alerts FOR EACH ROW EXECUTE FUNCTION keep_alerts()`,
+	} {
+		if _, err := db.Exec(context.Background(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs := captureLogs(t)
+	if _, err := burstBridge(db, &fakeAlerter{err: errors.New("lambda unavailable")}, testBursts).handle(context.Background(), json.RawMessage(scheduleEvent)); err != nil {
+		t.Fatal(err)
+	}
+	if stages := failedStages(t, logs); !slices.Equal(stages, []string{"alert", "unmark"}) {
+		t.Fatalf("failures %v", stages)
+	}
+}
+
+// When recording the site's burst fails, the accounts' bursts recorded before it are still sent.
+func TestWatchPublicationsSendsWhatWasRecorded(t *testing.T) {
+	db := migratedDB(t)
+	seedBurst(t, db)
+	for _, statement := range []string{
+		`INSERT INTO user_profiles(owner_id,handle) VALUES('bob','bob')`,
+		`INSERT INTO blog_posts(id,owner_id,title,markdown,published_title,published_markdown,published_version,published_at)
+ SELECT gen_random_uuid(),'bob','d','d','post','body',1,now()-interval '1 minute' FROM generate_series(1,3)`,
+		`CREATE FUNCTION refuse_site() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN IF NEW.subject='site' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$`,
+		`CREATE TRIGGER refuse_site BEFORE INSERT OR UPDATE ON publication_alerts FOR EACH ROW EXECUTE FUNCTION refuse_site()`,
+	} {
+		if _, err := db.Exec(context.Background(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs := captureLogs(t)
+	alerts := &fakeAlerter{}
+	if _, err := burstBridge(db, alerts, testBursts).handle(context.Background(), json.RawMessage(scheduleEvent)); err != nil {
+		t.Fatal(err)
+	}
+	if stages := failedStages(t, logs); len(alerts.sent) != 2 || !slices.Equal(stages, []string{"query"}) {
+		t.Fatalf("sent %q, failures %v", alerts.sent, stages)
+	}
+}
+
+// blockingAlerter waits for its context to end, as a call that hangs does.
+type blockingAlerter struct{}
+
+func (blockingAlerter) Alert(ctx context.Context, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A run has its own deadline: a send that hangs ends with it, and the burst is sent by the next run.
+func TestWatchPublicationsDeadline(t *testing.T) {
+	db := migratedDB(t)
+	seedBurst(t, db)
+	logs := captureLogs(t)
+	old := publicationWatchTimeout
+	publicationWatchTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { publicationWatchTimeout = old })
+	start := time.Now()
+	if _, err := burstBridge(db, blockingAlerter{}, testBursts).handle(context.Background(), json.RawMessage(scheduleEvent)); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("a hanging send held the run for %v", elapsed)
+	}
+	if stages := failedStages(t, logs); !slices.Equal(stages, []string{"alert"}) {
+		t.Fatalf("failures %v", stages)
+	}
+	alerts := &fakeAlerter{}
+	if _, err := burstBridge(db, alerts, testBursts).handle(context.Background(), json.RawMessage(scheduleEvent)); err != nil {
+		t.Fatal(err)
+	}
+	if len(alerts.sent) != 1 {
+		t.Fatalf("sent %q after the deadline", alerts.sent)
 	}
 }

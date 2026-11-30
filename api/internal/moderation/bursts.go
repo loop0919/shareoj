@@ -59,6 +59,7 @@ type publication struct {
 }
 
 // Bursts returns what exceeds the thresholds and records it as reported. A subject reported within the hour is left out.
+// If recording one fails, it returns with the error the bursts it recorded before, which are still to be sent.
 func (s *Store) Bursts(ctx context.Context, cfg BurstConfig) ([]Burst, error) {
 	account := cfg.AccountCount > 0 && cfg.AccountWindow > 0
 	site := cfg.SiteCount > 0 && cfg.SiteWindow > 0
@@ -118,19 +119,29 @@ func (s *Store) Bursts(ctx context.Context, cfg BurstConfig) ([]Burst, error) {
 	}
 	var reported []Burst
 	for _, b := range bursts {
-		subject := b.Owner
-		if b.Site {
-			subject = "site"
-		}
-		ok, err := s.markAlerted(ctx, subject)
+		ok, err := s.markAlerted(ctx, b.subject())
 		if err != nil {
-			return nil, err
+			return reported, err
 		}
 		if ok {
 			reported = append(reported, b)
 		}
 	}
 	return reported, nil
+}
+
+// Unmark forgets that the burst was reported, as when its message could not be sent, so that the next call returns it.
+func (s *Store) Unmark(ctx context.Context, b Burst) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM publication_alerts WHERE subject=$1`, b.subject())
+	return err
+}
+
+// subject names the burst in publication_alerts: its owner, or "site".
+func (b Burst) subject() string {
+	if b.Site {
+		return "site"
+	}
+	return b.Owner
 }
 
 // recentPublications lists what became public within the window, newest first. Problems of a contest are left out,

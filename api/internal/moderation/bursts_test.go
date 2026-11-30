@@ -181,16 +181,65 @@ func TestBurstsDisabled(t *testing.T) {
 	}
 }
 
+// dave deleted his account: his profile has deleted_at and the placeholder handle.
 func TestBurstsDeletedOwner(t *testing.T) {
 	s := newStoreTest(t)
 	s.clearPublished()
+	s.holds("dave deleted", `SELECT deleted_at IS NOT NULL AND handle=$1 FROM user_profiles WHERE owner_id='dave'`, daveHandle)
+	var newest string
 	for i := 0; i < 3; i++ {
-		s.publishPost("dave", time.Minute)
+		newest = s.publishPost("dave", time.Duration(3-i)*time.Minute)
 	}
 	got := s.bursts(testBursts)
 	if len(got) != 1 || got[0].Owner != "dave" || got[0].Handle != "" {
-		t.Errorf("deleted owner: %+v", got)
+		t.Fatalf("deleted owner: %+v", got)
 	}
+	const site = "https://www.share-oj.net"
+	message := got[0].Message(site)
+	if !strings.HasSuffix(message, "\n停止するには: `/ban target:"+site+"/blog/"+newest+"`") || strings.Contains(message, daveHandle) {
+		t.Errorf("deleted owner's message:\n%s", message)
+	}
+}
+
+// A burst whose message could not be sent is unmarked, and the next call returns it again.
+func TestBurstsUnmark(t *testing.T) {
+	s := newStoreTest(t)
+	s.clearPublished()
+	for _, o := range []string{"alice", "alice", "alice", "bob", "bob", "mallory"} {
+		s.publishPost(o, time.Minute)
+	}
+	got := s.bursts(testBursts)
+	if len(got) != 2 || got[0].Owner != "alice" || !got[1].Site {
+		t.Fatalf("bursts = %+v", got)
+	}
+	for _, b := range got {
+		if err := s.store.Unmark(s.ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if again := s.bursts(testBursts); len(again) != 2 || again[0].Owner != "alice" || !again[1].Site {
+		t.Errorf("after unmarking: %+v", again)
+	}
+	if again := s.bursts(testBursts); len(again) != 0 {
+		t.Errorf("marked again, yet reported: %+v", again)
+	}
+}
+
+// When recording a later subject fails, the bursts recorded before it are returned with the error, to be sent.
+func TestBurstsReturnsMarkedOnFailure(t *testing.T) {
+	s := newStoreTest(t)
+	s.clearPublished()
+	s.exec(`CREATE FUNCTION refuse_site() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN IF NEW.subject='site' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$`)
+	s.exec(`CREATE TRIGGER refuse_site BEFORE INSERT OR UPDATE ON publication_alerts FOR EACH ROW EXECUTE FUNCTION refuse_site()`)
+	for _, o := range []string{"alice", "alice", "alice", "bob", "bob", "mallory"} {
+		s.publishPost(o, time.Minute)
+	}
+	got, err := s.store.Bursts(s.ctx, testBursts)
+	if err == nil || len(got) != 1 || got[0].Owner != "alice" {
+		t.Fatalf("bursts = %+v, %v", got, err)
+	}
+	s.holds("alice marked", `SELECT EXISTS(SELECT 1 FROM publication_alerts WHERE subject='alice')`)
 }
 
 func TestBurstMessage(t *testing.T) {
