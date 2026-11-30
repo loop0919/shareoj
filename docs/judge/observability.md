@@ -82,7 +82,7 @@ bridgeの1分ごとの定期処理が数え、既存の通知Lambdaを直接呼�
 
 - 設定: 件数と時間がどちらも0より大きいか。`public_site_url`が空でないか。
 - ジャッジの配布で、1分ごとの定期処理を止めていないか。止めている間は検出も止まる。
-- `/aws/lambda/judge-dev-judge-bridge`の`publication_watch_failed`。`stage`が`query`なら検出のDB読み取り、`alert`なら通知Lambdaの呼び出しの失敗である。
+- `/aws/lambda/judge-dev-judge-bridge`の`publication_watch_failed`。`stage`が`query`なら検出のDB読み取りか知らせた記録の書き込み、`alert`なら通知Lambdaの呼び出しの失敗である。`alert`の急増は次の1分ごとの処理で送り直す。続けて`unmark`も出たら、送り直すための記録の取り消しも失敗しており、その急増は1時間たつまで知らせない。1回の検出は10秒で打ち切る。
 - `/aws/lambda/judge-dev-judge-notify`のログと、`judge-dev-judge-notification-dead`。
 - 同じアカウントとサイト全体の通知は、それぞれ1時間に1回までである。
 

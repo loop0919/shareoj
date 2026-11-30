@@ -38,7 +38,7 @@
 
 仕様が書いていないが、使う人が踏みそうな入力と状況。各行の試験は、右のタスクに入れてある。
 
-1. **停止の瞬間に本人の要求が走っている**: 認証を通ったあとの公開が、停止のコミットのあとに確定する。もう一度`/ban`を打てば、番号は同じまま残りの公開物も非公開になること。（タスク1）
+1. **停止の瞬間に本人の要求が走っている**: 認証を通ったあとの公開が、停止のコミットのあとに確定する。もう一度`/ban`を打てば、確認なしで停止をかけ直し、番号は同じまま残りの公開物も非公開になること。（タスク1、タスク6、タスク7）
 2. **対象の書き方のゆれ**: 大文字、前後の空白、先頭の`@`、URLの末尾の`/`や`?query`や`#fragment`、別のホストのURL、コンテストの問題ページ（`/contests/{id}/{label}`）、`deleted_…`そのもの、でたらめな文字列。落ちずに、持ち主か「見つかりません」を返すこと。（タスク1）
 3. **取り消すとき元のユーザーIDが取られている**: 何も変えずに、その旨を返すこと。（タスク1）
 4. **Discordからの形の崩れた要求**: 署名は正しいがJSONでない、`member`がない（DMからの実行）、知らないコマンド、知らない`custom_id`、大きすぎる本文。落ちずに断ること。（タスク6）
@@ -131,11 +131,12 @@ ALTER TABLE contests ADD COLUMN hidden_at timestamptz;
 | --- | --- |
 | `alice`、` Alice `、`@alice` | `handle`, `alice` |
 | `https://www.share-oj.net/users/alice`、`/users/alice/` | `handle`, `alice` |
-| `https://www.share-oj.net/problems/<uuid>`、同じものに`/submissions/<uuid>`、`?x=1#y` | `problem`, `<uuid>` |
+| `https://www.share-oj.net/problems/<uuid>`、同じものに`?x=1#y` | `problem`, `<uuid>` |
 | `https://example.com/blog/<uuid>` | `post`, `<uuid>`（ホストは見ない） |
-| `https://www.share-oj.net/contests/<uuid>`、同じものに`/a`、`/submissions/<uuid>` | `contest`, `<uuid>` |
+| `https://www.share-oj.net/contests/<uuid>`、同じものに`/a` | `contest`, `<uuid>` |
 | `https://www.share-oj.net/contests/<uuid>/problems/<uuid2>` | `problem`, `<uuid2>` |
 | `deleted_0123456789a`、``、`https://www.share-oj.net/`、`/problems/not-a-uuid`、`a b` | `ok == false` |
+| 経路に`submissions`か`my-submissions`の区切りを含むURL: `/problems/<uuid>/submissions/<uuid2>`、`/problems/<uuid>/submissions`、`/contests/<uuid>/submissions/<uuid2>`、`/contests/<uuid>/my-submissions/<uuid2>`、`/contests/<uuid>/problems/<uuid2>/submissions`、`/my/submissions/<uuid>`、`/submissions/<uuid>` | `ok == false` |
 
 - [ ] **Step 2: 失敗を確かめる** — `go test ./internal/moderation/ -run TestParseTarget -v`、未定義で失敗。
 - [ ] **Step 3: `ParseTarget`を`target.go`に実装する。** `/`を含めば`net/url`で読んで経路だけを見る。含まなければ、小文字にして`^[a-z][a-z0-9_]{2,19}$`に合うものをユーザーIDとする。
@@ -259,6 +260,8 @@ const submitterActive = ` AND submissions.owner_id<>ALL(ARRAY(SELECT s.owner_id 
 | bridgeの`bridge.go:58-60`、`capacity.go:233-237` | `hidden_at IS NULL`（隠したコンテストのために台数を増やさない） |
 | SQL関数`contest_submission_public` | `AND c.hidden_at IS NULL` |
 | SQL関数`content_image_access` | `contests`と`contest_problems`から読む3つの行に`c.hidden_at IS NULL` |
+| `contests`の`save`の`INSERT`（共同作成者による下書きの公開） | 持ち主が停止中なら`hidden_at`を入れて作る。取り消すと、ほかのコンテストと一緒に戻る |
+| `accounts/store.go`の`handOver`（退会での引き継ぎ） | 停止中の共同作成者を選ばない。ほかにいなければ、共同作成者がいないときと同じ |
 
 隠したコンテストも数え続けるもの（変えない）: `drafts.go:358`、`:454`、`:484`と`save`の主キー（IDの予約）、`contest_setter`、`can_manage_problem`、`accounts/store.go`の退会の判定、`publication.go:127`（終了前のコンテストに入った問題は公開できないまま。仕様で受け入れている）。
 
@@ -358,26 +361,26 @@ func ConsumeHandleChange(ctx context.Context, tx pgx.Tx, owner string) error
 | `/ban target:…`、対象あり | `type 4`。文言は下。ボタン2つ（`style 4`「停止する」`custom_id: "suspend:<owner>"`、`style 2`「やめる」`custom_id: "cancel"`） |
 | `/ban`、対象なし | `type 4`「対象が見つかりません。」 |
 | `/ban`、運営者 | `type 4`「運営者は停止できません。」 |
-| `/ban`、停止中 | `type 4`「alice はすでに停止しています（#12）。取り消すには `/unban number:12`」 |
-| ボタン`suspend:<owner>` | `type 7`、ボタンなし。「#12 alice を停止しました。問題 20、記事 0、コンテスト 1 を非公開にしました。取り消すには `/unban number:12`」 |
+| `/ban`、停止中 | 確認なしで`Suspend`をかけ直し、`type 4`。今回非公開にしたものがなければ「`alice` はすでに停止しています（#12）。取り消すには `/unban number:12`」、あれば「`alice` はすでに停止しています（#12）。追加で問題 1、記事 0、コンテスト 0 を非公開にしました。取り消すには `/unban number:12`」 |
+| ボタン`suspend:<owner>` | `type 7`、ボタンなし。「#12 `alice` を停止しました。問題 20、記事 0、コンテスト 1 を非公開にしました。取り消すには `/unban number:12`」。停止中なら、上の停止中の2つの文言 |
 | ボタン`cancel` | `type 7`、ボタンなし。「やめました。」 |
-| `/unban number:12` | `type 4`「#12 alice の停止を取り消しました。コンテスト 1 を戻しました。問題と記事は非公開のままです。」 |
+| `/unban number:12` | `type 4`「#12 `alice` の停止を取り消しました。コンテスト 1 を戻しました。問題と記事は非公開のままです。」 |
 | `/unban`、取り消し済み | `type 4`「#12 はすでに取り消しています。」 |
 | `/unban`、知らない番号 | `type 4`「#12 は見つかりません。」 |
-| `/unban`、`ErrHandleTaken` | `type 4`「#12 を取り消せません。元のユーザーID alice がほかの人に使われています。」 |
+| `/unban`、`ErrHandleTaken` | `type 4`「#12 を取り消せません。元のユーザーID `alice` がほかの人に使われています。」 |
 | 処理の失敗 | `type 4`（ボタンからは`type 7`）「失敗しました。もう一度実行してください。」 |
 | 知らないコマンド、知らない`custom_id` | `type 4`「知らない操作です。」`flags 64` |
 
 確認の文言（`/ban`、対象あり）:
 
 ```
-alice を停止しますか？
+`alice` を停止しますか？
 登録: 2026-11-29 12:34 JST
 公開中: 問題 20、記事 0、コンテスト 1
 提出: 35
 ```
 
-退会済みの対象では、名前の位置を「退会したユーザー」にする（確認、結果、取り消しのどれも）。
+ユーザーIDは、どの文言でもバッククォートで囲む（`a__b__c`も書いたとおりに表示する）。退会済みの対象では、名前の位置を囲まない「退会したユーザー」にする（確認、結果、取り消しのどれも）。
 
 ボタンを押せるのは`DiscordUser`だけなので、「打った本人だけ」は上の確認で満たされる。
 
@@ -386,8 +389,9 @@ alice を停止しますか？
   - `bad signature`: 署名なし、16進数でない、別の鍵、本文を1バイト変えたもの、がどれも`401`。
   - `not configured`: 公開鍵が空なら、経路が`404`。
   - `denied`: 別の`guild_id`、別のユーザー、`member`がなく`user`だけの要求（DM）が「権限がありません。」で、DBは変わらない。
-  - `ban flow`: `/ban target:mallory`の応答が上の確認の文言とボタンを持つ。`suspend:<owner>`を送ると結果の文言になり、`mallory`が停止している。もう一度`/ban target:mallory`で「すでに停止しています」。
-  - `ban by url`、`ban deleted account`、`operator`、`not found`: 表のとおり。
+  - `ban flow`: `/ban target:mallory`の応答が上の確認の文言とボタンを持つ。`suspend:<owner>`を送ると結果の文言になり、`mallory`が停止している。もう一度`/ban target:mallory`で「すでに停止しています」。その間にSQLで問題を公開すると、次の`/ban`は「追加で問題 1、…」になり、その問題が非公開になる。古い確認のボタンも同じ2つの文言を`type 7`で返す。
+  - `ban by url`、`ban deleted account`、`operator`、`not found`: 表のとおり。`not found`には提出のURL（タスク1の表）を含める。
+  - `handle as code`: ユーザーID`a__b__c`が、確認、結果、停止中、取り消し、`ErrHandleTaken`の文言でバッククォートの中に出る。
   - `unban flow`: 表の4通り。
   - `malformed`（Review Focus 4）: 正しい署名で、JSONでない本文、`data`のない`type 2`、`options`のない`/ban`、知らないコマンド、知らない`custom_id`、`suspend:`に続く持ち主が存在しない、17 KiBの本文。どれも`500`にならず、DBは変わらない。
 - [ ] **Step 2: 失敗を確かめる。**
@@ -431,7 +435,7 @@ alice を停止しますか？
 
 - [ ] **Step 1: 試験を書く。** `TestModerationAPI`: 運営者`op`で、下見、停止、一覧、取り消しが通り、`Outcome`の中身がタスク1の試験と同じ。`alice`（運営者でない）と未ログインは、4つの経路とも`404`または`401`で、DBは変わらない。対象なし、運営者が対象、知らない番号、数字でない番号、本文が壊れている、のそれぞれのコード。
 - [ ] **Step 2: 失敗を確かめ、実装し、通ることを確かめる。**
-- [ ] **Step 3: `scripts/moderation.mjs`を書く。** 使い方は`bun scripts/moderation.mjs show <対象> | ban <対象> | unban <番号> | list`。APIのURLは`SHAREOJ_API_URL`、なければ`https://api.share-oj.net`。トークンは`SHAREOJ_ACCESS_TOKEN`、なければ作問CLIの保存先（`$SHAREOJ_CONFIG_DIR`か`os`の設定ディレクトリの`shareoj/<APIのURLのSHA-256の16進数>.json`の`access_token`。`expires_at`が60秒以上先のときだけ使う）。どちらもなければ「`shareoj login`を実行してください。」と出して終了コード1。`ban`は、下見を表示してから`y`の入力を待つ（`--yes`で省く）。トークンを出力しない。
+- [ ] **Step 3: `scripts/moderation.mjs`を書く。** 使い方は`bun scripts/moderation.mjs show <対象> | ban <対象> | unban <番号> | list`。APIのURLは`SHAREOJ_API_URL`、なければ`https://api.share-oj.net`。トークンは`SHAREOJ_ACCESS_TOKEN`、なければ作問CLIの保存先（`$SHAREOJ_CONFIG_DIR`か`os`の設定ディレクトリの`shareoj/<APIのURLのSHA-256の16進数>.json`の`access_token`。`expires_at`が60秒以上先のときだけ使う）。どちらもなければ「`shareoj login`を実行してください。」と出して終了コード1。`ban`は、下見を表示してから`y`の入力を待つ（`--yes`で省く）。停止中の対象には、待たずに`POST`し、「mallory はすでに停止しています（#7）。取り消すには unban 7」（今回非公開にしたものがあれば、番号のあとに「追加で問題 1、記事 0、コンテスト 0 を非公開にしました。」）と出す。トークンを出力しない。
 - [ ] **Step 4: `scripts/moderation.test.mjs`を書いて通す。** 作り物のHTTPサーバーに向けて、4つの命令が正しい経路・メソッド・`Authorization`を送ること、保存先のファイルからトークンを読むこと、期限切れのファイルを使わないこと。
 - [ ] **Step 5: コミット**（`feat: 運営者用の停止のAPIとスクリプトを足す`）。
 
@@ -475,6 +479,8 @@ type Burst struct {
 func (s *Store) Bursts(ctx context.Context, cfg BurstConfig) ([]Burst, error)
 // Message は Discord に送る本文を作る。siteURL は末尾に / を付けない。
 func (b Burst) Message(siteURL string) string
+// Unmark は知らせた記録を消し、次の Bursts がまた返すようにする。送れなかったときに使う。
+func (s *Store) Unmark(ctx context.Context, b Burst) error
 ```
 
 追記する表:
@@ -492,20 +498,20 @@ CREATE TABLE publication_alerts (
 
 ```
 公開の急増
-ユーザーID: alice（登録 2026-11-29 12:34 JST）
+ユーザーID: `alice`（登録 2026-11-29 12:34 JST）
 直近10分: 問題 5、記事 0、コンテスト 1
 - `題名` <https://www.share-oj.net/problems/…>
-停止するには: /ban target:alice
+停止するには: `/ban target:https://www.share-oj.net/problems/…`
 ```
 
-退会済みなら「ユーザーID: 退会したユーザー」とし、最後の行の`target`にはいちばん新しい公開物のURLを入れる。URLは種類ごとに`/problems/{id}`、`/blog/{id}`、`/contests/{id}`。
+最後の行の`target`には、いつもいちばん新しい公開物のURLを入れ、コマンド全体をバッククォートで囲む。URLは持ち主をたどるので、ユーザーIDを変えられても同じアカウントに届く。URLは種類ごとに`/problems/{id}`、`/blog/{id}`、`/contests/{id}`。ユーザーIDはバッククォートで囲み、退会済みなら囲まない「ユーザーID: 退会したユーザー」とする。
 
 本文の形（サイト全体）:
 
 ```
 公開の急増（サイト全体）
 直近60分: 問題 12、記事 2、コンテスト 3
-多いアカウント: alice 6、bob 5、退会したユーザー 4
+多いアカウント: `alice` 6、`bob` 5、退会したユーザー 4
 ```
 
 題名は、制御文字と改行を空白に、バッククォートを`'`に置き換え、80文字で切り、空なら「（題名なし）」として、バッククォートで囲む。
@@ -518,8 +524,9 @@ CREATE TABLE publication_alerts (
   - 隠したコンテストと、停止済みのアカウントの公開物は数えない。
   - 3人が2件ずつ公開すると、アカウントの`Burst`はなく、サイトの`Burst`が1件（`Top`が多い順）。
   - 設定が0なら、どちらも返さず、DBに書かない。
-  - 退会済みの持ち主は`Handle==""`。
-  - `TestBurstMessage`（DBなし、Review Focus 5）: 上の2つの形と一字一句合うこと。退会済みの形。題名が``a`b``、`@everyone`、`https://evil.example`、改行入り、空、200文字のとき、本文の題名の部分がバッククォートで囲まれ、中にバッククォートと改行がなく、80文字以内であること。`Items`が7件あっても5行しか出ないこと。
+  - 退会済みの持ち主（`deleted_at`があり、ユーザーIDが置き換え済み）は`Handle==""`で、本文の`/ban`の行がいちばん新しい公開物のURLを持つ。
+  - 知らせた記録を途中で書けなかったら、それまでに記録した`Burst`をエラーと一緒に返す。`Unmark`した`Burst`は、次の呼び出しでまた返る。
+  - `TestBurstMessage`（DBなし、Review Focus 5）: 上の2つの形と一字一句合うこと。退会済みの形。ユーザーID`a__b__c`が、アカウントの通知とサイト全体の通知の両方でバッククォートの中に出ること。題名が``a`b``、`@everyone`、`https://evil.example`、改行入り、空、200文字のとき、本文の題名の部分がバッククォートで囲まれ、中にバッククォートと改行がなく、80文字以内であること。`Items`が7件あっても5行しか出ないこと。
 - [ ] **Step 2: 失敗を確かめ、実装し、通ることを確かめる。** 知らせた記録は、`creation_quota.go`と同じく`INSERT … ON CONFLICT DO UPDATE … WHERE … RETURNING`の1文で、取れたときだけ`Burst`に入れる。
 - [ ] **Step 3: コミット**（`feat: 公開の急増を見つける`）。
 
@@ -541,13 +548,16 @@ CREATE TABLE publication_alerts (
   - Terraformの変数（`infra/judge/observability.tf`の先頭、今の通知の変数の並び）: `publication_alert_account_count`、`publication_alert_account_minutes`、`publication_alert_site_count`、`publication_alert_site_minutes`（数、初期値0、0以上の整数）、`public_site_url`（文字列、初期値`""`）。
   - 通知Lambdaが受けるイベント: `{"kind":"message","content":"…"}`。送る本文は`[<ENVIRONMENT>] <content>`を1900文字で切ったもので、`allowed_mentions`は`{"parse":[]}`。
 
-`watchPublications`は、1分ごとの定期実行のときだけ呼ぶ（`bridge.go:99`の`capacity.run`と同じ条件。提出ごとの起動では呼ばない）。関数名が空か、設定がどちらも0なら何もしない。失敗は`observe("publication_watch_failed", …)`で記録するだけにして、`dispatch`の結果を変えない。`event`を`failure`にしない（`PlatformErrors`の警報に数えさせないため。`infra/judge/observability.tf:72-73`）。
+`watchPublications`は、1分ごとの定期実行のときだけ呼ぶ（`bridge.go:99`の`capacity.run`と同じ条件。提出ごとの起動では呼ばない）。関数名が空か、設定がどちらも0なら何もしない。1回の実行には10秒の期限を設ける。`Bursts`がエラーと一緒に返した`Burst`も送る。`Alert`が失敗した`Burst`は`Unmark`し（期限を過ぎていても動くよう、別の短い期限で）、次の回に送り直す。失敗は`observe("publication_watch_failed", …)`で記録するだけにして（`stage`は`query`、`alert`、`unmark`）、`dispatch`の結果を変えない。`event`を`failure`にしない（`PlatformErrors`の警報に数えさせないため。`infra/judge/observability.tf:72-73`）。
 
 - [ ] **Step 1: bridgeの試験を書く**（`publications_test.go`、`migratedDB`と、`Alert`の呼び出しを覚える作り物の`alerter`）
   - 条件を超えた状態で、定期実行のイベントを`handle`に渡すと、`Alert`が1回呼ばれ、内容が`Burst.Message`と同じ。
   - 提出ごとの起動（`{}`）では呼ばれない。
   - 関数名が空、または設定が0なら呼ばれず、DBにも書かない。
   - `Alert`が失敗しても`handle`はエラーを返さず、ログに`publication_watch_failed`が出て、`failure`の行は出ない（`captureLogs`、`logEvents`）。
+  - `Alert`が失敗した急増は、次の回に同じ本文で送られ、その次の回には送られない。`Unmark`も失敗すると`stage`が`unmark`の行がもう1つ出る。
+  - 記録の途中で失敗しても、それまでに記録した急増は送られる。
+  - 返らない`Alert`は期限で打ち切られ、失敗が記録され、次の回に送られる。
 - [ ] **Step 2: 失敗を確かめ、実装し、通ることを確かめる。** `main.go`は数を`strconv.Atoi`で読み、読めない値は0として扱う。
 - [ ] **Step 3: 通知Lambdaの試験を書く**（`NotificationTests`に足す）
   - `handler({'kind':'message','content':'公開の急増\n…'}, None)`が`send`を1回呼び、`content`が`[dev] 公開の急増\n…`で、`allowed_mentions`が`{'parse': []}`。
@@ -625,16 +635,27 @@ CREATE TABLE publication_alerts (
 
 利用者の操作と承認が要る。各ステップの前に、実行してよいかを利用者に確かめる。
 
-- [ ] **Step 1: ふだんの公開の頻度を調べる。** 公開のAPI（`GET /problems`、`/posts`、`/contests`の公開日時）から、過去の「1アカウントの10分あたり」「全体の1時間あたり」の最大を出し、利用者に見せる。しきい値は利用者が決め、`infra/judge`のtfvarsに入れる。
-- [ ] **Step 2: 利用者がDiscordのアプリを作り、GitHubの変数`DISCORD_PUBLIC_KEY`、`DISCORD_GUILD_ID`、`DISCORD_USER_ID`を入れる**（`docs/moderation.md`）。
-- [ ] **Step 3: マイグレーションだけを先に配布する。** mainから切ったブランチに、`api/internal/database/053_account_suspensions.sql`と`api/internal/database/database.go`の2つだけをこのブランチから持ってきてコミットし、手元で`go test ./internal/database/ ./internal/httpapi/`が通ることを確かめてから、mainへ取り込んでpushする。Deploy devのマイグレーションの段が成功し、サイトがふだんどおり動くことを確かめる。
-- [ ] **Step 4: 残りをmainへ取り込んでpushする。** Deploy devが、`infra/api`、API、Webの順に配布する。CIが通ったことを確かめる。
-- [ ] **Step 5: 受け口のURLをDiscordに登録し、`scripts/discord-commands.mjs`でコマンドを登録する。** Discordの保存が通れば、署名の確認が動いている。
-- [ ] **Step 6: `infra/judge`を配布する。** `make -C api package-judge`のあと`terraform plan`を取り、変わるのがbridgeのコード・環境変数・ポリシーと通知Lambdaのコードだけであることを確かめてから`apply`する。`request_lane`は稼働中のレーンに合わせる。ワーカーは変えないので、`judge/rollout.py`は使わない。
+配布の順序:
+
+1. マイグレーション`053_account_suspensions.sql`を、それに合わせた試験の変更だけを添えて、コードより先に配布する。新しいAPIは認証のたびに停止の記録を読むので、表が先に要る。
+2. 停止の変更を含むコードから`make -C api package-judge`で作ったbridgeと通知Lambdaを、`infra/judge`で配布する。どちらもマイグレーションのほかは何も前提にしない。公開の急増のしきい値は0のままでよい。
+3. 残りをmainへ取り込む。pushすると、`infra/api`、API、Webの順に配布される。
+4. Discordのアプリに受け口のURLを登録し、コマンドを登録する。アプリの公開鍵とIDは、3より前にGitHubの変数へ入れておく。3の配布で受け口が置かれる。
+
+bridgeは終了したコンテストの問題を公開するので、最初の停止より前に、隠したコンテストを知っている必要がある。停止ができるようになるのは3からなので、2を3より先に済ませる。
+コマンドが使えない間も、3のあとは運営者用のAPIから停止できる。
+
+- [ ] **Step 1: ふだんの公開の頻度を調べる。** 公開のAPI（`GET /problems`、`/posts`、`/contests`の公開日時）から、過去の「1アカウントの10分あたり」「全体の1時間あたり」の最大を出し、利用者に見せる。しきい値は利用者が決め、`infra/judge`のtfvarsに入れる。しきい値が決まるまでは0のままで配布してよい。
+- [ ] **Step 2: 利用者がDiscordのアプリを作り、GitHubの変数`DISCORD_PUBLIC_KEY`、`DISCORD_GUILD_ID`、`DISCORD_USER_ID`を入れる**（`docs/moderation.md`）。Step 5のpushより前に入れておく。
+- [ ] **Step 3: マイグレーションだけを先に配布する（順序の1）。** mainから切ったブランチに、このブランチから次を持ってきてコミットする: `api/internal/database/053_account_suspensions.sql`、`api/internal/database/database.go`、mainの試験が新しいマイグレーションで通るための試験の変更（少なくとも`api/internal/httpapi/profile_test.go`の移行をやり直す節で、`publication_alerts`と`account_suspensions`を落とす2つ。マイグレーションの試験`api/internal/database/account_suspensions_test.go`も持ってきてよい）。手元で`scripts/parallel-test.sh ./internal/httpapi 4`（`go test ./...`を含む）が通ることを確かめてから、mainへ取り込んでpushする。Deploy devのマイグレーションの段が成功し、サイトがふだんどおり動くことを確かめる。
+- [ ] **Step 4: `infra/judge`を配布する（順序の2）。** このブランチで`make -C api package-judge`を実行し、`terraform plan`を取り、変わるのがbridgeのコード・環境変数・ポリシーと通知Lambdaのコードだけであることを確かめてから`apply`する。`request_lane`は稼働中のレーンに合わせる。ワーカーは変えないので、`judge/rollout.py`は使わない。
+- [ ] **Step 5: 残りをmainへ取り込んでpushする（順序の3）。** Deploy devが、`infra/api`、API、Webの順に配布する。CIが通ったことを確かめる。
+- [ ] **Step 6: 受け口のURLをDiscordに登録し、`scripts/discord-commands.mjs`でコマンドを登録する（順序の4）。** Discordの保存が通れば、署名の確認が動いている。
 - [ ] **Step 7: 本番で確かめる。**
   - 試験用のアカウントで問題を1問公開する。`/ban target:<そのユーザーID>`で確認の表示を見て、「停止する」を押す。
   - 未ログインのブラウザで、ユーザーページが404、問題一覧と問題のURLに出ない、提出が見えないことを確かめる。試験用のアカウントでログインすると、停止の文言が出る。
   - `/unban number:<番号>`のあと、ログインでき、ユーザーIDとアイコンが戻り、問題は非公開のままであることを確かめる。
+  - 数分後に終了するコンテストを持つ試験用のアカウントを停止し、終了時刻を過ぎても問題が公開されないことを確かめる。取り消し、次の定期処理で問題が公開されることを確かめる。
   - `bun scripts/moderation.mjs list`が動く。
   - しきい値を一時的に下げるか、試験用のアカウントで続けて公開して、通知がDiscordに届くことを確かめる。確かめたら戻す。
   - 試験用のアカウントのユーザーIDを4回変え、4回目に文言が出ることを確かめる。

@@ -9,13 +9,14 @@ Discordのサーバーで打つ。
 
 | コマンド | 動き |
 | --- | --- |
-| `/ban target:<ユーザーIDか公開物のURL>` | 確認を出す。「停止する」を押すと停止し、通し番号を返す。「やめる」で何もしない |
+| `/ban target:<ユーザーIDか公開物のURL>` | 確認を出す。「停止する」を押すと停止し、通し番号を返す。「やめる」で何もしない。停止中のアカウントには、確認なしで停止をかけ直す |
 | `/unban number:<番号>` | 確認なしで取り消す |
 
-- `target`には、ユーザーIDか、その人の問題・記事・コンテストのURLを入れる。退会済みのアカウントはURLで指定する。
-- 通知に載った`/ban target:…`の行は、そのまま打てる。
+- `target`には、ユーザーIDか、その人のページのURLを入れる。使えるURLは、ユーザーページ、問題、記事、コンテスト、コンテストの問題のページ。提出と提出の一覧のURLは使えない（「対象が見つかりません。」）。退会済みのアカウントはURLで指定する。
+- 通知の最後の行の`/ban target:<URL>`は、いちばん新しく公開されたもののURLを指す。コピーしてそのまま打てる。URLは持ち主をたどるので、ユーザーIDを変えられても同じアカウントに届く。
+- 返事のユーザーIDは、`alice`のようにコードの書式で出る。
 - 運営者は停止できない。
-- すでに停止しているときは、番号を返して何もしない。
+- すでに停止しているときは、確認なしで停止をかけ直し、そのあとに公開された問題・記事・コンテストを非公開にする。返事は「`alice` はすでに停止しています（#12）。取り消すには `/unban number:12`」。非公開にしたものがあれば「`alice` はすでに停止しています（#12）。追加で問題 1、記事 0、コンテスト 0 を非公開にしました。取り消すには `/unban number:12`」。
 - Discordは3秒以内の応答を求める。「応答しませんでした」と出ても処理は進んでいることがある。もう一度打つと、いまの状態が返る。
 
 Discordが使えないとき、またはAIに頼むときは、ターミナルから同じ操作ができる。
@@ -29,7 +30,7 @@ bun scripts/moderation.mjs list
 
 - `SHAREOJ_API_URL`（既定は`https://api.share-oj.net`）と、`SHAREOJ_ACCESS_TOKEN`を読む。トークンを置かないときは、`shareoj login`で保存したものを使う。
 - 呼べるのは`OPERATOR_SUBJECTS`に入っているアカウントだけ。
-- `ban`は確認を出す。`--yes`で省く。
+- `ban`は確認を出す。`--yes`で省く。停止中のアカウントには、確認なしで停止をかけ直し、番号と追加で非公開にしたものを出す。
 
 ## 停止で起きること
 
@@ -47,6 +48,8 @@ bun scripts/moderation.mjs list
 
 - Cognitoのユーザーは変えない。ログインはできるが、最初のAPIの呼び出しで拒否される。
 - 共同作成者がいるコンテストを隠すと、終了前なら共同作成者の問題は公開も削除もできないままになる。終了済みのコンテストから公開された問題は残る。
+- 停止している間に、共同作成者がこの人の下書きのコンテストを公開すると、隠した状態で作られる。取り消すと、ほかのコンテストと一緒に戻る。
+- ほかの人が退会するとき、コンテストを引き継ぐ相手に停止中の共同作成者は選ばれない。
 - 停止した人が別のアカウントを作ることは防がない。
 
 ## 取り消しで戻るもの
@@ -65,10 +68,21 @@ bun scripts/moderation.mjs list
 
 ## 初回設定
 
-1. マイグレーション`053_account_suspensions.sql`を、コードより先に単独で配布する。新しいAPIは認証のたびに停止の記録を読むので、表が先に要る。
-2. [Discord Developer Portal](https://discord.com/developers/applications)でアプリを作る。「General Information」の公開鍵（Public Key）と、アプリケーションIDを控える。
-3. 自分のDiscordサーバーのID、自分のDiscordユーザーIDを控える（Discordの開発者モードでIDをコピーできる）。
-4. GitHubのリポジトリ変数に次の3つを入れる。値はリポジトリに書かない。
+配布の順序:
+
+1. マイグレーション`053_account_suspensions.sql`を、それに合わせた試験の変更だけを添えて、コードより先に配布する。新しいAPIは認証のたびに停止の記録を読むので、表が先に要る。
+2. 停止の変更を含むコードから`make -C api package-judge`で作ったbridgeと通知Lambdaを、`infra/judge`で配布する。どちらもマイグレーションのほかは何も前提にしない。公開の急増のしきい値は0のままでよい。
+3. 残りをmainへ取り込む。pushすると、`infra/api`、API、Webの順に配布される。
+4. Discordのアプリに受け口のURLを登録し、コマンドを登録する。アプリの公開鍵とIDは、3より前にGitHubの変数へ入れておく。3の配布で受け口が置かれる。
+
+bridgeは終了したコンテストの問題を公開するので、最初の停止より前に、隠したコンテストを知っている必要がある。停止ができるようになるのは3からなので、2を3より先に済ませる。
+コマンドが使えない間も、3のあとは運営者用のAPIから停止できる。
+
+Discordのアプリの準備（配布の順序の3より前）:
+
+1. [Discord Developer Portal](https://discord.com/developers/applications)でアプリを作る。「General Information」の公開鍵（Public Key）と、アプリケーションIDを控える。
+2. 自分のDiscordサーバーのID、自分のDiscordユーザーIDを控える（Discordの開発者モードでIDをコピーできる）。
+3. GitHubのリポジトリ変数に次の3つを入れる。値はリポジトリに書かない。`infra/api`の変数`discord_public_key`、`discord_guild_id`、`discord_user_id`に渡る。3つがそろわないと`POST /discord/interactions`は置かれない。
 
    | 変数 | 値 |
    | --- | --- |
@@ -76,25 +90,24 @@ bun scripts/moderation.mjs list
    | `DISCORD_GUILD_ID` | サーバーのID |
    | `DISCORD_USER_ID` | 運営者のDiscordユーザーID |
 
-5. mainへ配布する。`infra/api`（変数は`discord_public_key`、`discord_guild_id`、`discord_user_id`）、API、Webの順に配布される。3つがそろわないと`POST /discord/interactions`は置かれない。
-6. Developer Portalの「Interactions Endpoint URL」に`https://api.share-oj.net/discord/interactions`を入れて保存する。DiscordがPINGを送るので、配布済みで署名の鍵が合っていないと保存できない。
-7. OAuth2のURL generatorで`applications.commands`を選び、できたURLでアプリをサーバーに入れる。
-8. コマンドを登録する。ボットのトークンは実行時に渡し、どこにも保存しない。
+受け口とコマンドの登録（配布の順序の3のあと）:
+
+1. Developer Portalの「Interactions Endpoint URL」に`https://api.share-oj.net/discord/interactions`を入れて保存する。DiscordがPINGを送るので、配布済みで署名の鍵が合っていないと保存できない。
+2. OAuth2のURL generatorで`applications.commands`を選び、できたURLでアプリをサーバーに入れる。
+3. コマンドを登録する。ボットのトークンは実行時に渡し、どこにも保存しない。
 
    ```sh
    DISCORD_APPLICATION_ID=… DISCORD_GUILD_ID=… DISCORD_BOT_TOKEN=… bun scripts/discord-commands.mjs
    ```
 
-9. 試験用のアカウントで`/ban`と`/unban`を試す。
-
-手順5までで、Discordのコマンドが使えない間も、ターミナルから停止できる。
+4. 試験用のアカウントで`/ban`と`/unban`を試す。
 
 ## 公開の急増の通知
 
 短い時間に問題・記事・コンテストが続けて公開されたら、ジャッジの警報と同じチャンネルに知らせる。
 条件は、1つのアカウントについてと、サイト全体についての2つ。
 数えるのは、問題の公開（予約による公開を含む）、記事の公開、コンテストの公開。コンテストの終了で公開される問題は数えない。
-自動では止めない。通知の`/ban target:…`の行で、運営者が止める。
+自動では止めない。通知の最後の`/ban target:…`の行で、運営者が止める。
 
 - 設定は`infra/judge`のtfvarsに置く。値は運営者が決め、リポジトリには書かない。0にするとその検出が止まる。
 
@@ -106,7 +119,7 @@ bun scripts/moderation.mjs list
   | `publication_alert_site_minutes` | サイト全体の時間（分） |
   | `public_site_url` | 通知のリンクに使うサイトのURL |
 
-- 同じアカウントの通知も、サイト全体の通知も、1時間に1回まで。
+- 同じアカウントの通知も、サイト全体の通知も、1時間に1回まで。送れなかった通知は、次の1分ごとの処理で送り直す。
 - bridgeの1分ごとの定期処理が数える。ジャッジの配布で定期処理を止めている間は、検出も止まる。
 - 届かないときは、[ジャッジの監視とDiscord通知](judge/observability.md#公開の急増の通知)の確認先を見る。
 
