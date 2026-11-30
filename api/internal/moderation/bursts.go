@@ -239,35 +239,39 @@ func (b Burst) Message(siteURL string) string {
 		if len(b.Top) > 0 {
 			parts := make([]string, len(b.Top))
 			for i, c := range b.Top {
-				name := c.Handle
-				if name == "" {
-					name = "退会したユーザー"
-				}
-				parts[i] = fmt.Sprintf("%s %d", name, c.Total)
+				parts[i] = fmt.Sprintf("%s %d", displayName(c.Handle), c.Total)
 			}
 			out.WriteString("\n多いアカウント: " + strings.Join(parts, "、"))
 		}
 		return out.String()
 	}
 	out.WriteString("公開の急増\n")
-	target := b.Handle
 	if b.Handle == "" {
 		out.WriteString("ユーザーID: 退会したユーザー\n")
 	} else {
-		fmt.Fprintf(&out, "ユーザーID: %s（登録 %s）\n", b.Handle, b.RegisteredAt.In(jst).Format("2006-01-02 15:04 JST"))
+		fmt.Fprintf(&out, "ユーザーID: %s（登録 %s）\n", displayName(b.Handle), b.RegisteredAt.In(jst).Format("2006-01-02 15:04 JST"))
 	}
-	out.WriteString(counts + "\n")
+	out.WriteString(counts)
 	for i, it := range b.Items {
 		if i >= maxItems {
 			break
 		}
-		fmt.Fprintf(&out, "- %s <%s>\n", quoteTitle(it.Title), itemURL(siteURL, it))
-		if i == 0 && b.Handle == "" {
-			target = itemURL(siteURL, it)
-		}
+		fmt.Fprintf(&out, "\n- %s <%s>", quoteTitle(it.Title), itemURL(siteURL, it))
 	}
-	out.WriteString("停止するには: /ban target:" + target)
+	// The command names the newest item, which finds its owner under any later handle, and is code to copy as it is.
+	if len(b.Items) > 0 {
+		out.WriteString("\n停止するには: `/ban target:" + itemURL(siteURL, b.Items[0]) + "`")
+	}
 	return out.String()
+}
+
+// displayName is the handle as code, which Discord shows as it is: a handle may have underscores, which it would read
+// as emphasis. A deleted account has none.
+func displayName(handle string) string {
+	if handle == "" {
+		return "退会したユーザー"
+	}
+	return "`" + handle + "`"
 }
 
 func itemURL(siteURL string, it Published) string {

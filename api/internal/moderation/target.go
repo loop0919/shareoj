@@ -3,6 +3,7 @@ package moderation
 import (
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"judge/api/internal/profiles"
@@ -17,7 +18,8 @@ var (
 // ParseTarget reads what an operator names: a handle, or the address of a user page, problem, post or contest. An
 // address is read by its path alone, so a link copied from any host, or with a query or a fragment, names the same
 // target. A contest's problem page names the problem, and any other page under a contest names the contest.
-// A deleted account's placeholder names nobody, since it is no handle anyone chose.
+// A deleted account's placeholder names nobody, since it is no handle anyone chose. Nor does the page of a submission
+// or of a list of them, whose submitters are not the owner of the problem or contest it is under.
 func ParseTarget(raw string) (kind, value string, ok bool) {
 	raw = strings.TrimSpace(raw)
 	if !strings.Contains(raw, "/") {
@@ -32,7 +34,7 @@ func ParseTarget(raw string) (kind, value string, ok bool) {
 		return "", "", false
 	}
 	parts := strings.FieldsFunc(strings.ToLower(u.Path), func(r rune) bool { return r == '/' })
-	if len(parts) < 2 {
+	if len(parts) < 2 || slices.ContainsFunc(parts, func(p string) bool { return p == "submissions" || p == "my-submissions" }) {
 		return "", "", false
 	}
 	switch {

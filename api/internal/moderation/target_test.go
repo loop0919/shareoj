@@ -15,12 +15,10 @@ func TestParseTarget(t *testing.T) {
 		{site + "/users/alice", "handle", "alice"},
 		{"/users/alice/", "handle", "alice"},
 		{site + "/problems/" + id, "problem", id},
-		{site + "/problems/" + id + "/submissions/" + other, "problem", id},
 		{site + "/problems/" + id + "?x=1#y", "problem", id},
 		{"https://example.com/blog/" + id, "post", id},
 		{site + "/contests/" + id, "contest", id},
 		{site + "/contests/" + id + "/a", "contest", id},
-		{site + "/contests/" + id + "/submissions/" + other, "contest", id},
 		{site + "/contests/" + id + "/problems/" + other, "problem", other},
 	} {
 		kind, value, ok := ParseTarget(c.raw)
@@ -28,7 +26,18 @@ func TestParseTarget(t *testing.T) {
 			t.Errorf("ParseTarget(%q) = %q, %q, %v, want %q, %q", c.raw, kind, value, ok, c.kind, c.value)
 		}
 	}
-	for _, raw := range []string{"deleted_0123456789a", "", site + "/", "/problems/not-a-uuid", "a b"} {
+	// A submission's page, or a list of them, is under a problem or contest whose owner is not the submitter.
+	for _, raw := range []string{"deleted_0123456789a", "", site + "/", "/problems/not-a-uuid", "a b",
+		site + "/problems/" + id + "/submissions/" + other,
+		site + "/problems/" + id + "/submissions",
+		site + "/contests/" + id + "/submissions/" + other,
+		site + "/contests/" + id + "/submissions?user=alice",
+		site + "/contests/" + id + "/my-submissions/" + other,
+		site + "/contests/" + id + "/my-submissions",
+		site + "/contests/" + id + "/problems/" + other + "/submissions",
+		site + "/my/submissions/" + other,
+		site + "/submissions/" + other,
+	} {
 		if kind, value, ok := ParseTarget(raw); ok {
 			t.Errorf("ParseTarget(%q) = %q, %q, want no target", raw, kind, value)
 		}

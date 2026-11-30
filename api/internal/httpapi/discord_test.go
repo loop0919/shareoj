@@ -372,22 +372,22 @@ func TestDiscordDenied(t *testing.T) {
 
 func TestDiscordBanFlow(t *testing.T) {
 	f, d := newDiscordFixture(t)
-	const confirmation = "mallory を停止しますか？\n登録: 2026-11-29 12:34 JST\n公開中: 問題 2、記事 1、コンテスト 1\n提出: 3"
+	const confirmation = "`mallory` を停止しますか？\n登録: 2026-11-29 12:34 JST\n公開中: 問題 2、記事 1、コンテスト 1\n提出: 3"
 	d.confirm(banCommand("mallory"), confirmation, "mallory")
 	d.say(buttonPress("cancel"), 7, "やめました。")
 	noSuspension(f)
-	d.say(buttonPress("suspend:mallory"), 7, "#1 mallory を停止しました。問題 2、記事 1、コンテスト 1 を非公開にしました。取り消すには `/unban number:1`")
+	d.say(buttonPress("suspend:mallory"), 7, "#1 `mallory` を停止しました。問題 2、記事 1、コンテスト 1 を非公開にしました。取り消すには `/unban number:1`")
 	holds(f, "mallory suspended", `SELECT EXISTS(SELECT 1 FROM account_suspensions WHERE number=1 AND owner_id='mallory' AND lifted_at IS NULL)
  AND (SELECT handle LIKE 'deleted\_%' FROM user_profiles WHERE owner_id='mallory')
  AND NOT EXISTS(SELECT 1 FROM problem_drafts WHERE owner_id='mallory' AND published_draft IS NOT NULL)`)
-	const already = "mallory はすでに停止しています（#1）。取り消すには `/unban number:1`"
+	const already = "`mallory` はすでに停止しています（#1）。取り消すには `/unban number:1`"
 	d.say(banCommand("mallory"), 4, already)
 	// A button left on an older confirmation sweeps again and reports the same suspension.
 	d.say(buttonPress("suspend:mallory"), 7, already)
 	holds(f, "one suspension", `SELECT count(*)=1 FROM account_suspensions`)
 
 	// Running /ban again, or pressing the old button, takes down what became public since, without asking.
-	const swept = "mallory はすでに停止しています（#1）。追加で問題 1、記事 0、コンテスト 0 を非公開にしました。取り消すには `/unban number:1`"
+	const swept = "`mallory` はすでに停止しています（#1）。追加で問題 1、記事 0、コンテスト 0 を非公開にしました。取り消すには `/unban number:1`"
 	publishAgain := func() {
 		f.exec(`UPDATE problem_drafts SET published_draft=draft,published_version=1,published_at=now() WHERE id=$1`, malloryProblem)
 	}
@@ -408,7 +408,7 @@ func TestDiscordBanFlow(t *testing.T) {
 
 func TestDiscordBanByURL(t *testing.T) {
 	_, d := newDiscordFixture(t)
-	const confirmation = "mallory を停止しますか？\n登録: 2026-11-29 12:34 JST\n公開中: 問題 2、記事 1、コンテスト 1\n提出: 3"
+	const confirmation = "`mallory` を停止しますか？\n登録: 2026-11-29 12:34 JST\n公開中: 問題 2、記事 1、コンテスト 1\n提出: 3"
 	for _, target := range []string{
 		"https://judge.example/problems/" + malloryOther,
 		"https://judge.example/blog/" + malloryPost,
@@ -429,6 +429,19 @@ func TestDiscordBanDeletedAccount(t *testing.T) {
 	malloryUntouched(f)
 }
 
+// A handle with underscores, which Discord reads as emphasis, is shown as code in every reply that names it.
+func TestDiscordHandleAsCode(t *testing.T) {
+	f, d := newDiscordFixture(t)
+	f.exec(`INSERT INTO user_profiles(owner_id,handle,created_at) VALUES('under','a__b__c','2026-11-29T03:34:56Z')`)
+	d.confirm(banCommand("a__b__c"), "`a__b__c` を停止しますか？\n登録: 2026-11-29 12:34 JST\n公開中: 問題 0、記事 0、コンテスト 0\n提出: 0", "under")
+	d.say(buttonPress("suspend:under"), 7, "#1 `a__b__c` を停止しました。問題 0、記事 0、コンテスト 0 を非公開にしました。取り消すには `/unban number:1`")
+	d.say(banCommand("a__b__c"), 4, "`a__b__c` はすでに停止しています（#1）。取り消すには `/unban number:1`")
+	f.exec(`UPDATE user_profiles SET handle='a__b__c' WHERE owner_id='carol'`)
+	d.say(unbanCommand(1), 4, "#1 を取り消せません。元のユーザーID `a__b__c` がほかの人に使われています。")
+	f.exec(`UPDATE user_profiles SET handle='carol' WHERE owner_id='carol'`)
+	d.say(unbanCommand(1), 4, "#1 `a__b__c` の停止を取り消しました。コンテスト 0 を戻しました。問題と記事は非公開のままです。")
+}
+
 func TestDiscordOperator(t *testing.T) {
 	f, d := newDiscordFixture(t)
 	d.say(banCommand("operator"), 4, "運営者は停止できません。")
@@ -439,7 +452,11 @@ func TestDiscordOperator(t *testing.T) {
 
 func TestDiscordNotFound(t *testing.T) {
 	f, d := newDiscordFixture(t)
-	for _, target := range []string{"nobody", "deleted_0a1b2c3d4e5", "https://judge.example/problems/d1500000-0000-4000-8000-0000000000ff", "not a target at all"} {
+	// A submission's page names neither the problem's author nor the contest's owner.
+	for _, target := range []string{"nobody", "deleted_0a1b2c3d4e5", "https://judge.example/problems/d1500000-0000-4000-8000-0000000000ff", "not a target at all",
+		"https://judge.example/problems/" + malloryProblem + "/submissions/d1500000-0000-4000-8000-0000000000aa",
+		"https://judge.example/contests/" + malloryContest + "/submissions/d1500000-0000-4000-8000-0000000000aa",
+		"https://judge.example/contests/" + malloryContest + "/my-submissions/d1500000-0000-4000-8000-0000000000aa"} {
 		d.say(banCommand(target), 4, "対象が見つかりません。")
 	}
 	noSuspension(f)
@@ -447,19 +464,19 @@ func TestDiscordNotFound(t *testing.T) {
 
 func TestDiscordUnbanFlow(t *testing.T) {
 	f, d := newDiscordFixture(t)
-	d.say(buttonPress("suspend:mallory"), 7, "#1 mallory を停止しました。問題 2、記事 1、コンテスト 1 を非公開にしました。取り消すには `/unban number:1`")
-	d.say(unbanCommand(1), 4, "#1 mallory の停止を取り消しました。コンテスト 1 を戻しました。問題と記事は非公開のままです。")
+	d.say(buttonPress("suspend:mallory"), 7, "#1 `mallory` を停止しました。問題 2、記事 1、コンテスト 1 を非公開にしました。取り消すには `/unban number:1`")
+	d.say(unbanCommand(1), 4, "#1 `mallory` の停止を取り消しました。コンテスト 1 を戻しました。問題と記事は非公開のままです。")
 	holds(f, "mallory back", `SELECT handle='mallory' FROM user_profiles WHERE owner_id='mallory'`)
 	holds(f, "contest back", `SELECT hidden_at IS NULL FROM contests WHERE id=$1`, malloryContest)
 	d.say(unbanCommand(1), 4, "#1 はすでに取り消しています。")
 	d.say(unbanCommand(99), 4, "#99 は見つかりません。")
 
-	d.say(buttonPress("suspend:bob"), 7, "#2 bob を停止しました。問題 0、記事 0、コンテスト 0 を非公開にしました。取り消すには `/unban number:2`")
+	d.say(buttonPress("suspend:bob"), 7, "#2 `bob` を停止しました。問題 0、記事 0、コンテスト 0 を非公開にしました。取り消すには `/unban number:2`")
 	if n := latestSuspension(f, "bob"); n != 2 {
 		t.Fatalf("bob's suspension is #%d", n)
 	}
 	f.exec(`UPDATE user_profiles SET handle='bob' WHERE owner_id='carol'`)
-	d.say(unbanCommand(2), 4, "#2 を取り消せません。元のユーザーID bob がほかの人に使われています。")
+	d.say(unbanCommand(2), 4, "#2 を取り消せません。元のユーザーID `bob` がほかの人に使われています。")
 	holds(f, "bob still suspended", `SELECT lifted_at IS NULL FROM account_suspensions WHERE number=2`)
 }
 

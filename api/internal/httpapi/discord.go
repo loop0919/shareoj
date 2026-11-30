@@ -212,7 +212,7 @@ func (h discordHandler) unban(ctx context.Context, number int64) discordResponse
 	case errors.Is(err, moderation.ErrNotFound):
 		content = fmt.Sprintf("#%d は見つかりません。", number)
 	case errors.Is(err, moderation.ErrHandleTaken):
-		content = fmt.Sprintf("#%d を取り消せません。元のユーザーID %s がほかの人に使われています。", number, out.Handle)
+		content = fmt.Sprintf("#%d を取り消せません。元のユーザーID %s がほかの人に使われています。", number, discordName(out.Handle))
 	case err != nil:
 		content = discordFailure
 	case out.Already:
@@ -235,12 +235,13 @@ func discordSuspended(out moderation.Outcome) string {
 	return fmt.Sprintf("%s はすでに停止しています（#%d）。%s取り消すには `/unban number:%d`", discordName(out.Handle), out.Number, swept, out.Number)
 }
 
-// discordName is the handle the account chose, or what stands for an account deleted before, which has none.
+// discordName is the handle the account chose, or what stands for an account deleted before, which has none. The
+// handle is code, so that Discord shows it as it is: a handle may have underscores, which it would read as emphasis.
 func discordName(handle string) string {
 	if handle == "" {
 		return "退会したユーザー"
 	}
-	return handle
+	return "`" + handle + "`"
 }
 
 // discordReply is a message everyone in the channel sees, which mentions nobody.

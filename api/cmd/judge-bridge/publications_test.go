@@ -65,7 +65,7 @@ func TestWatchPublicationsSendsOnSchedule(t *testing.T) {
 	if _, err := b.handle(context.Background(), json.RawMessage(scheduleEvent)); err != nil {
 		t.Fatal(err)
 	}
-	if len(alerts.sent) != 1 || !strings.HasPrefix(alerts.sent[0], "公開の急増\nユーザーID: alice") {
+	if len(alerts.sent) != 1 || !strings.HasPrefix(alerts.sent[0], "公開の急増\nユーザーID: `alice`") {
 		t.Fatalf("sent %q", alerts.sent)
 	}
 	// The same burst is not reported twice within the cooldown.

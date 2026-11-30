@@ -198,21 +198,33 @@ func TestBurstMessage(t *testing.T) {
 	registered := time.Date(2026, 11, 29, 3, 34, 0, 0, time.UTC)
 	b := Burst{Owner: "o", Handle: "alice", RegisteredAt: registered, Window: 10 * time.Minute, Problems: 5, Contests: 1,
 		Items: []Published{{"problem", "id1", "題名"}}}
-	want := "公開の急増\nユーザーID: alice（登録 2026-11-29 12:34 JST）\n直近10分: 問題 5、記事 0、コンテスト 1\n- `題名` <https://www.share-oj.net/problems/id1>\n停止するには: /ban target:alice"
+	want := "公開の急増\nユーザーID: `alice`（登録 2026-11-29 12:34 JST）\n直近10分: 問題 5、記事 0、コンテスト 1\n- `題名` <https://www.share-oj.net/problems/id1>\n停止するには: `/ban target:https://www.share-oj.net/problems/id1`"
 	if got := b.Message(site); got != want {
 		t.Errorf("account:\n%s\nwant:\n%s", got, want)
 	}
 
 	sb := Burst{Site: true, Window: time.Hour, Problems: 12, Posts: 2, Contests: 3, Top: []Count{{"alice", 6}, {"bob", 5}, {"", 4}}}
-	want = "公開の急増（サイト全体）\n直近60分: 問題 12、記事 2、コンテスト 3\n多いアカウント: alice 6、bob 5、退会したユーザー 4"
+	want = "公開の急増（サイト全体）\n直近60分: 問題 12、記事 2、コンテスト 3\n多いアカウント: `alice` 6、`bob` 5、退会したユーザー 4"
 	if got := sb.Message(site); got != want {
 		t.Errorf("site:\n%s\nwant:\n%s", got, want)
 	}
 
 	d := Burst{Owner: "o", Window: 10 * time.Minute, Posts: 3, Items: []Published{{"post", "b1", "x"}, {"contest", "c1", "y"}}}
-	want = "公開の急増\nユーザーID: 退会したユーザー\n直近10分: 問題 0、記事 3、コンテスト 0\n- `x` <https://www.share-oj.net/blog/b1>\n- `y` <https://www.share-oj.net/contests/c1>\n停止するには: /ban target:https://www.share-oj.net/blog/b1"
+	want = "公開の急増\nユーザーID: 退会したユーザー\n直近10分: 問題 0、記事 3、コンテスト 0\n- `x` <https://www.share-oj.net/blog/b1>\n- `y` <https://www.share-oj.net/contests/c1>\n停止するには: `/ban target:https://www.share-oj.net/blog/b1`"
 	if got := d.Message(site); got != want {
 		t.Errorf("deleted:\n%s\nwant:\n%s", got, want)
+	}
+
+	// A handle with underscores, which Discord reads as emphasis, is shown as code, and the command names an item.
+	under := Burst{Owner: "o", Handle: "a__b__c", RegisteredAt: registered, Window: 10 * time.Minute, Posts: 2,
+		Items: []Published{{"post", "b2", "new"}, {"post", "b1", "old"}}}
+	want = "公開の急増\nユーザーID: `a__b__c`（登録 2026-11-29 12:34 JST）\n直近10分: 問題 0、記事 2、コンテスト 0\n- `new` <https://www.share-oj.net/blog/b2>\n- `old` <https://www.share-oj.net/blog/b1>\n停止するには: `/ban target:https://www.share-oj.net/blog/b2`"
+	if got := under.Message(site); got != want {
+		t.Errorf("underscores:\n%s\nwant:\n%s", got, want)
+	}
+	siteUnder := Burst{Site: true, Window: time.Hour, Posts: 6, Top: []Count{{"a__b__c", 6}}}
+	if got := siteUnder.Message(site); !strings.HasSuffix(got, "\n多いアカウント: `a__b__c` 6") {
+		t.Errorf("site with underscores:\n%s", got)
 	}
 
 	titles := []string{"a`b", "@everyone", "https://evil.example", "line1\nline2\r\n`x`", "", strings.Repeat("あ", 200), "a b\tc"}
