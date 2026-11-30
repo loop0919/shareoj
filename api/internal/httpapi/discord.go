@@ -159,7 +159,7 @@ func (in discordInteraction) option(name string, value any) bool {
 	return false
 }
 
-// ban asks the operator to confirm the suspension of the target's owner.
+// ban asks the operator to confirm the suspension of the target's owner, or sweeps an account suspended already.
 func (h discordHandler) ban(ctx context.Context, target string) discordResponse {
 	t, err := h.Moderation.Resolve(ctx, target)
 	switch {
@@ -170,7 +170,8 @@ func (h discordHandler) ban(ctx context.Context, target string) discordResponse 
 	case t.Operator:
 		return discordReply(discordNew, "運営者は停止できません。")
 	case t.Suspension != 0:
-		return discordReply(discordNew, discordSuspended(t.Handle, t.Suspension))
+		// Suspending again takes down what the account published since, which needs no confirmation.
+		return discordReply(discordNew, h.suspension(ctx, t.Owner))
 	}
 	answer := discordReply(discordNew, fmt.Sprintf("%s を停止しますか？\n登録: %s\n公開中: 問題 %d、記事 %d、コンテスト %d\n提出: %d",
 		discordName(t.Handle), t.CreatedAt.In(japanTime).Format("2006-01-02 15:04 JST"), t.Problems, t.Posts, t.Contests, t.Submissions))
@@ -183,22 +184,24 @@ func (h discordHandler) ban(ctx context.Context, target string) discordResponse 
 
 // suspend suspends the owner, as the confirmation's button asks, and replaces the confirmation with the outcome.
 func (h discordHandler) suspend(ctx context.Context, owner string) discordResponse {
+	return discordReply(discordUpdate, h.suspension(ctx, owner))
+}
+
+// suspension suspends the owner, or sweeps an account suspended already, and tells the outcome.
+func (h discordHandler) suspension(ctx context.Context, owner string) string {
 	out, err := h.Moderation.Suspend(ctx, owner)
-	var content string
 	switch {
 	case errors.Is(err, moderation.ErrNotFound):
-		content = "対象が見つかりません。"
+		return "対象が見つかりません。"
 	case errors.Is(err, moderation.ErrOperator):
-		content = "運営者は停止できません。"
+		return "運営者は停止できません。"
 	case err != nil:
-		content = discordFailure
+		return discordFailure
 	case out.Already:
-		content = discordSuspended(out.Handle, out.Number)
-	default:
-		content = fmt.Sprintf("#%d %s を停止しました。問題 %d、記事 %d、コンテスト %d を非公開にしました。取り消すには `/unban number:%d`",
-			out.Number, discordName(out.Handle), out.Problems, out.Posts, out.Contests, out.Number)
+		return discordSuspended(out)
 	}
-	return discordReply(discordUpdate, content)
+	return fmt.Sprintf("#%d %s を停止しました。問題 %d、記事 %d、コンテスト %d を非公開にしました。取り消すには `/unban number:%d`",
+		out.Number, discordName(out.Handle), out.Problems, out.Posts, out.Contests, out.Number)
 }
 
 // unban lifts the suspension of the number without asking again.
@@ -223,8 +226,13 @@ func (h discordHandler) unban(ctx context.Context, number int64) discordResponse
 // discordFailure asks for the operation again: a failed suspension or lift changes nothing.
 const discordFailure = "失敗しました。もう一度実行してください。"
 
-func discordSuspended(handle string, number int64) string {
-	return fmt.Sprintf("%s はすでに停止しています（#%d）。取り消すには `/unban number:%d`", discordName(handle), number, number)
+// discordSuspended tells a suspension run on an account suspended already, with what it took down this time.
+func discordSuspended(out moderation.Outcome) string {
+	swept := ""
+	if out.Problems+out.Posts+out.Contests > 0 {
+		swept = fmt.Sprintf("追加で問題 %d、記事 %d、コンテスト %d を非公開にしました。", out.Problems, out.Posts, out.Contests)
+	}
+	return fmt.Sprintf("%s はすでに停止しています（#%d）。%s取り消すには `/unban number:%d`", discordName(out.Handle), out.Number, swept, out.Number)
 }
 
 // discordName is the handle the account chose, or what stands for an account deleted before, which has none.

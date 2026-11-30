@@ -385,6 +385,25 @@ func TestDiscordBanFlow(t *testing.T) {
 	// A button left on an older confirmation sweeps again and reports the same suspension.
 	d.say(buttonPress("suspend:mallory"), 7, already)
 	holds(f, "one suspension", `SELECT count(*)=1 FROM account_suspensions`)
+
+	// Running /ban again, or pressing the old button, takes down what became public since, without asking.
+	const swept = "mallory はすでに停止しています（#1）。追加で問題 1、記事 0、コンテスト 0 を非公開にしました。取り消すには `/unban number:1`"
+	publishAgain := func() {
+		f.exec(`UPDATE problem_drafts SET published_draft=draft,published_version=1,published_at=now() WHERE id=$1`, malloryProblem)
+	}
+	unpublished := func() {
+		t.Helper()
+		holds(f, "mallory's problem unpublished", `SELECT published_draft IS NULL FROM problem_drafts WHERE id=$1`, malloryProblem)
+	}
+	publishAgain()
+	d.say(banCommand("mallory"), 4, swept)
+	unpublished()
+	d.say(banCommand("mallory"), 4, already)
+	publishAgain()
+	d.say(buttonPress("suspend:mallory"), 7, swept)
+	unpublished()
+	d.say(buttonPress("suspend:mallory"), 7, already)
+	holds(f, "still one suspension", `SELECT count(*)=1 AND bool_and(lifted_at IS NULL) FROM account_suspensions`)
 }
 
 func TestDiscordBanByURL(t *testing.T) {

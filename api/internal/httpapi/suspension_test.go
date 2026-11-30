@@ -2,11 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"judge/api/internal/accounts"
 	"judge/api/internal/contests"
 	"judge/api/internal/moderation"
 	"judge/api/internal/problems"
@@ -196,4 +198,132 @@ func TestSuspendedSubmissionsAreHidden(t *testing.T) {
 func sortedIDs(list ...string) []string {
 	slices.Sort(list)
 	return list
+}
+
+// contestDraft is the body of a contest draft an hour ahead with the problems.
+func contestDraft(title string, ids ...string) map[string]any {
+	list := []map[string]any{}
+	for _, id := range ids {
+		list = append(list, map[string]any{"id": id, "points": 100})
+	}
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+	return map[string]any{"title": title, "description": "", "startsAt": start, "durationMinutes": 60, "penaltyMinutes": 5, "problems": list}
+}
+
+// coSetter makes setter a co-setter of the owner's contest or draft through its link.
+func (f teamTest) coSetter(id, owner, setter string) {
+	f.t.Helper()
+	var link struct {
+		Token string `json:"token"`
+	}
+	f.decode(f.request("POST", "/my/contests/"+id+"/setter-invitation", owner, nil, 200), &link)
+	f.request("POST", "/my/setter-invitations/"+link.Token, setter, nil, 200)
+}
+
+// A contest that a co-setter publishes from a suspended account's draft is created hidden, as the account's other
+// contests are, and lifting the suspension shows it with them.
+func TestSuspendedOwnersDraftPublishesHidden(t *testing.T) {
+	f := newTeamTest(t, "mallory", "bob")
+	ctx := context.Background()
+	store := &moderation.Store{Pool: f.store.Pool(), Operators: map[string]bool{}}
+	const (
+		cid = "f3100000-0000-4000-8000-000000000001"
+		pid = "f3100000-0000-4000-8000-000000000002"
+	)
+	level := 3
+	f.save("bob", pid, problems.Draft{Difficulty: &level, Title: "Co-setter", Markdown: "statement", Editorial: "editorial", TimeLimitMS: "1000", MemoryLimitMB: "256", TestCases: []problems.TestCase{{Input: "1", Output: "2", IsSample: true}}}, 200)
+	f.request("PUT", "/my/contests/"+cid+"/draft", "mallory", map[string]any{"version": 0, "draft": contestDraft("Hidden")}, 200)
+	f.coSetter(cid, "mallory", "bob")
+	f.request("PUT", "/my/contests/"+cid+"/draft", "bob", map[string]any{"version": 1, "draft": contestDraft("Hidden", pid)}, 200)
+	suspension, err := store.Suspend(ctx, "mallory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := func() bool {
+		t.Helper()
+		var page struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		}
+		f.decode(f.request("GET", "/contests", "", nil, 200), &page)
+		return slices.ContainsFunc(page.Items, func(c struct {
+			ID string `json:"id"`
+		}) bool {
+			return c.ID == cid
+		})
+	}
+
+	// The contest is created hidden, and from then on it answers its setters too as one that does not exist.
+	f.request("PUT", "/my/contests/"+cid+"/publication", "bob", map[string]any{"version": 2}, 200)
+	f.fail("GET", "/my/contests/"+cid, "bob", nil, 404, "contest_not_found")
+	if n := f.count(`SELECT count(*) FROM contests WHERE id=$1 AND owner_id='mallory' AND hidden_at IS NOT NULL`, cid); n != 1 {
+		t.Fatalf("hidden contests: %d", n)
+	}
+	if n := f.count(`SELECT count(*) FROM contest_drafts WHERE id=$1`, cid); n != 0 {
+		t.Fatal("draft left after publication")
+	}
+	if listed() {
+		t.Fatal("GET /contests lists the hidden contest")
+	}
+	f.fail("GET", "/contests/"+cid, "", nil, 404, "contest_not_found")
+
+	if _, err = store.Lift(ctx, suspension.Number); err != nil {
+		t.Fatal(err)
+	}
+	if !listed() {
+		t.Fatal("GET /contests leaves out the contest after the lift")
+	}
+	f.request("GET", "/contests/"+cid, "", nil, 200)
+}
+
+// Deleting an account hands its contests and drafts to the first co-setter who is not suspended; with none, it goes
+// as for an owner without co-setters.
+func TestSuspendedSetterInheritsNothing(t *testing.T) {
+	f := newTeamTest(t, "olive", "cora", "carl")
+	ctx := context.Background()
+	store := &moderation.Store{Pool: f.store.Pool(), Operators: map[string]bool{}}
+	const (
+		cid   = "f3200000-0000-4000-8000-000000000001"
+		alone = "f3200000-0000-4000-8000-000000000002"
+		both  = "f3200000-0000-4000-8000-000000000003"
+		pid   = "f3200000-0000-4000-8000-000000000004"
+	)
+	level := 3
+	// cora's problem, so that olive, the owner, is not its author, who would wait for the contest anyway.
+	f.save("cora", pid, problems.Draft{Difficulty: &level, Title: "Heir", Markdown: "statement", Editorial: "editorial", TimeLimitMS: "1000", MemoryLimitMB: "256", TestCases: []problems.TestCase{{Input: "1", Output: "2", IsSample: true}}}, 200)
+	f.request("PUT", "/my/contests/"+cid+"/draft", "olive", map[string]any{"version": 0, "draft": contestDraft("Contest")}, 200)
+	f.coSetter(cid, "olive", "cora")
+	f.request("PUT", "/my/contests/"+cid+"/draft", "cora", map[string]any{"version": 1, "draft": contestDraft("Contest", pid)}, 200)
+	f.request("PUT", "/my/contests/"+cid+"/publication", "olive", map[string]any{"version": 2}, 200)
+	f.request("PUT", "/my/contests/"+alone+"/draft", "olive", map[string]any{"version": 0, "draft": contestDraft("Alone")}, 200)
+	f.coSetter(alone, "olive", "cora")
+	f.request("PUT", "/my/contests/"+both+"/draft", "olive", map[string]any{"version": 0, "draft": contestDraft("Both")}, 200)
+	f.coSetter(both, "olive", "cora")
+	f.coSetter(both, "olive", "carl")
+	if _, err := store.Suspend(ctx, "cora"); err != nil {
+		t.Fatal(err)
+	}
+	deleteAccount := func() error {
+		return (&accounts.Store{Pool: f.store.Pool()}).Delete(ctx, "olive", "olive", func(context.Context) error { return nil })
+	}
+
+	// The contest's only co-setter is suspended, so the contest keeps its owner, who waits for it to end.
+	if err := deleteAccount(); !errors.Is(err, accounts.ErrActiveContest) {
+		t.Fatal("deletion with a suspended co-setter", err)
+	}
+	f.schedule(cid, "ended")
+	if err := deleteAccount(); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{
+		`SELECT count(*) FROM contests WHERE id='` + cid + `' AND owner_id='olive'`:                                    1,
+		`SELECT count(*) FROM contest_drafts WHERE id='` + alone + `'`:                                                 0,
+		`SELECT count(*) FROM contest_drafts WHERE id='` + both + `' AND owner_id='carl'`:                              1,
+		`SELECT count(*) FROM contest_setters WHERE contest_id='` + both + `' AND owner_id='cora' AND left_at IS NULL`: 1,
+	} {
+		if got := f.count(query); got != want {
+			t.Errorf("%s: %d, want %d", query, got, want)
+		}
+	}
 }

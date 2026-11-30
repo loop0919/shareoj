@@ -102,18 +102,21 @@ export async function moderate(env, args, fetch, io = {}) {
         log.error('運営者は停止できません。')
         return 1
       }
-      if (found.target.suspension) {
-        log.log(`すでに停止しています。取り消すには unban ${found.target.suspension}`)
-        return 0
-      }
-      if (!yes && await confirm('停止しますか？ [y/N] ') !== 'y') {
+      // Suspending an account suspended already takes down what it published since, which needs no confirmation.
+      if (!found.target.suspension && !yes && await confirm('停止しますか？ [y/N] ') !== 'y') {
         log.log('やめました。')
         return 0
       }
       const done = await call('POST', '/my/moderation/suspensions', { target: operands[0] })
       if (!done) return 1
       const s = done.suspension
-      log.log(`#${s.number} ${s.handle || '退会したユーザー'} を停止しました。問題 ${s.problems}、記事 ${s.posts}、コンテスト ${s.contests} を非公開にしました。取り消すには unban ${s.number}`)
+      const name = s.handle || '退会したユーザー'
+      if (s.already) {
+        const swept = s.problems + s.posts + s.contests > 0 ? `追加で問題 ${s.problems}、記事 ${s.posts}、コンテスト ${s.contests} を非公開にしました。` : ''
+        log.log(`${name} はすでに停止しています（#${s.number}）。${swept}取り消すには unban ${s.number}`)
+        return 0
+      }
+      log.log(`#${s.number} ${name} を停止しました。問題 ${s.problems}、記事 ${s.posts}、コンテスト ${s.contests} を非公開にしました。取り消すには unban ${s.number}`)
       return 0
     }
     case 'unban': {

@@ -79,15 +79,25 @@ test('ban --yes does not ask', async () => {
   assert.deepEqual(requests.map(r => r.method), ['GET', 'POST'])
 })
 
-test('ban refuses an operator and an account already suspended', async () => {
+test('ban refuses an operator', async () => {
   reply = () => ({ status: 200, body: { target: { ...target, operator: true } } })
   assert.equal((await run(['ban', 'op', '--yes'])).code, 1)
   assert.deepEqual(requests.map(r => r.method), ['GET'])
-  reply = () => ({ status: 200, body: { target: { ...target, suspension: 7 } } })
-  const { code, lines } = await run(['ban', 'mallory', '--yes'])
-  assert.equal(code, 0)
-  assert.deepEqual(requests.map(r => r.method), ['GET'])
-  assert.match(lines.at(-1), /unban 7/)
+})
+
+test('ban on an account already suspended takes down what it published since, without asking', async () => {
+  const suspended = { ...target, problems: 1, posts: 0, contests: 0, suspension: 7 }
+  for (const [taken, want] of [
+    [{ problems: 1, posts: 0, contests: 0 }, 'mallory はすでに停止しています（#7）。追加で問題 1、記事 0、コンテスト 0 を非公開にしました。取り消すには unban 7'],
+    [{ problems: 0, posts: 0, contests: 0 }, 'mallory はすでに停止しています（#7）。取り消すには unban 7'],
+  ]) {
+    reply = req => req.method === 'GET' ? { status: 200, body: { target: suspended } } : { status: 200, body: { suspension: { ...outcome, already: true, ...taken } } }
+    const { code, lines } = await run(['ban', 'mallory'], {}, { confirm: async () => assert.fail('asked') })
+    assert.equal(code, 0)
+    assert.deepEqual(requests.map(r => [r.method, r.url]), [['GET', '/my/moderation/targets?target=mallory'], ['POST', '/my/moderation/suspensions']])
+    assert.deepEqual(JSON.parse(requests[1].body), { target: 'mallory' })
+    assert.equal(lines.at(-1), want)
+  }
 })
 
 test('unban lifts the suspension', async () => {

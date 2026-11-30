@@ -293,10 +293,12 @@ func save(ctx context.Context, tx pgx.Tx, actor, id string, in Input, policy Jud
 		if teamMode {
 			size = in.MaxTeamSize.Value
 		}
+		// A co-setter can publish the draft of a suspended owner, whose contests are hidden until the suspension is lifted.
 		var tag pgconn.CommandTag
 		tag, err = tx.Exec(ctx, `INSERT INTO contests(id,owner_id,title,description,starts_at,ends_at,penalty_minutes,freeze_minutes,
- team_mode,max_team_size,onsite_division,onsite_passphrase)
- SELECT $1,$2,$3,$4,$5,$6,$7,$9,$10,$11,$12,$13 WHERE $5>clock_timestamp() AND ($8 OR NOT EXISTS (SELECT 1 FROM contest_drafts WHERE id=$1))`, id, owner, in.Title, in.Description, in.StartsAt, in.EndsAt, *in.PenaltyMinutes, publishing, in.FreezeMinutes.Value,
+ team_mode,max_team_size,onsite_division,onsite_passphrase,hidden_at)
+ SELECT $1,$2,$3,$4,$5,$6,$7,$9,$10,$11,$12,$13,
+  CASE WHEN EXISTS (SELECT 1 FROM account_suspensions WHERE owner_id=$2 AND lifted_at IS NULL) THEN clock_timestamp() END WHERE $5>clock_timestamp() AND ($8 OR NOT EXISTS (SELECT 1 FROM contest_drafts WHERE id=$1))`, id, owner, in.Title, in.Description, in.StartsAt, in.EndsAt, *in.PenaltyMinutes, publishing, in.FreezeMinutes.Value,
 			teamMode, size, division, in.passphrase())
 		if err == nil && tag.RowsAffected() != 1 {
 			return ErrConflict
