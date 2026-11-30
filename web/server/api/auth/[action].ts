@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { cognitoLogoutUrl, googleOAuthConfig } from '../../utils/google-oauth'
 import { privateAPI } from '../../utils/private-api'
-import { clearPrivateSession, saveSession, sessionTokensSchema, hasSession } from '../../utils/private-session'
+import { clearPrivateSession, cookieOptions, saveSession, sessionTokensSchema, hasSession, suspendedCookie } from '../../utils/private-session'
 import { limitedJSON, privateHeaders, requireSameOrigin } from '../../utils/private-request'
 import { upstream } from '../../utils/upstream'
 
@@ -18,13 +18,19 @@ export default defineEventHandler(async event => {
     return { google: Boolean(google), googleCLI: Boolean(google?.clientSecret) }
   }
   if (action === 'me' && event.method === 'GET') {
-    if (!hasSession(event)) return { user: null }
+    // An earlier call that ended a suspended account's session left a mark, which this answer passes on once. A session
+    // signed in since is asked about instead.
+    const marked = getCookie(event, suspendedCookie) !== undefined
+    if (marked) deleteCookie(event, suspendedCookie, cookieOptions(event))
+    if (!hasSession(event)) return marked ? { user: null, suspended: true } : { user: null }
     try { return { user: await privateAPI<{ id: string }>(event, '/auth/me', { streaming: true }) } }
     catch (error) {
       if ((error as { statusCode?: number }).statusCode !== 401) throw error
       clearPrivateSession(event)
-      // privateAPI has already cleared the session for a suspended account; the page needs to say why.
-      return (error as { data?: { code?: string } }).data?.code === 'account_suspended' ? { user: null, suspended: true } : { user: null }
+      if ((error as { data?: { code?: string } }).data?.code !== 'account_suspended') return { user: null }
+      // privateAPI has already ended the session and marked it; this answer says why, so the mark goes.
+      deleteCookie(event, suspendedCookie, cookieOptions(event))
+      return { user: null, suspended: true }
     }
   }
   if (!['login', 'challenge', 'logout', 'signup', 'confirm-signup', 'resend-confirmation'].includes(action ?? '') || event.method !== 'POST') throw createError({ statusCode: 404 })

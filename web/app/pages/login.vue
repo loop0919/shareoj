@@ -9,8 +9,10 @@ const password = ref('')
 const code = ref('')
 const busy = ref(false)
 const error = ref('')
-// Starts from the redirect's query; a new attempt replaces the notice with its own result.
+// Starts from the redirect's query; a new attempt replaces the notice with its own result. The redirect of a page
+// already showing this one changes only the query, which the page keeps up with.
 const suspended = ref(route.query.suspended === '1')
+watch(() => route.query.suspended, value => { if (value === '1') suspended.value = true })
 const challenge = ref<{ challengeName: string, session: string, challengeParameters: Record<string, string> } | null>(null)
 const challengeKeys: Record<string, string> = { NEW_PASSWORD_REQUIRED: 'NEW_PASSWORD', SMS_MFA: 'SMS_MFA_CODE', SOFTWARE_TOKEN_MFA: 'SOFTWARE_TOKEN_MFA_CODE', EMAIL_OTP: 'EMAIL_OTP_CODE' }
 const requiredAttributes = computed<string[]>(() => {

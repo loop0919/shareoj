@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { sessionCookie, refreshCookie, refreshSession, clearPrivateSession } from './private-session'
+import { sessionCookie, refreshCookie, refreshSession, clearPrivateSession, endSuspendedSession } from './private-session'
 import { retryRefused } from './busy-retry'
 import { refuseStreaming, streamingMode } from './streaming-mode'
 import { forwardedCodes, retryAfterCodes } from '../../shared/utils/error-codes'
@@ -31,16 +31,22 @@ export async function privateAPI<T>(event: H3Event, path: string, options: { met
       timeout: options.timeout ?? 12000, retry: 0,
     }) as Promise<T>
   const request = () => repeatable ? retryRefused(send) : send()
+  // A login in progress answers the suspension itself; the browser's session is marked for the page to learn of it.
+  const suspended = () => {
+    if (options.token === undefined) endSuspendedSession(event)
+    else clearPrivateSession(event)
+    return suspendedError()
+  }
   try {
     return await request()
   } catch (initialError) {
     let error = initialError
     // A suspended account is refused with its own code; refreshing would only mint a token that is refused again.
-    if (isSuspended(error)) { clearPrivateSession(event); throw suspendedError() }
+    if (isSuspended(error)) throw suspended()
     if ((error as { response?: { status?: number } }).response?.status === 401 && canRefresh && !refreshed && getCookie(event, refreshCookie)) {
       token = await refreshSession(event)
       try { return await request() } catch (retryError) { error = retryError }
-      if (isSuspended(error)) { clearPrivateSession(event); throw suspendedError() }
+      if (isSuspended(error)) throw suspended()
     }
     const status = (error as { response?: { status?: number } }).response?.status
     const upstreamCode = (error as { data?: { error?: string } }).data?.error

@@ -43,15 +43,60 @@ test('a stored session of a suspended account is signed out without a refresh', 
   expect(after).toBe(before)
 })
 
+const suspendedSession = [
+  { name: 'openoj_access', value: 'suspended-access', url: base },
+  { name: 'openoj_refresh', value: 'suspended-refresh', url: base },
+]
+
 test('the BFF answers a suspended account with its code and clears the cookies', async ({ context }) => {
-  await context.addCookies([
-    { name: 'openoj_access', value: 'suspended-access', url: base },
-    { name: 'openoj_refresh', value: 'suspended-refresh', url: base },
-  ])
+  await context.addCookies(suspendedSession)
   const response = await context.request.get('/api/my/problems')
   expect(response.status()).toBe(401)
   expect((await response.json()).data.code).toBe('account_suspended')
+  // Only the short-lived mark that tells the next page why the session ended is left.
+  const cookies = (await context.cookies()).filter(c => c.name.startsWith('openoj_'))
+  expect(cookies.map(c => [c.name, c.value, c.httpOnly, c.sameSite, c.path])).toEqual([['openoj_suspended', '1', true, 'Lax', '/']])
+  expect(cookies[0]!.expires).toBeGreaterThan(Date.now() / 1000 + 240)
+  expect(cookies[0]!.expires).toBeLessThan(Date.now() / 1000 + 360)
+})
+
+test('a refused call that falls back to the public answer still leads to the notice', async ({ page, context }) => {
+  await context.addCookies(suspendedSession)
+  const list = await context.request.get('/api/problems?solved=unsolved')
+  expect(list.status()).toBe(200)
+  expect((await list.json()).solved).toBe('')
+  await page.goto('/problems')
+  await expect(page).toHaveURL(/\/login\?suspended=1$/)
+  await expect(page.getByRole('alert')).toContainText(notice)
   expect((await context.cookies()).filter(c => c.name.startsWith('openoj_'))).toEqual([])
+})
+
+test('a page whose server load falls back to the public answer still leads to the notice', async ({ page, context }) => {
+  await context.addCookies(suspendedSession)
+  await page.goto('/problems?solved=unsolved')
+  await expect(page).toHaveURL(/\/login\?suspended=1$/)
+  await expect(page.getByRole('alert')).toContainText(notice)
+  expect((await context.cookies()).filter(c => c.name.startsWith('openoj_'))).toEqual([])
+})
+
+test('a session signed in after the mark is asked about, and the mark goes', async ({ context }) => {
+  await context.addCookies([{ name: 'openoj_suspended', value: '1', url: base }, { name: 'openoj_access', value: 'valid-access', url: base }])
+  expect(await (await context.request.get('/api/auth/me')).json()).toEqual({ user: { id: 'session-user' } })
+  expect((await context.cookies()).find(c => c.name === 'openoj_suspended')).toBeUndefined()
+})
+
+test('the mark is told once', async ({ context }) => {
+  await context.addCookies([{ name: 'openoj_suspended', value: '1', url: base }])
+  expect(await (await context.request.get('/api/auth/me')).json()).toEqual({ user: null, suspended: true })
+  expect(await (await context.request.get('/api/auth/me')).json()).toEqual({ user: null })
+})
+
+test('opening the login page with a suspended session shows the notice', async ({ page, context }) => {
+  await context.addCookies(suspendedSession)
+  await page.goto('/login')
+  await expect(page).toHaveURL(/\/login\?suspended=1$/)
+  await expect(page.getByRole('alert')).toContainText(notice)
+  await expect(page.getByRole('alert')).toHaveCount(1)
 })
 
 test('a failed login after the suspended notice replaces it with the generic message', async ({ page }) => {
