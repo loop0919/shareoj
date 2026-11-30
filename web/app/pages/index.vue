@@ -74,8 +74,16 @@ useSharePreview({ type: 'website', title: 'Share Online Judge', path: '/', descr
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="hero-kicker"><span aria-hidden="true" />SHARE ONLINE JUDGE</p>
-        <h1 id="hero-title">考える楽しさを、<br><span>次の一問へ。</span></h1>
-        <p class="hero-description">ひらめきを問題に。解き方を記事に。<br>ShareOJ は、プログラミング問題を解く・作る・共有するオンラインジャッジです。</p>
+        <h1 id="hero-title">
+          <!-- The site icon (public/favicon.svg). On a dark page its square takes the surface colour and an outline, so it does not sink into the background. -->
+          <svg class="hero-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="62" height="62" rx="11" />
+            <path d="m15 22-7 10 7 10M49 22l7 10-7 10" />
+            <path d="m22 33 8 8 12-18" />
+          </svg>
+          <span class="hero-name">Share<span>OJ</span></span>
+        </h1>
+        <p class="hero-description">ShareOJ は、プログラミング問題を解く・作る・共有するオンラインジャッジです。</p>
         <div class="hero-actions">
           <NuxtLink class="hero-primary" to="/problems">問題を見る<span aria-hidden="true">↗</span></NuxtLink>
           <NuxtLink class="hero-secondary" to="/problems/new?fresh=1">問題をつくる<span aria-hidden="true">→</span></NuxtLink>
@@ -143,9 +151,14 @@ useSharePreview({ type: 'website', title: 'Share Online Judge', path: '/', descr
 .hero-copy { position: relative; z-index: 1; }
 .hero-kicker { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; font-family: var(--font-code); font-size: .75rem; letter-spacing: .12em; color: var(--color-muted); }
 .hero-kicker span { width: 8px; height: 8px; background: var(--color-accent); border-radius: 50%; }
-.hero h1 { margin: 0 0 28px; font-size: clamp(2.25rem, 4.5vw, 3.5rem); line-height: 1.55; letter-spacing: -.055em; font-weight: 750; }
-.hero h1 span { color: var(--color-accent); }
-.hero-description { margin-bottom: 36px; font-size: .9375rem; line-height: 2.1; color: var(--color-muted); word-break: keep-all; overflow-wrap: anywhere; }
+.hero h1 { display: flex; align-items: center; gap: .3em; margin: 0 0 28px; font-size: clamp(2.25rem, 4.5vw, 3.5rem); line-height: 1.55; letter-spacing: -.055em; font-weight: 750; }
+.hero-name span { color: var(--color-accent); }
+.hero-mark { flex: none; width: 1em; height: 1em; }
+.hero-mark rect { fill: light-dark(#192431, var(--color-surface)); stroke: light-dark(#192431, var(--color-line)); stroke-width: 2; }
+.hero-mark path { stroke: light-dark(#fff, var(--color-ink)); stroke-width: 5; stroke-linecap: square; }
+/* The square is dark in both themes, so the tick keeps the favicon's bright green. */
+.hero-mark path:last-child { stroke: #57e3a0; }
+.hero-description { margin-bottom: 36px; font-size: .9375rem; line-height: 2.1; color: var(--color-muted); word-break: keep-all; word-break: auto-phrase; overflow-wrap: anywhere; }
 .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 28px; }
 .hero-actions a { display: inline-flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 52px; font-size: .875rem; font-weight: 600; white-space: nowrap; text-decoration: none; }
 .hero-primary { padding: 12px 24px; border-radius: 4px; background: var(--color-accent); color: var(--color-paper); }

@@ -78,7 +78,7 @@ func contestSubmissionVisible(contest string) string {
    OR (submissions.created_at>=c.starts_at AND submissions.owner_id IN (SELECT unnest(contest_teammates(` + contest + `,$3)))))`
 }
 
-// Staff also review submissions to the contest's problems made outside any contest.
+// Staff also review submissions to the contest's problems made outside any contest. A hidden contest shows none.
 // $4 keeps only the contest submissions of participants who are onsite now.
 // The first three conditions here and in contestOwn are word for word the predicate of the contest's indexes in
 // 052_submission_list_indexes.sql, which lets a contest's list and its count skip reading job for each run; they are
@@ -86,12 +86,12 @@ func contestSubmissionVisible(contest string) string {
 var contestPublic = `NOT COALESCE((job->>'easyTest')::boolean,false)
  AND NOT COALESCE((job->>'generate')::boolean,false)
  AND NOT COALESCE((job->>'validate')::boolean,false)
- AND EXISTS(SELECT 1 FROM contests c WHERE c.id=$1 AND (
+ AND EXISTS(SELECT 1 FROM contests c WHERE c.id=$1 AND c.hidden_at IS NULL AND (
   (contest_id=c.id AND ` + contestSubmissionVisible("$1::uuid") + `)
   OR (contest_id IS NULL AND ` + contestStaffSees("$1::uuid") + ` AND EXISTS(
    SELECT 1 FROM contest_problems cp WHERE cp.contest_id=c.id AND cp.problem_id=submissions.problem_id))))
  AND (NOT $4 OR (contest_id=$1 AND submissions.owner_id IN (` + onsiteParticipants("$1::uuid") + `)))
- AND (owner_id=$3 OR COALESCE(featured_reveal_at(problem_id),'-infinity')<=statement_timestamp())`
+ AND (owner_id=$3 OR COALESCE(featured_reveal_at(problem_id),'-infinity')<=statement_timestamp())` + submitterActive
 
 // contestOwn gathers each problem's own list over the contest: the viewer's submissions, with $4='team' also those of
 // their current teammates (ADR 0024). They are open at any time, so the list never depends on the contest's state.

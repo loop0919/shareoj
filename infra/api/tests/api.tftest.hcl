@@ -54,6 +54,17 @@ run "api_contract" {
   variables {
     google_client_id     = ""
     google_client_secret = ""
+    discord_public_key   = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    discord_guild_id     = "111111111111111111"
+    discord_user_id      = "222222222222222222"
+  }
+  assert {
+    condition = (
+      aws_lambda_function.api.environment[0].variables["DISCORD_PUBLIC_KEY"] == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" &&
+      aws_lambda_function.api.environment[0].variables["DISCORD_GUILD_ID"] == "111111111111111111" &&
+      aws_lambda_function.api.environment[0].variables["DISCORD_USER_ID"] == "222222222222222222"
+    )
+    error_message = "Pass the Discord application's key and the operator's server and account to the API."
   }
   assert {
     condition = (

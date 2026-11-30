@@ -3,8 +3,6 @@ package accounts
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"time"
 
@@ -122,13 +120,7 @@ func (s *Store) delete(ctx context.Context, owner, handle string, removeIdentity
 			return err
 		}
 	}
-	suffix := make([]byte, 6)
-	if _, err = rand.Read(suffix); err != nil {
-		return err
-	}
-	// The placeholder fits the handle rule, so every query that joins profiles keeps working.
-	placeholder := "deleted_" + hex.EncodeToString(suffix)[:11]
-	if _, err = tx.Exec(ctx, `UPDATE user_profiles SET handle=$2,avatar='',accounts='{}',deleted_at=clock_timestamp(),version=version+1 WHERE owner_id=$1`, owner, placeholder); err != nil {
+	if err = profiles.Erase(ctx, tx, owner); err != nil {
 		return err
 	}
 	if err = removeIdentity(ctx); err != nil {
@@ -172,6 +164,7 @@ func leaveUpcoming(ctx context.Context, tx pgx.Tx, owner string) error {
 // handOver gives the owner's drafts and contests whose results are not final to the co-setter who joined first.
 // Until the results are final the contest takes co-setters, so it needs an owner who can remove one who joined through
 // a leaked link. The former owner keeps a left row, so the images they put in the contest stay valid.
+// A suspended co-setter is passed over: their contests are hidden, and the one handed over would not be.
 func handOver(ctx context.Context, tx pgx.Tx, owner string) error {
 	rows, err := tx.Query(ctx, `SELECT id::text,'contests' FROM contests c WHERE owner_id=$1 AND NOT COALESCE(contest_results_final_at(c)<=clock_timestamp(),false)
  UNION ALL SELECT id::text,'contest_drafts' FROM contest_drafts WHERE owner_id=$1`, owner)
@@ -201,7 +194,9 @@ func handOver(ctx context.Context, tx pgx.Tx, owner string) error {
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT owner_id FROM contest_setters WHERE contest_id=$1 AND left_at IS NULL ORDER BY created_at,owner_id FOR UPDATE`, id)
+		rows, err := tx.Query(ctx, `SELECT s.owner_id FROM contest_setters s WHERE s.contest_id=$1 AND s.left_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM account_suspensions a WHERE a.owner_id=s.owner_id AND a.lifted_at IS NULL)
+ ORDER BY s.created_at,s.owner_id FOR UPDATE OF s`, id)
 		if err != nil {
 			return err
 		}

@@ -76,14 +76,20 @@ func (a authentication) require(next actorHandler, profileRequired bool, timeout
 		if a.Profiles != nil {
 			_, err := a.Profiles.Get(ctx, owner)
 			switch {
+			case errors.Is(err, profiles.ErrSuspended):
+				// Like a deleted account, a suspended one is refused here, whatever its sign-in still allows.
+				authError(w, 401, "account_suspended")
+				return
 			case errors.Is(err, profiles.ErrDeleted):
 				// Cognito access tokens stay valid until they expire, so a deleted account is refused here.
 				authError(w, 401, "account_deleted")
 				return
-			case !profileRequired:
 			case errors.Is(err, profiles.ErrNotFound):
-				authError(w, 403, "profile_required")
-				return
+				// A route that needs no profile serves an account that has not chosen a handle yet.
+				if profileRequired {
+					authError(w, 403, "profile_required")
+					return
+				}
 			case err != nil:
 				authError(w, 503, "database_unavailable")
 				return

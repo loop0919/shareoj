@@ -228,6 +228,13 @@ run "reject_alerts_without_secret" {
 
 run "pool_hosts" {
   command = apply
+  variables {
+    publication_alert_account_count   = 3
+    publication_alert_account_minutes = 10
+    publication_alert_site_count      = 6
+    publication_alert_site_minutes    = 60
+    public_site_url                   = "https://example.com"
+  }
   assert {
     condition = (
       keys(aws_instance.pool) == ["judge-dev-judge-burst-1", "judge-dev-judge-burst-2", "judge-dev-judge-primary"] &&
@@ -305,6 +312,18 @@ run "pool_hosts" {
     )
     error_message = "Capacity control is opt-in, and the published runtimes survive a Terraform apply."
   }
+  assert {
+    condition = (
+      anytrue([for s in jsondecode(aws_iam_role_policy.bridge.policy).Statement : s.Action == ["lambda:InvokeFunction"] && s.Resource == aws_lambda_function.notify.arn]) &&
+      aws_lambda_function.bridge.environment[0].variables.PUBLICATION_ALERT_FUNCTION == aws_lambda_function.notify.function_name &&
+      aws_lambda_function.bridge.environment[0].variables.PUBLICATION_ALERT_ACCOUNT_COUNT == "3" &&
+      aws_lambda_function.bridge.environment[0].variables.PUBLICATION_ALERT_ACCOUNT_MINUTES == "10" &&
+      aws_lambda_function.bridge.environment[0].variables.PUBLICATION_ALERT_SITE_COUNT == "6" &&
+      aws_lambda_function.bridge.environment[0].variables.PUBLICATION_ALERT_SITE_MINUTES == "60" &&
+      aws_lambda_function.bridge.environment[0].variables.PUBLIC_SITE_URL == "https://example.com"
+    )
+    error_message = "The bridge may invoke the notification function and receives the publication alert settings."
+  }
 }
 
 run "no_burst_hosts" {
@@ -314,6 +333,18 @@ run "no_burst_hosts" {
     condition     = keys(aws_instance.pool) == ["judge-dev-judge-primary"]
     error_message = "The primary host exists without burst hosts."
   }
+}
+
+run "reject_fractional_publication_alert_count" {
+  command = plan
+  variables { publication_alert_account_count = 2.5 }
+  expect_failures = [var.publication_alert_account_count]
+}
+
+run "reject_negative_publication_alert_minutes" {
+  command = plan
+  variables { publication_alert_site_minutes = -1 }
+  expect_failures = [var.publication_alert_site_minutes]
 }
 
 run "reject_capacity_without_runtime" {

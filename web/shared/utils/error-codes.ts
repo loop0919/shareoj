@@ -1,6 +1,7 @@
 // Besides retryAfterCodes on a 429, only these upstream codes reach the screen, so upstream diagnostics stay private.
 // A code the screen has its own message for goes here, or in retryAfterCodes if it comes with Retry-After.
 export const forwardedCodes = [
+  'account_suspended',
   'incomplete_problem',
   'invalid_schedule',
   'invalid_image',
@@ -69,6 +70,7 @@ export const retryAfterCodes = [
   'code_run_rate_limited',
   'creation_quota_exceeded',
   'contest_attempts_limited',
+  'handle_change_limit',
 ] as const
 
 // The app types its messages and comparisons by these, so a code that is in neither list fails the type check there.

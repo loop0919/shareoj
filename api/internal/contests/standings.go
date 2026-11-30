@@ -304,8 +304,9 @@ func (s *Store) Standings(ctx context.Context, id, viewer string, live, onsite b
 	if err != nil {
 		return nil, err
 	}
-	// A partially scored result brings its group scores; the others score by their verdict.
-	rows, err = s.Pool.Query(ctx, `SELECT s.id::text,s.owner_id,s.problem_id,COALESCE(s.result->>'verdict',''),cp.points,
+	// A partially scored result brings its group scores; the others score by their verdict. The ID of a suspended account's
+	// submission stays out, since the standings keep its row but the submission is no longer public.
+	rows, err = s.Pool.Query(ctx, `SELECT CASE WHEN EXISTS(SELECT 1 FROM account_suspensions x WHERE x.owner_id=s.owner_id AND x.lifted_at IS NULL) THEN '' ELSE s.id::text END,s.owner_id,s.problem_id,COALESCE(s.result->>'verdict',''),cp.points,
  CASE WHEN jsonb_typeof(s.result->'scoring'->'groups')='array' THEN ARRAY(SELECT (g->>'score')::bigint
   FROM jsonb_array_elements(s.result->'scoring'->'groups') WITH ORDINALITY x(g,i) ORDER BY i) END,s.created_at
  FROM submissions s JOIN contests c ON c.id=s.contest_id JOIN contest_problems cp ON cp.contest_id=c.id AND cp.problem_id=s.problem_id

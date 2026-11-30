@@ -45,6 +45,9 @@ jobs:
       TF_VAR_public_site_url: https://www.share-oj.net
       TF_VAR_public_api_url: https://api.share-oj.net
       TF_VAR_operator_subjects: ${{ vars.OPERATOR_SUBJECTS }}
+      TF_VAR_discord_public_key: ${{ vars.DISCORD_PUBLIC_KEY }}
+      TF_VAR_discord_guild_id: ${{ vars.DISCORD_GUILD_ID }}
+      TF_VAR_discord_user_id: ${{ vars.DISCORD_USER_ID }}
       TF_VAR_judge_runtime_digest: ${{ vars.JUDGE_RUNTIME_DIGEST }}
       TF_VAR_judge_enabled_runtimes: ${{ vars.JUDGE_ENABLED_RUNTIMES || '["cpp17"]' }}
 

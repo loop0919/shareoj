@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/account'
 
 const profile = { handle: 'ui_test', avatar: '', version: 1, createdAt: '2026-09-10T00:00:00Z', accounts: { x: '', atcoder: 'tourist', codeforces: '', yukicoder: '' } }
-const failure = (status: number, code: string) => ({ status, json: { statusCode: status, data: { code } } })
+const failure = (status: number, code: string, retryAfter?: number) => ({ status, json: { statusCode: status, data: { code, ...(retryAfter === undefined ? {} : { retryAfter }) } } })
 
 test('settings split the profile into tabs reached from the account menu', async ({ page }) => {
   let saved: Record<string, unknown> | undefined
@@ -177,3 +177,13 @@ test('buttons are flat: the primary darkens on hover and a disabled button stays
   await remove.hover()
   expect(await rgb(remove)).not.toEqual(paper)
 })
+
+const handleLimit = 'ユーザーIDは1日に3回まで変更できます。'
+for (const [retryAfter, wait] of [[59, 'あと1分で変更できます。'], [3600, 'あと1時間で変更できます。'], [3601, 'あと1時間1分で変更できます。'], [undefined, '時間をおいてもう一度お試しください。']] as const) {
+  test(`handle change limit names the wait for retryAfter ${retryAfter}`, async ({ page }) => {
+    await page.route('**/api/my/profile', route => route.request().method() === 'PUT' ? route.fulfill(failure(429, 'handle_change_limit', retryAfter)) : route.fulfill({ json: { profile } }))
+    await page.goto('/my/settings')
+    await page.getByRole('button', { name: '変更を保存', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText(handleLimit + wait)
+  })
+}

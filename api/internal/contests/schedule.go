@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// ScheduledContest is a contest that has not ended yet, as the schedules list it.
+// ScheduledContest is a contest that has not ended yet, as the schedules list it. No schedule lists a hidden contest.
 type ScheduledContest struct {
 	ID       string    `json:"id"`
 	Title    string    `json:"title"`
@@ -17,20 +17,20 @@ type ScheduledContest struct {
 func (s *Store) ParticipationSchedule(ctx context.Context, owner string) ([]ScheduledContest, error) {
 	return s.scheduledContests(ctx, `SELECT c.id,c.title,c.starts_at,c.ends_at FROM contests c
  JOIN contest_participants p ON p.contest_id=c.id AND p.owner_id=$1
- WHERE c.ends_at>clock_timestamp() ORDER BY c.starts_at,c.id LIMIT 50`, owner)
+ WHERE c.ends_at>clock_timestamp() AND c.hidden_at IS NULL ORDER BY c.starts_at,c.id LIMIT 50`, owner)
 }
 
 // UpcomingContests returns up to five contests that start within the next seven days, earliest start first.
 func (s *Store) UpcomingContests(ctx context.Context) ([]ScheduledContest, error) {
 	return s.scheduledContests(ctx, `SELECT c.id,c.title,c.starts_at,c.ends_at FROM contests c
- WHERE c.starts_at>statement_timestamp() AND c.starts_at<=statement_timestamp()+interval '7 days'
+ WHERE c.starts_at>statement_timestamp() AND c.starts_at<=statement_timestamp()+interval '7 days' AND c.hidden_at IS NULL
  ORDER BY c.starts_at,c.id LIMIT 5`)
 }
 
 // RunningContests returns up to five contests in progress, earliest end first.
 func (s *Store) RunningContests(ctx context.Context) ([]ScheduledContest, error) {
 	return s.scheduledContests(ctx, `SELECT c.id,c.title,c.starts_at,c.ends_at FROM contests c
- WHERE c.starts_at<=statement_timestamp() AND c.ends_at>statement_timestamp()
+ WHERE c.starts_at<=statement_timestamp() AND c.ends_at>statement_timestamp() AND c.hidden_at IS NULL
  ORDER BY c.ends_at,c.id LIMIT 5`)
 }
 

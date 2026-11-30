@@ -3,7 +3,9 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -11,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +23,7 @@ import (
 
 	"judge/api/internal/contests"
 	"judge/api/internal/images"
+	"judge/api/internal/moderation"
 	"judge/api/internal/notifications"
 	"judge/api/internal/posts"
 	"judge/api/internal/problems"
@@ -522,12 +526,184 @@ func TestProfilesPostgres(t *testing.T) {
 	if success != 1 {
 		t.Fatalf("unique winners: %d", success)
 	}
+
+	// A handle changes at most three times in 24 hours, one change coming back every 8 hours. registration_quotas
+	// counts the changes under the digest of "handle:" and the owner.
+	moderator := &moderation.Store{Pool: store.Pool(), Operators: map[string]bool{"alice": true}}
+	quota := func(owner string) string {
+		digest := sha256.Sum256([]byte("handle:" + owner))
+		return hex.EncodeToString(digest[:])
+	}
+	version := func(t *testing.T, owner string) int64 {
+		t.Helper()
+		var v int64
+		if err := store.Pool().QueryRow(ctx, `SELECT version FROM user_profiles WHERE owner_id=$1`, owner).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// put saves the owner's profile with the fields given, at its current version unless one is given; the fields left
+	// out are emptied.
+	put := func(t *testing.T, owner string, fields map[string]any) *httptest.ResponseRecorder {
+		t.Helper()
+		if _, ok := fields["version"]; !ok {
+			fields["version"] = version(t, owner)
+		}
+		body, _ := json.Marshal(fields)
+		return request("PUT", "/my/profile", owner, string(body))
+	}
+	rename := func(t *testing.T, owner, handle string) {
+		t.Helper()
+		if w := put(t, owner, map[string]any{"handle": handle}); w.Code != 200 {
+			t.Fatalf("%s to %s: %d %s", owner, handle, w.Code, w.Body.String())
+		}
+	}
+	// spent counts the owner's changes that have not come back yet.
+	spent := func(t *testing.T, owner string) int {
+		t.Helper()
+		var n int
+		if err := store.Pool().QueryRow(ctx, `SELECT COALESCE((SELECT CEIL(EXTRACT(EPOCH FROM full_at-clock_timestamp())/28800)::int
+ FROM registration_quotas WHERE subject=$1 AND full_at>clock_timestamp()),0)`, quota(owner)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// elapse moves the owner's changes the hours into the past.
+	elapse := func(t *testing.T, owner string, hours int) {
+		t.Helper()
+		if tag, err := store.Pool().Exec(ctx, `UPDATE registration_quotas SET full_at=full_at-$2::int*interval '1 hour' WHERE subject=$1`, quota(owner), hours); err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("elapse %s: %v %v", owner, tag, err)
+		}
+	}
+	if w := put(t, "mallory", map[string]any{"handle": "mallory", "version": 0}); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	t.Run("handle changes are limited", func(t *testing.T) {
+		// Alice's change to alice_new counted. A day later all three are back.
+		elapse(t, "alice", 24)
+		for _, handle := range []string{"alice_a", "alice_b", "alice_c"} {
+			rename(t, "alice", handle)
+		}
+		w := put(t, "alice", map[string]any{"handle": "alice_d"})
+		seconds, err := strconv.Atoi(w.Header().Get("Retry-After"))
+		if w.Code != 429 || strings.TrimSpace(w.Body.String()) != `{"error":"handle_change_limit"}` || err != nil || seconds < 1 || seconds > 28800 {
+			t.Fatalf("fourth change: %d %s, Retry-After %q", w.Code, w.Body.String(), w.Header().Get("Retry-After"))
+		}
+		// Eight hours later one change is back, and only one.
+		elapse(t, "alice", 8)
+		rename(t, "alice", "alice_d")
+		expect(t, put(t, "alice", map[string]any{"handle": "alice_e"}), 429, "handle_change_limit")
+	})
+	t.Run("unchanged handle is free", func(t *testing.T) {
+		avatar, atcoder := carolAvatar, ""
+		for i := range 10 {
+			handle := "carol"
+			switch i % 3 {
+			case 0: // the icon only
+				if avatar == "" {
+					avatar = carolAvatar
+				} else {
+					avatar = ""
+				}
+			case 1: // the accounts only
+				atcoder = fmt.Sprintf("carol%d", i)
+			case 2: // the same handle in capitals
+				handle = "CAROL"
+			}
+			if w := put(t, "carol", map[string]any{"handle": handle, "avatar": avatar, "accounts": map[string]string{"atcoder": atcoder}}); w.Code != 200 || !strings.Contains(w.Body.String(), `"handle":"carol"`) {
+				t.Fatalf("save %d: %d %s", i, w.Code, w.Body.String())
+			}
+		}
+	})
+	t.Run("failed saves are free", func(t *testing.T) {
+		for range 5 {
+			expect(t, put(t, "dave", map[string]any{"handle": "bob"}), 409, "handle_taken")
+			expect(t, put(t, "dave", map[string]any{"handle": "dave_stale", "version": version(t, "dave") - 1}), 409, "profile_conflict")
+		}
+		for _, handle := range []string{"dave_a", "dave_b", "dave_c"} {
+			rename(t, "dave", handle)
+		}
+	})
+	t.Run("first registration is free", func(t *testing.T) {
+		if w := put(t, "erin", map[string]any{"handle": "erin", "version": 0}); w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		for _, handle := range []string{"erin_a", "erin_b", "erin_c"} {
+			rename(t, "erin", handle)
+		}
+	})
+	t.Run("suspension does not spend the quota", func(t *testing.T) {
+		suspension, err := moderator.Suspend(ctx, "mallory")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = moderator.Lift(ctx, suspension.Number); err != nil {
+			t.Fatal(err)
+		}
+		// The last change takes the handle back for the cases below.
+		for _, handle := range []string{"mallory_a", "mallory_b", "mallory"} {
+			rename(t, "mallory", handle)
+		}
+	})
+	t.Run("suspended handle is reserved", func(t *testing.T) {
+		suspension, err := moderator.Suspend(ctx, "mallory")
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(t, put(t, "bob", map[string]any{"handle": "mallory"}), 409, "handle_taken")
+		if n := spent(t, "bob"); n != 0 {
+			t.Fatalf("bob spent %d changes", n)
+		}
+		expect(t, put(t, "oscar", map[string]any{"handle": "mallory", "version": 0}), 409, "handle_taken")
+		if _, err = moderator.Lift(ctx, suspension.Number); err != nil {
+			t.Fatal(err)
+		}
+		if w := request("GET", "/my/profile", "mallory", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"handle":"mallory"`) {
+			t.Fatalf("lifted: %d %s", w.Code, w.Body.String())
+		}
+	})
+	t.Run("reservation holds under a race", func(t *testing.T) {
+		// Before the suspension mallory holds the handle, and after it the suspension keeps it, so bob never gets it
+		// and never spends a change.
+		bob := version(t, "bob")
+		for round := range 50 {
+			var suspension moderation.Outcome
+			var suspended, saved error
+			var wg sync.WaitGroup
+			wg.Go(func() { suspension, suspended = moderator.Suspend(ctx, "mallory") })
+			wg.Go(func() {
+				// Starting later each round moves the save across the suspension's transaction.
+				time.Sleep(time.Duration(round%10) * 300 * time.Microsecond)
+				_, saved = profileStore.Save(ctx, "bob", "mallory", "", bob, profiles.Accounts{})
+			})
+			wg.Wait()
+			var held string
+			var kept *string
+			if err := store.Pool().QueryRow(ctx, `SELECT (SELECT handle FROM user_profiles WHERE owner_id='bob'),
+ (SELECT handle FROM account_suspensions WHERE owner_id='mallory' AND lifted_at IS NULL)`).Scan(&held, &kept); err != nil {
+				t.Fatal(err)
+			}
+			if held == "mallory" && kept != nil && *kept == "mallory" {
+				t.Fatalf("round %d: bob holds the handle the suspension keeps", round)
+			}
+			if suspended != nil || saved != profiles.ErrHandleTaken {
+				t.Fatalf("round %d: suspend %v, save %v", round, suspended, saved)
+			}
+			if _, err := moderator.Lift(ctx, suspension.Number); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := spent(t, "bob"); n != 0 {
+			t.Fatalf("bob spent %d changes", n)
+		}
+	})
+
 	// Upgrading a version-1 database preserves saved problems and creates profiles.
 	id := "11111111-1111-4111-8111-111111111111"
 	if _, err = store.Save(ctx, "alice", id, 0, problems.Draft{Title: "before upgrade"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Pool().Exec(ctx, `DROP INDEX submissions_plain_solvers,submissions_contest_solvers,submissions_problem_fastest,submissions_contest_fastest; DROP TABLE problem_folder_items,post_folder_items,content_folders; DROP TABLE contest_clarifications; DROP FUNCTION contest_clarification_manager(uuid,uuid,text); DROP FUNCTION submission_full_score(jsonb); DROP FUNCTION submission_cpu_time_ms(jsonb); DROP FUNCTION contest_onsite(contests,text); DROP FUNCTION contest_teammates(uuid,text); DROP TABLE contest_attempt_failures; DROP FUNCTION contest_freeze_at(contests); DROP FUNCTION can_manage_problem_directly(uuid,text); DROP TABLE contest_setter_invitations; DROP TABLE contest_setters; DROP FUNCTION contest_competitor(contests,text); DROP FUNCTION contest_submission_public(contests,timestamptz); DROP FUNCTION contest_results_final(contests); DROP FUNCTION contest_results_final_at(contests); DROP FUNCTION contest_problem_access(uuid,uuid,text); DROP FUNCTION contest_staff(uuid,text); DROP FUNCTION contest_excluded(uuid,text); DROP FUNCTION contest_problem_staff(uuid,text,timestamptz); DROP FUNCTION contest_setter(uuid,text); DROP TABLE contest_exclusions; ALTER TABLE problem_drafts DROP COLUMN scheduled_at, DROP COLUMN scheduled_draft, DROP COLUMN scheduled_version; DROP FUNCTION problem_tags_hidden(uuid); DROP FUNCTION notify_user_editorial() CASCADE; DROP TABLE contest_drafts; DROP TABLE registration_quotas; DROP TABLE creation_quotas; DROP FUNCTION remember_problem_publication() CASCADE; DROP FUNCTION featured_reveal_at(uuid); DROP TABLE featured_previews; DROP TABLE featured_slots,featured_applications,featured_schedule; ALTER TABLE problem_drafts DROP COLUMN ever_published; DROP FUNCTION content_image_access(uuid,text,text,boolean); DROP TABLE content_images; DROP TABLE notifications; DROP FUNCTION notify_problem_activity() CASCADE; DROP FUNCTION notify_first_accept() CASCADE; DROP FUNCTION can_manage_problem(uuid,text); DROP TABLE problem_tester_invitations; DROP TABLE problem_difficulty_votes; DROP TABLE problem_favorites; DROP TABLE code_runs; DROP TABLE test_files; DROP TABLE submissions; DROP TABLE contest_problems; DROP TABLE contest_participants; DROP TABLE contest_teams; DROP TABLE contests; DROP TABLE problem_testers; DROP TABLE blog_posts; DROP TABLE user_profiles; ALTER TABLE problem_drafts DROP COLUMN published_draft, DROP COLUMN published_version, DROP COLUMN published_at; DELETE FROM schema_migrations WHERE version>=2`); err != nil {
+	if _, err = store.Pool().Exec(ctx, `DROP TABLE publication_alerts; DROP TABLE account_suspensions; DROP INDEX submissions_plain_solvers,submissions_contest_solvers,submissions_problem_fastest,submissions_contest_fastest; DROP TABLE problem_folder_items,post_folder_items,content_folders; DROP TABLE contest_clarifications; DROP FUNCTION contest_clarification_manager(uuid,uuid,text); DROP FUNCTION submission_full_score(jsonb); DROP FUNCTION submission_cpu_time_ms(jsonb); DROP FUNCTION contest_onsite(contests,text); DROP FUNCTION contest_teammates(uuid,text); DROP TABLE contest_attempt_failures; DROP FUNCTION contest_freeze_at(contests); DROP FUNCTION can_manage_problem_directly(uuid,text); DROP TABLE contest_setter_invitations; DROP TABLE contest_setters; DROP FUNCTION contest_competitor(contests,text); DROP FUNCTION contest_submission_public(contests,timestamptz); DROP FUNCTION contest_results_final(contests); DROP FUNCTION contest_results_final_at(contests); DROP FUNCTION contest_problem_access(uuid,uuid,text); DROP FUNCTION contest_staff(uuid,text); DROP FUNCTION contest_excluded(uuid,text); DROP FUNCTION contest_problem_staff(uuid,text,timestamptz); DROP FUNCTION contest_setter(uuid,text); DROP TABLE contest_exclusions; ALTER TABLE problem_drafts DROP COLUMN scheduled_at, DROP COLUMN scheduled_draft, DROP COLUMN scheduled_version; DROP FUNCTION problem_tags_hidden(uuid); DROP FUNCTION notify_user_editorial() CASCADE; DROP TABLE contest_drafts; DROP TABLE registration_quotas; DROP TABLE creation_quotas; DROP FUNCTION remember_problem_publication() CASCADE; DROP FUNCTION featured_reveal_at(uuid); DROP TABLE featured_previews; DROP TABLE featured_slots,featured_applications,featured_schedule; ALTER TABLE problem_drafts DROP COLUMN ever_published; DROP FUNCTION content_image_access(uuid,text,text,boolean); DROP TABLE content_images; DROP TABLE notifications; DROP FUNCTION notify_problem_activity() CASCADE; DROP FUNCTION notify_first_accept() CASCADE; DROP FUNCTION can_manage_problem(uuid,text); DROP TABLE problem_tester_invitations; DROP TABLE problem_difficulty_votes; DROP TABLE problem_favorites; DROP TABLE code_runs; DROP TABLE test_files; DROP TABLE submissions; DROP TABLE contest_problems; DROP TABLE contest_participants; DROP TABLE contest_teams; DROP TABLE contests; DROP TABLE problem_testers; DROP TABLE blog_posts; DROP TABLE user_profiles; ALTER TABLE problem_drafts DROP COLUMN published_draft, DROP COLUMN published_version, DROP COLUMN published_at; DELETE FROM schema_migrations WHERE version>=2`); err != nil {
 		t.Fatal(err)
 	}
 	if err = store.Migrate(ctx); err != nil {

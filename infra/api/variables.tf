@@ -112,6 +112,24 @@ variable "operator_subjects" {
   default     = ""
 }
 
+variable "discord_public_key" {
+  description = "Hex public key of the Discord application whose commands suspend accounts. Empty, or anything but 64 hex digits, turns the commands off."
+  type        = string
+  default     = ""
+}
+
+variable "discord_guild_id" {
+  description = "ID of the operator's Discord server, the only one whose commands run."
+  type        = string
+  default     = ""
+}
+
+variable "discord_user_id" {
+  description = "ID of the operator's Discord account, the only one whose commands run."
+  type        = string
+  default     = ""
+}
+
 variable "judge_runtime_digest" {
   description = "Empty disables submissions. Set the tested Lightsail isolate runtime manifest digest to enable C++17."
   type        = string

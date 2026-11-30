@@ -7,14 +7,18 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	lambdasvc "github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"judge/api/internal/database"
+	"judge/api/internal/moderation"
 )
 
 func main() {
@@ -36,6 +40,13 @@ func main() {
 			panic("capacity configuration invalid")
 		}
 		b.capacity = &capacity{fleet: ec2Fleet{client: ec2.NewFromConfig(sdk), pool: os.Getenv("JUDGE_POOL")}, minParticipants: minimum}
+	}
+	if function := os.Getenv("PUBLICATION_ALERT_FUNCTION"); function != "" {
+		minutes := func(name string) time.Duration { return time.Duration(envCount(name)) * time.Minute }
+		b.alerts = lambdaAlerter{client: lambdasvc.NewFromConfig(sdk), function: function}
+		b.bursts = moderation.BurstConfig{AccountCount: envCount("PUBLICATION_ALERT_ACCOUNT_COUNT"), AccountWindow: minutes("PUBLICATION_ALERT_ACCOUNT_MINUTES"),
+			SiteCount: envCount("PUBLICATION_ALERT_SITE_COUNT"), SiteWindow: minutes("PUBLICATION_ALERT_SITE_MINUTES")}
+		b.siteURL = strings.TrimRight(os.Getenv("PUBLIC_SITE_URL"), "/")
 	}
 	lambda.Start(b.handle)
 }

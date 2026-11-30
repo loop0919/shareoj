@@ -368,6 +368,9 @@ GitHubのEnvironment `dev`を作成し、次のVariablesを設定する。
 | `TF_STATE_BUCKET` | bootstrapが作成したstate用バケット名 |
 | `GOOGLE_CLIENT_ID` | Google OAuthクライアントID。Googleを使わない場合は空 |
 | `OPERATOR_SUBJECTS` | 運営ユーザーのCognito subをカンマ区切りで指定。省略可 |
+| `DISCORD_PUBLIC_KEY` | アカウント停止のDiscordアプリの公開鍵。省略可。3つのDiscordの変数がそろったときだけ`POST /discord/interactions`を置く（[手順](../docs/moderation.md)） |
+| `DISCORD_GUILD_ID` | 運営者のDiscordサーバーのID。省略可 |
+| `DISCORD_USER_ID` | 運営者のDiscordユーザーID。省略可 |
 
 ローカルとCIは同じアカウント、東京リージョンのstateバケット、`judge/dev/api.tfstate`を使う。
 初回の自動デプロイ前にbootstrapとVariablesの設定を済ませる。

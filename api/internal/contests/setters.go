@@ -76,7 +76,7 @@ type setterTarget struct {
 
 // lockSetters reads the contest or, before publication, its draft. With lock it locks the row, so that joining,
 // leaving, removal, registration, saving and publication take turns. A draft may turn into its contest while the
-// lock waits, so the contest is read once more.
+// lock waits, so the contest is read once more. A hidden contest is missing, as it is for everyone.
 func lockSetters(ctx context.Context, tx pgx.Tx, id string, lock bool) (setterTarget, error) {
 	contestLock, draftLock := "", ""
 	if lock {
@@ -86,7 +86,7 @@ func lockSetters(ctx context.Context, tx pgx.Tx, id string, lock bool) (setterTa
 	var err error
 	for range 2 {
 		err = tx.QueryRow(ctx, `SELECT owner_id,title,true,COALESCE(contest_results_final_at(c)<=clock_timestamp(),false)
- FROM contests c WHERE id=$1`+contestLock, id).Scan(&t.owner, &t.title, &t.published, &t.final)
+ FROM contests c WHERE id=$1 AND hidden_at IS NULL`+contestLock, id).Scan(&t.owner, &t.title, &t.published, &t.final)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return t, err
 		}
