@@ -82,7 +82,7 @@ Discordのアプリの準備（配布の順序の3より前）:
 
 1. [Discord Developer Portal](https://discord.com/developers/applications)でアプリを作る。「General Information」の公開鍵（Public Key）と、アプリケーションIDを控える。
 2. 自分のDiscordサーバーのID、自分のDiscordユーザーIDを控える（Discordの開発者モードでIDをコピーできる）。
-3. GitHubのリポジトリ変数に次の3つを入れる。値はリポジトリに書かない。`infra/api`の変数`discord_public_key`、`discord_guild_id`、`discord_user_id`に渡る。3つがそろわないと`POST /discord/interactions`は置かれない。
+3. GitHubの`dev`環境の変数に次の3つを入れる（`gh variable set <変数> --env dev --body <値>`）。入れたあとの配布で反映される。値はリポジトリに書かない。`infra/api`の変数`discord_public_key`、`discord_guild_id`、`discord_user_id`に渡る。3つがそろわないと`POST /discord/interactions`は置かれない。
 
    | 変数 | 値 |
    | --- | --- |
