@@ -245,6 +245,12 @@ func TestSuspensionLeavesNoPublicTrace(t *testing.T) {
 			t.Errorf("after suspension: GET %s (%d) still shows %v", path, statuses[path], names)
 		}
 	}
+	// A route that lost its content answers as for a missing one, never with a server error.
+	for path, code := range statuses {
+		if code >= 500 {
+			t.Errorf("after suspension: GET %s answers %d", path, code)
+		}
+	}
 
 	// The standings keep mallory's row under the placeholder handle.
 	var rows []struct {
