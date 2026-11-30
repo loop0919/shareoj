@@ -1,7 +1,7 @@
 # 採点台のディスクを小さくする設計
 
 - 作成日: 2026-11-29
-- 状態: 実装済み、未配布（決定は[ADR 0050](../../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）
+- 状態: 実装済み、2026-12-01に移行済み（決定と移行の記録は[ADR 0050](../../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）
 - 前提: [ADR 0012](../../adr/0012-run-judge-on-ec2-pool.md)の採点台と、[ADR 0039](../../adr/0039-switch-judge-environments-by-request-lanes.md)の`judge/rollout.py rolling`の上に作る
 
 ## 目的

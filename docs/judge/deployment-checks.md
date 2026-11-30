@@ -651,8 +651,23 @@ user-dataやインストーラーが作らないものがあれば、差し替�
 | 差し替えた台がSSMに戻らない | `EC2 pool hosts did not come online in SSM`。再開しても、全台の起動待ちで同じように止まる。user-dataがSSMエージェントを設定する前に失敗している | `reimage-redo`でその台の差し替えをやり直す |
 | `reimage-check-*`が通らず、台の上では直せない（cloud-initの失敗など） | `reimage-check-first did not finish`など | `reimage-redo`でその台の差し替えをやり直す |
 | `reimage-check-*`か`reimage-agent-*`が失敗し、台の上で直せる | 再開しても同じ結果を回収するだけである | 台のログで原因を調べて直し、そのディレクトリを退避してから再開する（[SSM処理そのものの失敗](#バックアップと失敗時の操作)と同じ） |
+| 差し替えた台のsmokeが、時間切れで不合格になる。やり直すたびに項目が違う | `smoke.log`の不合格が、TLEかコンパイルの時間切れだけである。起動し直した台が、混んだ物理ホストに載っている | 下の計測で確かめる。横取りが多ければ、ワーカーが止まっている台に限り、`aws ec2 stop-instances`と`start-instances`で起動し直して別のホストへ移し、測り直してから、`verify-first/`か`verify-rest/`を退避して再開する。採点中の台は止めない |
 | 最初のburstのタグが公開中のdigestでない | `prepare the burst by an ordinary rollout` | `state.json`に`alarm_actions`がなければ、アラームもburstも変えていない。そのまま差し替えのない配布を先に行う。あれば、[切り替え前に中止する](#切り替え前に中止する)で戻してから行う |
 
+- CPUの横取り（steal）は、台の上でCPUを使い続けて測る。SSMで次を実行する。3分で終わり、1回の時間の中央値と、横取りされた時間の合計を出す。2026-12-01の移行では、混んだホストの台が中央値1.20秒で合計13.7秒、ほかの台が1.0秒前後で合計1〜3秒だった。横取りされた時間は採点のCPU時間に上乗せされるので、上限に近いsmokeの項目が落ちる。
+  ```sh
+  python3 - <<'PY'
+  import time
+  def steal(): return int(open('/proc/stat').readline().split()[8])
+  end, rows = time.time() + 170, []
+  while time.time() < end:
+      before, started, x = steal(), time.perf_counter(), 0
+      for i in range(5_000_000): x += i * i % 7
+      rows.append((time.perf_counter() - started, (steal() - before) / 100))
+  times = sorted(row[0] for row in rows)
+  print(f'median {times[len(times) // 2]:.2f}s max {times[-1]:.2f}s steal {sum(row[1] for row in rows):.1f}s')
+  PY
+  ```
 - `reimage-plan`で止まったら、実行ディレクトリの`reimage.tfplan`を読み、採点台に出た変更を調べる。`-chdir`の後の相対パスは`infra/judge`から数えるので、絶対パスで渡す。Terraformはルートボリュームの大きさを無視するので、出ているのはそれ以外の変更である。
   ```sh
   terraform -chdir=infra/judge show "$PWD/$JUDGE_RELEASE_RUN/reimage.tfplan"

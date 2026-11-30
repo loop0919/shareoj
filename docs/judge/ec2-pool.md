@@ -291,5 +291,5 @@ EBSは台を動かしたまま広げられるが、小さくはできない。
 月額はAWSの公開料金（東京）で約24 USDと見込む。
 primaryのSavings Plans約12.5 USD、ディスク（gp3で34 GiB × 3台）約9.8 USD、burstの稼働（毎週4時間）約2.0 USDの合計である。
 停止中の台もディスク代はかかる。
-ディスクは`reimage`を付けた`rolling`で60 GiBから34 GiBへ移す（[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）。
-移すまでは60 GiB × 3台で約17.3 USD、合計約32 USDである。
+ディスクは2026-12-01に、`reimage`を付けた`rolling`で60 GiBから34 GiBへ移した（[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）。
+それまでは60 GiB × 3台で約17.3 USD、合計約32 USDだった。
