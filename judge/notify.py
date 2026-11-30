@@ -58,17 +58,32 @@ def send(webhook, payload):
             raise RuntimeError('Discord delivery failed') from None
 
 
-def handler(event, context):
+def webhook_url():
     import boto3
+    webhook = boto3.client('secretsmanager').get_secret_value(SecretId=os.environ['WEBHOOK_SECRET_ARN'])['SecretString'].strip()
+    if os.environ.get('WEBHOOK_SECRET_KEY'):
+        webhook = json.loads(webhook)[os.environ['WEBHOOK_SECRET_KEY']].strip()
+    return webhook
+
+
+def message(content):
+    return {'content': f"[{os.environ['ENVIRONMENT']}] {content}"[:1900], 'allowed_mentions': {'parse': []}}
+
+
+def handler(event, context):
     try:
-        webhook = boto3.client('secretsmanager').get_secret_value(SecretId=os.environ['WEBHOOK_SECRET_ARN'])['SecretString'].strip()
-        if os.environ.get('WEBHOOK_SECRET_KEY'):
-            webhook = json.loads(webhook)[os.environ['WEBHOOK_SECRET_KEY']].strip()
+        if 'Records' not in event:
+            # Direct invocation by the bridge: exactly {"kind": "message", "content": "..."}.
+            if set(event) != {'kind', 'content'} or event['kind'] != 'message' or not isinstance(event['content'], str):
+                raise ValueError('invalid message event')
+            send(webhook_url(), message(event['content']))
+            return
+        webhook = webhook_url()
         for record in event['Records']:
             alarm = json.loads(record['Sns']['Message'])
             if alarm['NewStateValue'] in ('ALARM', 'OK'):
                 send(webhook, notification(alarm))
     except Exception:
         # SDK/urllib exceptions can contain URLs and credentials. Lambda retries
-        # and eventually writes the original SNS event (no webhook) to its DLQ.
+        # and eventually writes the original event (no webhook) to its DLQ.
         raise RuntimeError('alert delivery failed; inspect notification DLQ and configuration') from None

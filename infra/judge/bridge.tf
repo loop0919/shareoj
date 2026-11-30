@@ -16,6 +16,7 @@ resource "aws_iam_role_policy" "bridge" {
     Statement = [
       { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.bridge.arn}:*" },
       { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = var.database.secret_arn },
+      { Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = aws_lambda_function.notify.arn },
       { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.jobs.arn}/jobs/*" },
       { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = [aws_sqs_queue.queue["requests"].arn, aws_sqs_queue.queue["requests-b"].arn] },
       { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.queue["results"].arn },
@@ -72,6 +73,13 @@ resource "aws_lambda_function" "bridge" {
       JUDGE_CAPACITY_ENABLED        = tostring(var.capacity_enabled)
       JUDGE_POOL                    = local.name
       JUDGE_BURST_MIN_PARTICIPANTS  = tostring(var.burst_min_participants)
+
+      PUBLICATION_ALERT_FUNCTION        = aws_lambda_function.notify.function_name
+      PUBLICATION_ALERT_ACCOUNT_COUNT   = tostring(var.publication_alert_account_count)
+      PUBLICATION_ALERT_ACCOUNT_MINUTES = tostring(var.publication_alert_account_minutes)
+      PUBLICATION_ALERT_SITE_COUNT      = tostring(var.publication_alert_site_count)
+      PUBLICATION_ALERT_SITE_MINUTES    = tostring(var.publication_alert_site_minutes)
+      PUBLIC_SITE_URL                   = var.public_site_url
     }
   }
   lifecycle {

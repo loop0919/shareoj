@@ -7,8 +7,10 @@ import (
 	"image/png"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
+	"judge/api/internal/database"
 	"judge/api/internal/profiles"
 )
 
@@ -90,7 +92,11 @@ func (p profileHandler) profile(w http.ResponseWriter, r *http.Request, owner st
 		return
 	}
 	result, err := p.Profiles.Save(r.Context(), owner, input.Handle, avatar, input.Version, input.Accounts)
+	var limited *database.HandleChangeError
 	switch {
+	case errors.As(err, &limited):
+		w.Header().Set("Retry-After", strconv.Itoa(limited.RetryAfter))
+		authError(w, http.StatusTooManyRequests, "handle_change_limit")
 	case errors.Is(err, profiles.ErrHandleTaken):
 		authError(w, 409, "handle_taken")
 	case errors.Is(err, profiles.ErrConflict):

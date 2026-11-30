@@ -72,6 +72,20 @@ SNSからLambdaへの配信失敗も同じDLQへ入る。
 Discord自体の障害は同じDiscord経路では通知できないため、DLQとLambda ErrorsをAWSコンソールで確認する。
 配信はat-least-onceで、再試行時に同じ通知が重複する場合がある。
 
+## 公開の急増の通知
+
+短い時間に問題・記事・コンテストが続けて公開されたときの通知も、同じチャンネルへ届く。
+bridgeの1分ごとの定期処理が数え、既存の通知Lambdaを直接呼んで送る。SNSは通らない。
+条件は`infra/judge`の`publication_alert_*`と`public_site_url`で設定し、0にした検出は止まる（[手順](../moderation.md#公開の急増の通知)）。
+
+届かないときは、次を順に見る。
+
+- 設定: 件数と時間がどちらも0より大きいか。`public_site_url`が空でないか。
+- ジャッジの配布で、1分ごとの定期処理を止めていないか。止めている間は検出も止まる。
+- `/aws/lambda/judge-dev-judge-bridge`の`publication_watch_failed`。`stage`が`query`なら検出のDB読み取りか知らせた記録の書き込み、`alert`なら通知Lambdaの呼び出しの失敗である。`alert`の急増は次の1分ごとの処理で送り直す。続けて`unmark`も出たら、送り直すための記録の取り消しも失敗しており、その急増は1時間たつまで知らせない。1回の検出は10秒で打ち切る。
+- `/aws/lambda/judge-dev-judge-notify`のログと、`judge-dev-judge-notification-dead`。
+- 同じアカウントとサイト全体の通知は、それぞれ1時間に1回までである。
+
 ## 初回設定と更新
 
 `make -C api package-judge`でbridgeと通知Lambdaを構築する。

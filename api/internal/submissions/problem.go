@@ -15,6 +15,9 @@ const (
 	ScopeTeam Scope = "team"
 )
 
+// submitterActive leaves out what a suspended account submitted. The array is evaluated once per query.
+const submitterActive = ` AND submissions.owner_id<>ALL(ARRAY(SELECT s.owner_id FROM account_suspensions s WHERE s.lifted_at IS NULL))`
+
 // Staff can review ordinary draft submissions from the contest problem page.
 // Public views still hide draft runs, and contest submissions follow contestSubmissionVisible in their own contest
 // (c.id), since $2 may be empty.
@@ -37,7 +40,7 @@ var problemSubmissionVisible = `problem_id=$1 AND ($2='' OR contest_id=NULLIF($2
   OR EXISTS(SELECT 1 FROM contests c WHERE c.id=contest_id AND ` + contestSubmissionVisible("c.id") + `)
  )))
  AND (NOT $6 OR (contest_id=NULLIF($2,'')::uuid AND submissions.owner_id IN (` + onsiteParticipants("NULLIF($2,'')::uuid") + `)))
- AND (owner_id=$3 OR can_manage_problem(problem_id,$3) OR COALESCE(featured_reveal_at(problem_id),'-infinity')<=statement_timestamp())`
+ AND (owner_id=$3 OR can_manage_problem(problem_id,$3) OR COALESCE(featured_reveal_at(problem_id),'-infinity')<=statement_timestamp())` + submitterActive
 
 func (s *Store) problemSubmissionsAccess(ctx context.Context, problemID, contestID, viewer string, scope Scope) error {
 	var allowed bool

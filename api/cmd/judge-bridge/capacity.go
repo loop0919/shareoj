@@ -229,10 +229,11 @@ func loadDemand(ctx context.Context, db *pgxpool.Pool, minParticipants int) (dem
 		return d, err
 	}
 	d.Waiting = time.Duration(waiting * float64(time.Second))
-	// Windows open 30 minutes early and cover at most the first 3 hours, when submissions peak.
+	// Windows open 30 minutes early and cover at most the first 3 hours, when submissions peak. A hidden contest takes
+	// no submissions and opens none.
 	rows, err := db.Query(ctx, `SELECT c.starts_at-interval '30 minutes', LEAST(c.ends_at, c.starts_at+interval '3 hours')+interval '15 minutes'
   FROM contests c
-  WHERE c.starts_at <= $1::timestamptz+interval '30 minutes' AND c.starts_at > $1::timestamptz-interval '48 hours'
+  WHERE c.starts_at <= $1::timestamptz+interval '30 minutes' AND c.starts_at > $1::timestamptz-interval '48 hours' AND c.hidden_at IS NULL
     AND (SELECT COUNT(*) FROM contest_participants p WHERE p.contest_id=c.id) >= $2
   ORDER BY 1, 2`, d.Now, minParticipants)
 	if err != nil {

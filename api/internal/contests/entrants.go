@@ -9,10 +9,10 @@ import (
 )
 
 // Venue returns the onsite division and its passphrase to a setter. Testers and problem authors are staff but never
-// see the passphrase (ADR 0024).
+// see the passphrase (ADR 0024). Like RotatePassphrase, it finds no hidden contest, which is gone for everyone.
 func (s *Store) Venue(ctx context.Context, id, actor string) (Venue, error) {
 	var v Venue
-	err := s.Pool.QueryRow(ctx, `SELECT onsite_division,onsite_passphrase FROM contests WHERE id=$1 AND contest_setter(id,$2)`, id, actor).Scan(&v.OnsiteDivision, &v.Passphrase)
+	err := s.Pool.QueryRow(ctx, `SELECT onsite_division,onsite_passphrase FROM contests WHERE id=$1 AND hidden_at IS NULL AND contest_setter(id,$2)`, id, actor).Scan(&v.OnsiteDivision, &v.Passphrase)
 	return v, err
 }
 
@@ -26,7 +26,7 @@ func (s *Store) RotatePassphrase(ctx context.Context, id, actor, passphrase stri
 	defer func() { _ = tx.Rollback(ctx) }()
 	// The lock orders the change against joining, which reads the passphrase under a share lock.
 	var locked string
-	if err = tx.QueryRow(ctx, `SELECT id FROM contests WHERE id=$1 FOR NO KEY UPDATE`, id).Scan(&locked); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT id FROM contests WHERE id=$1 AND hidden_at IS NULL FOR NO KEY UPDATE`, id).Scan(&locked); err != nil {
 		return Venue{}, err
 	}
 	var setter, division, ended bool

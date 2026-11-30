@@ -197,9 +197,10 @@ func (s *Store) Editorials(ctx context.Context, problemID string) ([]Editorial, 
 	return s.editorials(ctx, `$1::uuid`, problemID)
 }
 
-// ContestEditorials lists the published posts for the problems of an ended contest.
+// ContestEditorials lists the published posts for the problems of an ended contest. A hidden contest lists none, as
+// one that does not exist.
 func (s *Store) ContestEditorials(ctx context.Context, contestID string) ([]Editorial, error) {
-	return s.editorials(ctx, `SELECT cp.problem_id FROM contest_problems cp JOIN contests c ON c.id=cp.contest_id WHERE c.id=$1 AND statement_timestamp()>=c.ends_at`, contestID)
+	return s.editorials(ctx, `SELECT cp.problem_id FROM contest_problems cp JOIN contests c ON c.id=cp.contest_id WHERE c.id=$1 AND c.hidden_at IS NULL AND statement_timestamp()>=c.ends_at`, contestID)
 }
 
 func (s *Store) editorials(ctx context.Context, problems, arg string) ([]Editorial, error) {

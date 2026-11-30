@@ -273,6 +273,9 @@ func TestCapacityRunsOnlyOnScheduleAndReadsDemand(t *testing.T) {
 	contest("aaaaaaaa-0000-4000-8000-000000000001", "10 minutes", "2 hours", 10)
 	contest("aaaaaaaa-0000-4000-8000-000000000002", "10 minutes", "5 hours", 9)
 	contest("aaaaaaaa-0000-4000-8000-000000000003", "50 minutes", "5 hours", 10)
+	// A hidden contest takes no submissions, so it holds no hosts.
+	contest("aaaaaaaa-0000-4000-8000-000000000004", "10 minutes", "5 hours", 10)
+	exec(`UPDATE contests SET hidden_at=clock_timestamp() WHERE id='aaaaaaaa-0000-4000-8000-000000000004'`)
 	submission := func(id, status, dispatched string) {
 		exec(`INSERT INTO submissions(id,owner_id,problem_id,problem_version,problem_title,runtime,source,job,judge_attempt,status,dispatched_at)
  VALUES ($1,'user1',$1,1,'test','cpp17-isolate','source','{}',gen_random_uuid(),$2,clock_timestamp()-$3::interval)`, id, status, dispatched)

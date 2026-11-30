@@ -57,3 +57,4 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0046](0046-sort-and-filter-submission-lists.md) | Accepted（Chromium以外のブラウザーと、本番でのマイグレーションの所要時間と、公開後の本番での応答時間は未確認） | 提出一覧に、並び替えと絞り込みのパネルを足す |
 | [0047](0047-announce-submission-results-on-open-pages.md) | Accepted（Chromium以外のブラウザーと、公開後の本番での動作は未確認） | 提出の結果を、開いている画面のトーストとブラウザ通知で知らせる |
 | [0048](0048-show-contest-start-and-end-as-toasts.md) | Accepted（Chromium以外のブラウザーと、公開後の本番での動作は未確認） | コンテストの開始と終了を、ブラウザ通知を受け取らない画面にはトーストで知らせる |
+| [0049](0049-suspend-accounts-from-discord.md) | Accepted（公開後の本番での動作は未確認） | 運営者がDiscordからアカウントを停止し、公開の急増を通知する |

@@ -195,15 +195,32 @@ createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = JSON.parse(raw)
-    if (path === '/auth/refresh' && body.refresh_token !== 'valid-refresh') {
+    // A suspended account still logs in and refreshes; only the calls made with its token are refused.
+    if (path === '/auth/refresh' && body.refresh_token === 'suspended-refresh') {
+      busyHits.set('refresh-suspended', (busyHits.get('refresh-suspended') ?? 0) + 1)
+      res.end(JSON.stringify({ access_token: 'suspended-access', expires_in: 3600 }))
+    } else if (path === '/auth/login' && body.password === 'wrong-password') {
+      res.writeHead(401).end(JSON.stringify({ error: 'invalid_credentials' }))
+    } else if (path === '/auth/login' && body.username === 'suspended@example.com') {
+      res.end(JSON.stringify({ access_token: 'suspended-access', expires_in: 3600, refresh_token: 'suspended-refresh' }))
+    } else if (path === '/auth/refresh' && body.refresh_token !== 'valid-refresh') {
       res.writeHead(body.refresh_token === 'unavailable' ? 503 : 401).end('{}')
     } else res.end(JSON.stringify({ access_token: 'valid-access', expires_in: 3600, ...(path === '/auth/login' ? { refresh_token: 'valid-refresh' } : {}) }))
   }
   else if (path === '/auth/me' || path.startsWith('/my/')) {
+    if (req.headers.authorization === 'Bearer suspended-access') return res.writeHead(401).end(JSON.stringify({ error: 'account_suspended' }))
     if (req.headers.authorization !== 'Bearer valid-access') return res.writeHead(401).end('{}')
     if (path === '/auth/me') return res.end(JSON.stringify({ id: 'session-user' }))
     if (path.startsWith('/my/images/')) return res.setHeader('Content-Type', 'image/png').end(Buffer.concat([pngHeader, Buffer.from('private')]))
     if (path === '/my/public-problems') return problemList(req, res, true)
+    if (path === '/my/profile' && req.method === 'PUT') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      if (JSON.parse(raw || '{}').handle === 'limited') {
+        res.setHeader('Retry-After', '9000')
+        return res.writeHead(429).end(JSON.stringify({ error: 'handle_change_limit' }))
+      }
+    }
     if (path === '/my/profile') return res.end(JSON.stringify({ profile: { handle: 'alice', avatar: '', version: 1, createdAt: '2026-09-10T00:00:00Z' } }))
     if (req.method === 'PUT' && /^\/my\/(problems|contests|posts)\/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa$/.test(path)) {
       res.setHeader('Retry-After', '7200')

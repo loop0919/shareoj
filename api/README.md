@@ -409,6 +409,11 @@ Lambda用バイナリでは、ビルド時に`CGO_ENABLED=0`と対象アーキ�
 更新時は取得した `version` を指定する。
 `handle` は小文字に正規化し、英字で始まる3〜20文字の英小文字・数字・アンダースコアに制限する。
 重複は `409 handle_taken`、古い更新番号は `409 profile_conflict` となる。
+ユーザーIDを変えた保存は、24時間に3回までで、8時間に1回ぶん戻る。
+最初の登録と、アイコンや外部サービスのアカウントだけの変更は数えない。
+使用中のユーザーIDや更新番号の不一致など、ほかの理由で失敗する保存も数えない。
+上限では `429 handle_change_limit` を返し、`Retry-After` に待つ秒数を入れる。
+停止中のアカウントの元のユーザーIDはほかの人が取れず、`409 handle_taken` になる。
 `avatar` は空文字かPNGのdata URLを受け取り、最大256×256px・180,000文字に制限して、サーバーで再エンコードする。
 元画像や任意URL・SVGは保存しない。
 リクエスト全体は200KiBまでで、所有者はアクセストークンの `sub` から決定する。
@@ -423,12 +428,39 @@ Lambda用バイナリでは、ビルド時に`CGO_ENABLED=0`と対象アーキ�
 - `POST /my/password`：`{"current":"...","proposed":"..."}`を受け取り、Cognitoの`ChangePassword`でパスワードを変更して204を返す。現在のパスワードの誤りは`400 incorrect_password`、パスワードの条件違反は`400 invalid_password`、Googleのユーザーは`409 password_unavailable`、試行回数の超過は429とする。
 - `DELETE /my/account`：確認として`{"handle":"現在のユーザーID"}`を受け取り、[ADR 0016](../docs/adr/0016-anonymize-deleted-accounts.md)に従ってアカウントを削除し、204を返す。ユーザーIDが違えば`400 confirmation_mismatch`、共同作成者のいない結果確定していない自分のコンテスト（凍結のあるコンテストでは結果の公開まで）があるか、終了していないコンテストに自分の未公開の問題が入っていれば`409 account_has_active_contest`とする。
 - [ADR 0022](../docs/adr/0022-share-contests-among-setters.md)に従い、共同作成者の削除は共同作成者から抜けたものとして扱う。
-  オーナーの結果確定していないコンテストと下書きのうち、共同作成者のいるものは、最も早く加わった共同作成者にオーナーを移す。
+  オーナーの結果確定していないコンテストと下書きのうち、共同作成者のいるものは、最も早く加わった共同作成者にオーナーを移す。停止中の共同作成者には移さず、ほかにいなければ共同作成者のいないものと同じに扱う。
 - 削除では、公開していない問題・記事・コンテストの下書き、公開済みの問題・記事の未公開の編集内容、お気に入り、マイページのフォルダと振り分け、自分宛ての通知、残るコンテンツから参照されない画像を消す。公開済みの問題・記事、終了したコンテスト、提出、開始したコンテストの参加登録とチームの所属、難易度の投票、テスターの担当は残す。開始前のコンテストの参加登録とチームの所属は外す（[ADR 0024](../docs/adr/0024-team-and-onsite-participation.md)）。
 - プロフィールの行は残し、ユーザーIDを`deleted_`で始まる値に置き換え、アイコンと外部アカウントを消して`deleted_at`を記録する。Cognitoのユーザーは`AdminDeleteUser`で削除し、失敗した場合はDBの変更も取り消す。
 - Cognitoのアクセストークンは期限まで有効なため、削除済みアカウントのトークンはすべての認証付きAPIで`401 account_deleted`とする。
+- 運営者が停止したアカウントのトークンは、同じくすべての認証付きAPIで`401 account_suspended`とする（下の「アカウントの停止」）。
 - `AdminGetUser`と`AdminDeleteUser`は、APIのLambdaロールの権限（`infra/api/main.tf`の`cognito_users`）で呼ぶ。Googleでログインしたトークンには、トークンで呼ぶ操作に必要なスコープがないためである。
 - 配布時は、APIを切り替える前に`terraform apply`でこの権限を追加し、マイグレーション`026_account_deletion.sql`を適用する。
+
+### アカウントの停止
+
+運営者が[ADR 0049](../docs/adr/0049-suspend-accounts-from-discord.md)に従ってアカウントを停止する。
+停止したアカウントのプロフィールは退会と同じ形（`deleted_`で始まるユーザーID、公開のユーザーページとアイコンは404）になり、公開中の問題と記事は非公開、自分がオーナーのコンテストは隠した状態（`hidden_at`）になる。
+隠したコンテストは、一覧に出ず、詳細・問題・順位表・提出一覧・質問のAPIが共同作成者にも404を返す。
+停止したアカウントの提出は、公開の提出一覧と提出の詳細から外れる。順位表の行は残り、提出へのリンクだけが外れる。
+停止している間に共同作成者がそのアカウントの下書きのコンテストを公開すると、コンテストは隠した状態で作られる。
+停止は取り消せる。取り消すとプロフィールと隠したコンテストと提出の表示が戻り、問題と記事は非公開のまま残る。
+
+運営者用のAPIは`OPERATOR_SUBJECTS`に入っているアカウントだけが呼べる。ほかの人には`404 not_found`を返す。
+`target`はユーザーID、またはユーザーページ・問題・記事・コンテスト・コンテストの問題のURLである。提出と提出の一覧のURLは`target_not_found`になる。
+
+- `GET /my/moderation/targets?target=…`：対象のアカウントと、停止で非公開になる問題・記事・コンテストの件数、提出の件数、いま有効な停止の番号を返す。
+- `GET /my/moderation/suspensions`：有効な停止を新しい順に返す。
+- `POST /my/moderation/suspensions`：`{"target":"…"}`を受け取り、停止して通し番号を返す。すでに停止していれば、そのあとに公開された問題・記事・コンテストを非公開にし、`already`を真にして、今回非公開にした件数を返す。
+- `DELETE /my/moderation/suspensions/{number}`：停止を取り消す。取り消し済みなら`already`が真になる。
+
+エラーは`target_not_found`（404）、`target_is_operator`（409）、`suspension_not_found`（404）、`handle_taken`（409、元のユーザーIDがほかの人に使われていて取り消せない）である。
+ターミナルからは`bun scripts/moderation.mjs show|ban|unban|list`で呼ぶ。`SHAREOJ_API_URL`と`SHAREOJ_ACCESS_TOKEN`、または`shareoj login`の保存済みトークンを使う。
+
+`POST /discord/interactions`は、運営者のDiscordのスラッシュコマンド（`/ban`、`/unban`）の受け口で、公開のAPI仕様書には載せない。
+署名が合わない、または署名がない要求は401、JSONでない本文は400、16 KiBを超える本文は413を返す。
+設定したサーバーとユーザー以外からの要求と、DMからの要求は、実行せずに「権限がありません。」と返す。
+環境変数`DISCORD_PUBLIC_KEY`、`DISCORD_GUILD_ID`、`DISCORD_USER_ID`（Terraformの`discord_public_key`、`discord_guild_id`、`discord_user_id`）の3つがそろったときだけ、このルートを置く。
+手順は[アカウントの停止と公開の急増の通知](../docs/moderation.md)にある。
 
 マイグレーションは `internal/database` にまとめ、バージョン2で `user_profiles` を追加した。
 既存DBは `go run ./cmd/migrate` で更新する。

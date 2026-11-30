@@ -39,7 +39,8 @@ export default defineEventHandler(async event => {
     // A Location header must be ASCII, so encode what loginDestination lets through; an existing %xx stays as is.
     const destination = new URL(next, 'http://x')
     return sendRedirect(event, destination.pathname + destination.search + destination.hash, 303)
-  } catch {
+  } catch (error) {
+    if ((error as { data?: { code?: string } }).data?.code === 'account_suspended') return sendRedirect(event, '/login?suspended=1', 303)
     return sendRedirect(event, '/login?socialError=failed', 303)
   }
 })
