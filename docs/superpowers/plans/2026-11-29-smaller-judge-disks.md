@@ -482,14 +482,14 @@ Expected: どちらも成功
 ### Task 10: 文書
 
 **Files:**
-- Create: `docs/adr/0049-keep-one-runtime-tree-and-reimage-hosts.md`
+- Create: `docs/adr/0050-keep-one-runtime-tree-and-reimage-hosts.md`
 - Modify: `docs/adr/README.md`、`docs/adr/0012-run-judge-on-ec2-pool.md`（状態の行）、`docs/judge/ec2-pool.md`、`docs/judge/deployment-checks.md`、`docs/judge/runtime-rollout.md`
 
-- [ ] **Step 1: ADR 0049を書く**
+- [ ] **Step 1: ADR 0050を書く**
 
 状態は「Accepted（実装済み、未配布）」。決定は2つ：台に旧ツリーを残さずS3に直前の版を残すこと、ルートボリュームを差し替えて台を作り直すこと。採用しなかった方法（共有ストレージ、別ボリューム、burstのスナップショット、32 GiB）と、影響（費用が月約7.5 USD減ること、`platform`の通知が1回出ること、旧版へ戻す元がS3になること）を、設計書から写す。実測値（2026-11-29）を根拠に書く。
 
-- [ ] **Step 2: ADR 0012の状態の行に、ディスクの大きさと費用をADR 0049で一部変更したことを書き、`docs/adr/README.md`の一覧に足す**
+- [ ] **Step 2: ADR 0012の状態の行に、ディスクの大きさと費用をADR 0050で一部変更したことを書き、`docs/adr/README.md`の一覧に足す**
 
 - [ ] **Step 3: `docs/judge/ec2-pool.md`を直す**
 

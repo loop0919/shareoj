@@ -77,7 +77,7 @@ RUNTIME_ARCHIVE=.build/runtime-adr0010.tar.gz bash judge/build-assets.sh
 リリース（`worker.tar.gz`）はランタイムのアーカイブを含まず、そのSHA-256と展開後のバイト数（`runtime-archive.sha256`と`runtime-tree-bytes`）を持つ。
 アーカイブはジョブ用バケットの`runtimes/<SHA-256>/runtime.tar.gz`に置く（[配布と検証の定型コマンド](deployment-checks.md#設定の同期と受付再開)）。
 台のインストーラー（`judge/deploy/install-runtime.sh`）は、ランタイムを次のように入れる。
-台には旧ツリーを残さない（[ADR 0049](../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)）。
+台には旧ツリーを残さない（[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）。
 
 1. 台の`/opt/judge/assets/runtime-archive.sha256`がリリースの持つ値と同じで、`/opt/judge-runtimes`があれば、ランタイムには触らない。アーカイブも取らない。
 2. 違えば、空き容量を確かめる。いまの空きと消すものの大きさの和が、展開後のバイト数＋2 GiBに足りなければ、何も消さずに失敗する。

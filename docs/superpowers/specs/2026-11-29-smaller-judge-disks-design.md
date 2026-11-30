@@ -1,7 +1,7 @@
 # 採点台のディスクを小さくする設計
 
 - 作成日: 2026-11-29
-- 状態: 実装済み、未配布（決定は[ADR 0049](../../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)）
+- 状態: 実装済み、未配布（決定は[ADR 0050](../../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）
 - 前提: [ADR 0012](../../adr/0012-run-judge-on-ec2-pool.md)の採点台と、[ADR 0039](../../adr/0039-switch-judge-environments-by-request-lanes.md)の`judge/rollout.py rolling`の上に作る
 
 ## 目的
@@ -267,7 +267,7 @@ EBSは動かしたまま広げられる。3台を1 GiB広げると、月約0.29 
 
 ## 残す文書
 
-- 新しいADR（番号は0049。0038は未取り込みのブランチが使っている）。決定は「台に旧ツリーを残さない」と「ルートボリュームを差し替えて台を作り直す」の2つである。
+- 新しいADR（番号は0050。配布の前に0049から付け直した。0038は未取り込みのブランチが使っている）。決定は「台に旧ツリーを残さない」と「ルートボリュームを差し替えて台を作り直す」の2つである。
 - ADR 0012の状態の行に、ディスクの大きさと費用を一部変更したことを書く。
 - `docs/judge/ec2-pool.md`の、ディスクの大きさの根拠、費用、監視エージェントの導入、ディスクを広げる手順。
 - `docs/judge/deployment-checks.md`の、`reimage`を付けた`rolling`の手順と失敗時の操作。

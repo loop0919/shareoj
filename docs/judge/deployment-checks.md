@@ -523,7 +523,7 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
 ### ルートボリュームを差し替える
 
 `rollout.json`に`reimage`があると、`rolling`は各台のルートボリュームを、Ubuntu 24.04の最新AMIから作ったボリュームに差し替える。
-60 GiBの台を34 GiBへ移すために使う（[ADR 0049](../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)）。
+60 GiBの台を34 GiBへ移すために使う（[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）。
 インスタンスID、台の名前、タグ、アラームは変わらない。
 `reimage`がなければ、`rolling`はこれまでと同じである。
 `run`、`prepare`、`finish`は、`reimage`のある設定を、何もする前に拒む。
@@ -555,7 +555,7 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
    }
    ```
 
-- 移行は、ADR 0049の変更を取り込んだ後の最初の`rolling`として行う。3台が同じAMIから作り直され、以後は同じ履歴を持つ。
+- 移行は、ADR 0050の変更を取り込んだ後の最初の`rolling`として行う。3台が同じAMIから作り直され、以後は同じ履歴を持つ。
 - `reimage`では、`pool`、`release`、`runtime_archive`のどれも省けない。ランタイムのアーカイブがS3にあっても、`runtime_archive`が要る。
 - `volume_size`は30から200までの整数（GiB）にする。いまのボリュームより大きいと、その台の差し替えで止まる。同じ大きさの台は差し替えない。
 - `cloudwatch_agent.key`は`agents/<SHA-256>/amazon-cloudwatch-agent.deb`の形にし、`sha256`はキーの中の値と同じにする。

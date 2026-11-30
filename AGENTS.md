@@ -35,7 +35,7 @@ Rules:
 - `switchWatch: "interrupted"`で`passed`になった`rolling`は切り替えを測っていない。待ちが10秒以内だったとは報告しない。
 - `rolling`の`status: unchanged`は、digestが変わらず何も配っていない状態である。配布したとは報告しない。
 - 新しい環境が壊れていたときは、旧ワーカーを止める前に限り`judge/rollout.py rolling-revert`で戻す。手でbridgeやAPIを戻さない。`status: reverted`になるまで再開する。
-- `reimage`のある`rolling`が止まったときは、レーンを切り替える前なら`judge/rollout.py reimage-restore`で、切り替えた後で旧ワーカーを止める前なら`rolling-revert`で戻す。
+- `reimage`のある`rolling`が止まったときは、原因を直して同じコマンドで再開する。諦めるときは、レーンを切り替える前なら`judge/rollout.py reimage-restore`で、切り替えた後で旧ワーカーを止める前なら`rolling-revert`で戻す。
 - 差し替えに失敗した台は`judge/rollout.py reimage-redo`でやり直す。手でボリュームを付け替えたり消したりしない。
 - `reimage-restore`の`status: restored`は、差し替えをやめて元のボリュームへ戻した状態である。配布したとは報告しない。
 - 要求のDLQからレーンへ再送しない。

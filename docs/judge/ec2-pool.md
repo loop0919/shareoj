@@ -177,7 +177,7 @@ EC2の台はカーネルがLightsailと異なるため、新しいruntime digest
 2026年9月時点のランタイムは展開後に約20 GBある。
 当時のインストーラーは、更新のたびに現行ツリー、アーカイブ、展開中のツリーを同時に置いて約50 GBを使ったので、台を60 GBで作った。
 いまのインストーラーは旧ツリーを消してから展開するので、更新中も「OS＋ツリー1つ」に収まる。
-`worker_volume_size`の既定値は34 GiBで、根拠にした2026-11-29の実測値は[ADR 0049](../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)にある。
+`worker_volume_size`の既定値は34 GiBで、根拠にした2026-11-29の実測値は[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)にある。
 
 代表的な提出をLightsailとEC2で繰り返し実行し、CPU時間の中央値とばらつきを比べる。
 この比較のための専用ツールはまだない。
@@ -291,5 +291,5 @@ EBSは台を動かしたまま広げられるが、小さくはできない。
 月額はAWSの公開料金（東京）で約24 USDと見込む。
 primaryのSavings Plans約12.5 USD、ディスク（gp3で34 GiB × 3台）約9.8 USD、burstの稼働（毎週4時間）約2.0 USDの合計である。
 停止中の台もディスク代はかかる。
-ディスクは`reimage`を付けた`rolling`で60 GiBから34 GiBへ移す（[ADR 0049](../adr/0049-keep-one-runtime-tree-and-reimage-hosts.md)）。
+ディスクは`reimage`を付けた`rolling`で60 GiBから34 GiBへ移す（[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）。
 移すまでは60 GiB × 3台で約17.3 USD、合計約32 USDである。
