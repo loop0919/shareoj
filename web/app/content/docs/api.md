@@ -5,7 +5,7 @@ ShareOJの公開APIにはログインなしで使えるものと、ログイン�
 | 種類 | できること | メソッド |
 | --- | --- | --- |
 | ログインなし | 公開されている問題、サンプルケース、コンテスト、提出、記事、プロフィールの取得 | GETだけ |
-| [ログインあり](#login) | 提出と、自分の提出の取得 | GETとPOST |
+| [ログインあり](#login) | 提出、自分の提出の取得、自分の問題のリジャッジ | GETとPOST |
 
 - ベースURL：`https://api.share-oj.net`
 - 仕様書（Swagger UI）：[https://api.share-oj.net/docs](https://api.share-oj.net/docs)
@@ -125,6 +125,31 @@ curl -X POST https://api.share-oj.net/my/submissions \
 
 - `DONE` になるまで、数秒おきに取得してください。
 - `result.verdict` は `AC` や `WA` などの文字列です。意味は[判定結果の種類](/docs/submissions#verdicts)を見てください。
+
+## リジャッジする {#rejudge}
+
+作者かテスターになっている問題では、受け付け済みの提出を、保存済みの問題の内容で採点し直せます。
+対象になる提出は画面からの[リジャッジ](/docs/authoring#rejudge)と同じです。
+
+`POST /my/problems/{id}/rejudge` に、次の項目を送ります。
+
+| 項目 | 内容 |
+| --- | --- |
+| `submissionIds` | リジャッジする提出のIDの配列。100件までです |
+
+```sh
+curl -X POST https://api.share-oj.net/my/problems/<問題のID>/rejudge \
+  -H 'Authorization: Bearer <アクセストークン>' \
+  -H 'Content-Type: application/json' \
+  -d '{"submissionIds":["<提出のID>"]}'
+```
+
+受け付けると202を返します。応答の `queued` が採点待ちに戻した提出の件数です。
+
+- 本文を `{}` にすると、その問題へのすべての提出をリジャッジします。
+- 提出のIDはその問題への提出の一覧（`/my/problems/{id}/submissions`）で調べます。`verdict=WA` を付けると、:WA:の提出だけを返します。
+- リジャッジした提出のうち採点が終わっていない件数は、`GET /my/problems/{id}/rejudge` の `pending` で分かります。
+- 作者でもテスターでもない問題には、404（`problem_not_found`）を返します。
 
 ## 使うときの注意 {#notes}
 
