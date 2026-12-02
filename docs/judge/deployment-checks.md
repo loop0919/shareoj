@@ -895,6 +895,54 @@ python3 judge/smoke-api.py --function judge-dev-api --api-url https://api.share-
 対象を`api-report.cleanup.json`に保存するため、AIがユーザー名をログから探し直す必要はない。
 このファイルにパスワードやトークンは保存しない。
 
+## 負荷試験
+
+`judge/load-test.py`は、コンテストと同じ形の負荷を本番にかけ、持ちこたえたかを報告する。
+採点台の台数やAPIの上限を変えた後に使う。
+設計と合格の条件の根拠は[コンテスト150人までの負荷に備える設計](../superpowers/specs/2026-12-03-contest-scale-150-design.md)にある。
+
+- 使い捨ての利用者（メールを送らない`@example.invalid`）を作り、それぞれの非公開の問題へ提出とサンプル検証を送り、コード実行を送る。公開の一覧、順位表、通知には何も出ない。
+- 件数と時刻は、2026-11-23のコンテストの最初の20分の記録（`judge/load-profile.json`）を、人数の比で増やして使う。
+- 開いたタブと同じ頻度で、自分の提出、過去のコンテストの順位表などを読む。順位表を読むコンテストは`--contest`で指定する。終了済みで公開のものにする。
+- 要求は利用者のトークンを付けてAPIへ直接送る。フロントエンドのLambdaは通らない。
+- 始める前に全台を起動し、ワーカーの準備を待つ。終わると保持期限を15分に縮め、burstは自分で止まる。
+- 参加者のいるコンテストが開催中か、3時間以内に始まるなら、何もせずに拒む。
+
+```sh
+export JUDGE_LOAD_RUN="judge/.build/load-$(date -u +%Y%m%dT%H%M%SZ)"
+python3 judge/load-test.py --config judge/.build/rollout.json --run-dir "$JUDGE_LOAD_RUN" \
+  --contest 終了済みの公開コンテストのID --people 50 --people 100 --people 150
+```
+
+`--people`を並べると、その順に段階を分けて実行する。
+段階が不合格なら、次の段階へ進まない。
+1段階は20分で、その後にCloudWatchの値がそろうのを3分待つ。
+
+次のどれかになったら、新しい負荷を止める。送り出し済みの採点は、そのまま終わらせる。
+
+- 採点開始までの待ちが120秒を超えた。
+- APIが、利用者ごとの制限でない429か5xxを、10秒続けて返した。
+- DBのCPUが80%を超えた、または`EBSByteBalance%`が80%を下回った。
+- `Ctrl+C`を受けた。
+
+結果は実行ディレクトリの`report.json`に残る。
+完了条件は`status: passed`である。
+段階ごとの`failed`に、外した条件が入る。
+
+| 測るもの | 合格の条件 |
+| --- | --- |
+| 採点開始までの待ち（`judge.maxWaitSeconds`。道具が1秒ごとに状態を読んで測る） | 最長60秒以内 |
+| コード実行の、受け付けから結果まで（`judge.codeRunP90Seconds`） | 90%が60秒以内 |
+| 結果の出なかった採点、JE、DLQのメッセージ | 0件 |
+| APIのLambdaのスロットル、HTTP APIの5xx、制限でない429、bridgeのErrorsとThrottles | 0件 |
+| DBのCPU | 最大70%未満 |
+| DBの接続 | 最大150本未満 |
+| DBの`EBSByteBalance%` | 90%以上 |
+
+- `judge.logMaxWaitSeconds`は、bridgeとワーカーのログから出した待ち（送り出しから受け取りまで）である。同じ時間帯のほかの利用者の採点も含む。
+- 終わると、問題を消し、アカウントをAPIの退会で消す。プロフィールは退会済みになり、提出の記録は残る。
+- 中断したときや後片付けに失敗したときは、同じ`--run-dir`に`--cleanup`を付けて片付ける。対象は`cleanup.json`にある。記録の形は`smoke-api.py`と同じなので、`judge/smoke-api.py --cleanup`でも問題とCognitoの利用者を消せる。
+
 ## 終了コードと記録
 
 | コマンド | 0 | 1以上 |
