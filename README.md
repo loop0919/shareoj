@@ -202,6 +202,7 @@ mainへのpush、プルリクエスト、毎日6時17分（日本時間）に実
 Goは`api`と`cli`を、ビルドと同じGoのバージョンで`govulncheck`にかけ、コードから呼ばれる脆弱性があれば失敗する。
 npmパッケージは`web`の本番依存を`bun audit`（npmレジストリの勧告）で調べ、highとcriticalがあれば失敗する。
 修正版がないものや本番のLambdaバンドルに含まれないものは、理由と見直し日を付けて[web/npm-audit-allowlist.json](web/npm-audit-allowlist.json)に載せる。
+修正版が親パッケージの依存範囲の外にしかないものは、`web/package.json`の`overrides`で修正版に上げる（`tar`）。
 見直し日を過ぎると再び失敗する。
 `judge/runtime/deps/go`と`judge/runtime/deps/additions`は提出コードに提供するライブラリで、提出コードは元から任意のコードとして隔離して実行するため対象外とする。
 
