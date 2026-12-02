@@ -2956,7 +2956,7 @@ class RollingTests(PublishedFixture, unittest.TestCase):
         subprocess.run(['bash', '-n'], input=script, text=True, check=True)
         # The check comes before anything that needs the worker's files, and ends the script without an error.
         guard = script.index("echo 'no worker installed'")
-        self.assertLess(script.index('[ ! -e /etc/systemd/system/judge-worker.service ] && [ ! -e /opt/judge ]'), guard)
+        self.assertLess(script.index('[ ! -e /etc/systemd/system/judge-worker.service ]; then'), guard)
         self.assertLess(guard, script.index('exit 0'))
         self.assertLess(script.index('exit 0'), script.index('systemctl disable --now judge-worker.service'))
         subprocess.run(['bash', '-n'], input=rollout.PROBE_WORKER, text=True, check=True)
@@ -2968,7 +2968,11 @@ class RollingTests(PublishedFixture, unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout), (0, 'no worker installed\n'))
             probe = rollout.PROBE_WORKER.replace('/etc/systemd/system/judge-worker.service', name + '/unit').replace('/opt/judge', name + '/judge')
             self.assertEqual(subprocess.run(['bash', '-c', probe], capture_output=True, text=True).stdout, 'new\n')
+            # User data makes /opt/judge (worker.env) on a host no rollout has reached: that alone is still a new host.
             Path(name, 'judge').mkdir()
+            self.assertEqual(subprocess.run(['bash', '-c', probe], capture_output=True, text=True).stdout, 'new\n')
+            self.assertEqual(subprocess.run(['bash', '-c', absent], capture_output=True, text=True).stdout, 'no worker installed\n')
+            Path(name, 'unit').write_text('')
             self.assertEqual(subprocess.run(['bash', '-c', probe], capture_output=True, text=True).stdout, 'installed\n')
 
     def test_new_hosts_reads_each_probe(self):

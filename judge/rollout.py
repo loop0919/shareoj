@@ -464,7 +464,7 @@ def stop_command(run_id):
     """
     return '''set -eu
 umask 077
-if [ ! -e /etc/systemd/system/judge-worker.service ] && [ ! -e /opt/judge ]; then
+if [ ! -e /etc/systemd/system/judge-worker.service ]; then
   echo 'no worker installed'
   exit 0
 fi
@@ -787,9 +787,10 @@ def ssm_step(directory, name, config, nodes, script):
     return receipt
 
 
-# stop_command passes a host on the same condition.
+# stop_command passes a host on the same condition. The unit comes with the first install; /opt/judge does not tell,
+# because user data writes worker.env there when the host is made.
 PROBE_WORKER = '''set -eu
-if [ ! -e /etc/systemd/system/judge-worker.service ] && [ ! -e /opt/judge ]; then echo new; else echo installed; fi
+if [ ! -e /etc/systemd/system/judge-worker.service ]; then echo new; else echo installed; fi
 '''
 
 
