@@ -872,6 +872,18 @@ func TestDeploymentStatusReportsLaneAndPreviousInFlight(t *testing.T) {
 	if got["requestQueueUrl"] != "https://sqs.test/requests-b" || got["previousInFlight"] != float64(2) {
 		t.Fatalf("status: %v", got)
 	}
+	// The operator sizes the API's pools against the database's own limit.
+	var limit int
+	if err := db.QueryRow(ctx, `SHOW max_connections`).Scan(&limit); err != nil {
+		var text string
+		if err = db.QueryRow(ctx, `SHOW max_connections`).Scan(&text); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Sscan(text, &limit)
+	}
+	if limit <= 0 || got["databaseMaxConnections"] != float64(limit) {
+		t.Fatalf("max_connections %d: %v", limit, got)
+	}
 	got = status(bridge{db: db, queueURL: "https://sqs.test/requests-b", runtime: current})
 	if got["previousInFlight"] != float64(0) {
 		t.Fatalf("without a previous digest: %v", got)

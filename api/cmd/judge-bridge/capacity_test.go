@@ -115,6 +115,26 @@ func TestPlanCapacity(t *testing.T) {
 	}
 }
 
+func TestJudgingHostsCountsRunningHostsOfTheDigest(t *testing.T) {
+	hosts := poolHosts(host{State: "running"}, host{State: "running", Digest: "sha256:old"}, host{State: "pending"},
+		host{State: "stopped"}, host{State: "running", Digest: ""}, host{State: "stopping"})
+	// The primary and the first burst; poolHosts gives the burst without a digest the current one.
+	if got := judgingHosts(hosts, poolDigest); got != 3 {
+		t.Fatalf("judging hosts: %d", got)
+	}
+	hosts[0].State = "stopped"
+	if got := judgingHosts(hosts, poolDigest); got != 2 {
+		t.Fatalf("judging hosts without the primary: %d", got)
+	}
+	if got := judgingHosts(nil, poolDigest); got != 0 {
+		t.Fatalf("empty pool: %d", got)
+	}
+	// A bridge without a digest matches no host, not the untagged ones.
+	if got := judgingHosts([]host{{Role: "burst", State: "running"}}, ""); got != 0 {
+		t.Fatalf("no digest: %d", got)
+	}
+}
+
 func TestAdmitWindows(t *testing.T) {
 	at := func(hours float64) time.Time { return poolNow.Add(time.Duration(hours * float64(time.Hour))) }
 	contest := func(start float64) window { return window{Opens: at(start - 0.5), Closes: at(start + 3.25)} }
@@ -311,5 +331,20 @@ func TestCapacityRunsOnlyOnScheduleAndReadsDemand(t *testing.T) {
 	}
 	if len(fleet.calls) != 3 || fleet.calls[0] != "hosts" || !strings.HasPrefix(fleet.calls[1], "hold i-burst2 ") || fleet.calls[2] != "start i-burst2" {
 		t.Fatalf("schedule calls %v", fleet.calls)
+	}
+	// The schedule also records how many hosts judge: the primary only, the burst being stopped.
+	var judging int
+	var age time.Duration
+	if err := db.QueryRow(ctx, `SELECT judging_hosts,clock_timestamp()-observed_at FROM judge_pool_status`).Scan(&judging, &age); err != nil || judging != 1 || age < 0 || age > time.Minute {
+		t.Fatalf("pool status %d, %v, %v", judging, age, err)
+	}
+	// A count that cannot be saved must not keep the hosts from starting.
+	exec(`ALTER TABLE judge_pool_status RENAME TO judge_pool_status_gone`)
+	fleet.calls = nil
+	if err := b.capacity.apply(ctx, db, poolDigest); err == nil {
+		t.Fatal("a count that was not saved must be reported")
+	}
+	if len(fleet.calls) != 3 || fleet.calls[2] != "start i-burst2" {
+		t.Fatalf("schedule calls without the status table %v", fleet.calls)
 	}
 }

@@ -443,3 +443,68 @@ func TestDeploymentStatusCountsCodeRuns(t *testing.T) {
 		t.Fatalf("pending=%v undispatched=%v", p, u)
 	}
 }
+
+// busyCodeRuns leaves n code runs dispatched and unfinished, and one more waiting.
+func (f *dispatchFixture) busyCodeRuns(n int) (waiting string) {
+	f.t.Helper()
+	for i := 0; i < n; i++ {
+		id := fmt.Sprintf("cccccccc-2222-4222-8222-%012d", i)
+		f.codeRun(id, time.Minute)
+		f.exec(`UPDATE code_runs SET dispatched_at=clock_timestamp() WHERE id=$1`, id)
+	}
+	return f.codeRun(codeRunA, time.Second)
+}
+
+func (f *dispatchFixture) poolStatus(hosts int, age time.Duration) {
+	f.t.Helper()
+	f.exec(`INSERT INTO judge_pool_status(judging_hosts,observed_at) VALUES ($1,clock_timestamp()-make_interval(secs=>$2))
+ ON CONFLICT (singleton) DO UPDATE SET judging_hosts=EXCLUDED.judging_hosts,observed_at=EXCLUDED.observed_at`, hosts, age.Seconds())
+}
+
+func TestSpareCapacityFollowsJudgingHosts(t *testing.T) {
+	// Five judging hosts leave room for four judgements that are not new submissions: one host stays free of them.
+	for _, tc := range []struct {
+		busy int
+		sent bool
+	}{{3, true}, {4, false}} {
+		f := newDispatchFixture(t, "")
+		f.poolStatus(5, 10*time.Second)
+		waiting := f.busyCodeRuns(tc.busy)
+		if err := f.b.dispatch(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprint(f.sent) == fmt.Sprint([]string{waiting}); got != tc.sent || (!tc.sent && len(f.sent) != 0) {
+			t.Fatalf("%d in flight with 5 hosts: sent %v", tc.busy, f.sent)
+		}
+	}
+}
+
+func TestSpareCapacityFallsBackWithoutAFreshCount(t *testing.T) {
+	for name, prepare := range map[string]func(*dispatchFixture){
+		"no count":      func(*dispatchFixture) {},
+		"stale count":   func(f *dispatchFixture) { f.poolStatus(5, 4*time.Minute) },
+		"one host":      func(f *dispatchFixture) { f.poolStatus(1, 10*time.Second) },
+		"no host":       func(f *dispatchFixture) { f.poolStatus(0, 10*time.Second) },
+		"three hosts":   func(f *dispatchFixture) { f.poolStatus(3, 10*time.Second) },
+		"future count":  func(f *dispatchFixture) { f.poolStatus(3, -time.Hour) },
+		"just in limit": func(f *dispatchFixture) { f.poolStatus(3, 170*time.Second) },
+	} {
+		f := newDispatchFixture(t, "")
+		prepare(f)
+		f.busyCodeRuns(2)
+		if err := f.b.dispatch(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.sent) != 0 {
+			t.Fatalf("%s: two in flight must hold spare work, sent %v", name, f.sent)
+		}
+		// One in flight leaves room under the floor of two.
+		f.exec(`UPDATE code_runs SET status='DONE' WHERE id='cccccccc-2222-4222-8222-000000000000'`)
+		if err := f.b.dispatch(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(f.sent) != fmt.Sprint([]string{codeRunA}) {
+			t.Fatalf("%s: one in flight must let a code run go, sent %v", name, f.sent)
+		}
+	}
+}

@@ -58,6 +58,9 @@ func (b bridge) deploymentStatus(ctx context.Context) (any, error) {
 		// Unlike the burst hold, it has no 3-hour cap and needs only one participant. A hidden contest, which takes no
 		// submissions, has none.
 		NextContestWindowAt *time.Time `json:"nextContestWindowAt"`
+		// The database's max_connections. The API's concurrency and pool size are set against it (infra/README.md),
+		// and the database accepts connections only from inside its network.
+		DatabaseMaxConnections int `json:"databaseMaxConnections"`
 	}{Kind: "judge-deployment-status", RuntimeDigest: b.runtime, PreviousRuntimeDigest: b.previous, DispatchPaused: b.paused, RequestQueueURL: b.queueURL}
 	err := b.db.QueryRow(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE dispatched_at IS NULL),
       (SELECT MIN(c.starts_at-interval '30 minutes') FROM contests c
@@ -65,9 +68,10 @@ func (b bridge) deploymentStatus(ctx context.Context) (any, error) {
           AND EXISTS (SELECT 1 FROM contest_participants p WHERE p.contest_id=c.id)),
       CASE WHEN $2 = '' THEN 0 ELSE
         (SELECT COUNT(*) FROM submissions WHERE runtime=ANY($1::text[]) AND status <> 'DONE' AND dispatched_at IS NOT NULL AND job->>'image' = $2)
-        + (SELECT COUNT(*) FROM code_runs WHERE runtime=ANY($1::text[]) AND status <> 'DONE' AND dispatched_at IS NOT NULL AND image = $2) END
+        + (SELECT COUNT(*) FROM code_runs WHERE runtime=ANY($1::text[]) AND status <> 'DONE' AND dispatched_at IS NOT NULL AND image = $2) END,
+      current_setting('max_connections')::int
       FROM (SELECT dispatched_at FROM submissions WHERE runtime=ANY($1::text[]) AND status <> 'DONE'
-        UNION ALL SELECT dispatched_at FROM code_runs WHERE runtime=ANY($1::text[]) AND status <> 'DONE') w`, submissions.IsolateRuntimeIDs(), b.previous).Scan(&status.Pending, &status.Undispatched, &status.NextContestWindowAt, &status.PreviousInFlight)
+        UNION ALL SELECT dispatched_at FROM code_runs WHERE runtime=ANY($1::text[]) AND status <> 'DONE') w`, submissions.IsolateRuntimeIDs(), b.previous).Scan(&status.Pending, &status.Undispatched, &status.NextContestWindowAt, &status.PreviousInFlight, &status.DatabaseMaxConnections)
 	if err != nil {
 		return nil, errors.New("deployment status unavailable")
 	}

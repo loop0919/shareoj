@@ -94,17 +94,38 @@ func (b bridge) publishedRuntimes() []string {
 	return (submissions.Config{JudgeImage: b.runtime, JudgeRuntime: "cpp17-isolate", JudgeEnabledRuntimes: b.enabled}).RuntimeIDs()
 }
 
-// spareInFlight limits judgements sent while authoring runs or rejudges wait. They use spare capacity only.
+// spareInFlight is the least room for judgements that are not new submissions (code runs, authoring runs, rejudges):
+// they are sent only while fewer judgements than the room are in SQS or running. They use spare capacity only.
 const spareInFlight = 2
+
+// poolStatusMaxAge is how long a saved host count is trusted. The scheduled run saves one every minute.
+const poolStatusMaxAge = "3 minutes"
+
+// spareLimit returns the room for spare work: one less than the hosts that can judge, so that spare work alone never
+// fills every host, and never under spareInFlight. Without a fresh count (capacity control off or failing, a count
+// from the future) it is spareInFlight.
+func spareLimit(ctx context.Context, tx pgx.Tx) (int, error) {
+	var hosts int
+	err := tx.QueryRow(ctx, `SELECT judging_hosts FROM judge_pool_status
+  WHERE observed_at > clock_timestamp() - $1::interval AND observed_at <= clock_timestamp()`, poolStatusMaxAge).Scan(&hosts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return spareInFlight, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return max(spareInFlight, hosts-1), nil
+}
 
 // dispatchOne sends one queued item in this order (ADR 0031, ADR 0032). Each step takes its row FOR UPDATE SKIP LOCKED.
 //  1. a new submission;
-//  2. nothing else while spareInFlight or more judgements (submissions and code runs) are in SQS or running;
+//  2. nothing else while spareLimit or more judgements (submissions and code runs) are in SQS or running;
 //  3. an authoring run that has waited 5 minutes, so code runs cannot starve it;
 //  4. a code run;
 //  5. an authoring run, then a rejudge.
 //
-// Steps 3 to 5 use spare capacity only, so a new submission queues behind at most spareInFlight judgements.
+// Steps 3 to 5 use spare capacity only, so a new submission queues behind at most spareLimit judgements, and with
+// three or more judging hosts one of them is free of spare work.
 func (b bridge) dispatchOne(ctx context.Context, tx pgx.Tx) (err error) {
 	isolate := submissions.IsolateRuntimeIDs()
 	var id, attempt, runtime, source string
@@ -135,7 +156,12 @@ func (b bridge) dispatchOne(ctx context.Context, tx pgx.Tx) (err error) {
 		observe("failure", "platform", "outbox_read_failed", "", "")
 		return err
 	}
-	if inFlight >= spareInFlight {
+	spare, err := spareLimit(ctx, tx)
+	if err != nil {
+		observe("failure", "platform", "outbox_read_failed", "", "")
+		return err
+	}
+	if inFlight >= spare {
 		return pgx.ErrNoRows
 	}
 	if found, err = read(waiting + ` AND ` + submissions.AuthoringJob + ` AND created_at <= clock_timestamp() - interval '5 minutes'
