@@ -11,6 +11,7 @@ import importlib.util
 import json
 import math
 import random
+import signal
 import ssl
 import statistics
 import sys
@@ -72,6 +73,11 @@ ABORT_ERROR_SECONDS = 10
 DB_CPU_LIMIT, DB_CPU_ABORT = 70, 80
 DB_CONNECTION_LIMIT = 150
 BYTE_BALANCE_LIMIT, BYTE_BALANCE_ABORT = 90, 80
+# A stage must send at least this share of what it planned.
+APPLIED_SHARE = 0.95
+# How often a waiting judgement is read. The site's own pages read theirs every few seconds; faster would add load
+# no contest has.
+POLL_SECONDS, POLL_SECONDS_STOPPED = 2.5, 10
 
 
 def cases(count):
@@ -178,6 +184,13 @@ def verdict(report):
     nonzero(judge.get('je'), 'JE')
     nonzero(judge.get('deadLetters'), 'messages in dead letter queues')
     nonzero(judge.get('skipped'), 'judgements not sent because every account was at its limit')
+    nonzero(judge.get('rejected'), 'judgements the API did not accept')
+    nonzero(report.get('errors'), 'errors inside the load tool')
+    nonzero(api.get('unexpected'), 'answers that are neither a success nor an expected 404 (such as 401, 403, 400)')
+    # A stage that sent less than it planned measured a smaller crowd.
+    for done, planned, text in ((judge.get('accepted'), judge.get('planned'), 'judgements accepted'), (api.get('reads'), api.get('readsPlanned'), 'reads sent')):
+        if not report.get('aborted') and (done is None or planned is None or done < planned * APPLIED_SHARE):
+            reasons.append(text + ': ' + str(done) + ' of ' + str(planned) + ' planned')
     nonzero(api.get('lambdaThrottles'), 'API Lambda throttles')
     nonzero(api.get('gateway5xx'), 'HTTP API 5xx')
     nonzero(api.get('refused'), 'requests the API refused (429 or 5xx, not a rate limit of the account)')
@@ -197,10 +210,13 @@ class Client:
     def __init__(self, base):
         url = urllib.parse.urlsplit(base)
         self.host, self.local, self.context = url.netloc, threading.local(), ssl.create_default_context()
-        self.lock, self.codes, self.refused_at, self.latency = threading.Lock(), {}, [], []
+        self.lock, self.codes, self.refused_at, self.latency, self.unexpected = threading.Lock(), {}, [], [], {}
 
-    def call(self, method, path, data=None, token=''):
-        """Return (status, parsed body or None). Never raises: a failed connection counts as status 0."""
+    def call(self, method, path, data=None, token='', missing_ok=False):
+        """Return (status, parsed body or None). Never raises: a failed connection counts as status 0.
+
+        `missing_ok` marks a read whose 404 is an ordinary answer (no code run yet).
+        """
         body = None if data is None else json.dumps(data).encode()
         headers = {'Content-Type': 'application/json', **({'Authorization': 'Bearer ' + token} if token else {})}
         started, status, payload = time.monotonic(), 0, None
@@ -221,8 +237,9 @@ class Client:
             except (OSError, http.client.HTTPException):
                 connection.close()
                 self.local.connection = None
-                # A kept connection the server closed fails at once; one more try on a new connection.
-                if attempt or time.monotonic() - started > 1:
+                # A kept connection the server closed fails at once; one more try on a new connection. Never for a
+                # POST: the first one may have arrived, and a second would be a judgement nobody follows.
+                if attempt or method != 'GET' or time.monotonic() - started > 1:
                     break
         code = (payload or {}).get('error') if isinstance(payload, dict) else None
         limited = status == 429 and code in ('submission_rate_limited', 'code_run_rate_limited')
@@ -231,6 +248,8 @@ class Client:
             self.latency.append(time.monotonic() - started)
             if status == 0 or status >= 500 or (status == 429 and not limited):
                 self.refused_at.append(time.monotonic())
+            elif not (200 <= status < 300 or limited or (status == 404 and missing_ok)):
+                self.unexpected[status] = self.unexpected.get(status, 0) + 1
         return status, payload
 
 
@@ -327,7 +346,8 @@ class Stage:
         self.args, self.config, self.names, self.users, self.tokens = args, config, names, users, tokens
         self.history, self.rng, self.client = history, rng, Client(config['api_url'])
         self.accounts, self.jobs, self.lock = Accounts(len(users)), [], threading.Lock()
-        self.stop, self.abort_reason, self.reads, self.skipped = threading.Event(), None, 0, 0
+        self.stop, self.abort_reason, self.reads, self.skipped, self.errors = threading.Event(), None, 0, 0, 0
+        self.quit = threading.Event()
         self.last_submission, self.sources = {}, sources(args.work)
 
     def abort(self, reason):
@@ -335,6 +355,18 @@ class Stage:
             self.abort_reason = reason
             self.stop.set()
             print('stopping the load: ' + reason, flush=True)
+
+    def guarded(self, action, *parameters):
+        """Run one scheduled action. Nothing reads a pool task's exception, so a bug in the tool must be counted here."""
+        if self.stop.is_set():
+            return
+        try:
+            action(*parameters)
+        except Exception as error:
+            with self.lock:
+                self.errors += 1
+                if self.errors <= 3:
+                    print('load tool error: ' + repr(error), flush=True)
 
     def judge(self, kind, language):
         account = self.accounts.take(kind)
@@ -360,18 +392,19 @@ class Stage:
             if kind != 'code-run':
                 self.last_submission[account] = item['id']
             deadline = time.monotonic() + 600
-            while time.monotonic() < deadline:
-                status, current = self.client.call('GET', path, token=token)
+            while time.monotonic() < deadline and not self.quit.is_set():
+                status, current = self.client.call('GET', path, token=token, missing_ok=kind == 'code-run')
                 if status == 200 and isinstance(current, dict) and current.get('id') == item['id']:
                     now = time.monotonic()
                     if 'waitSeconds' not in entry and current['status'] not in NOT_STARTED:
-                        # By polling: the true start lies up to a second before this.
+                        # By polling: the true start lies up to POLL_SECONDS before this.
                         entry['waitSeconds'] = round(now - entry['sentAt'], 2)
                     if current['status'] == 'DONE':
                         entry.update(totalSeconds=round(now - entry['sentAt'], 2), finished=True,
                                      verdict=(current.get('result') or {}).get('verdict'))
                         return
-                time.sleep(1)
+                # After a stop the judgements already sent are still followed to their end, but gently.
+                time.sleep(POLL_SECONDS_STOPPED if self.stop.is_set() else POLL_SECONDS)
         finally:
             if kind == 'code-run':
                 self.accounts.release(account)
@@ -386,9 +419,10 @@ class Stage:
             # A tab polling: mostly its submissions and the standings.
             choice = self.rng.random()
             path = pages[2] if choice < 0.4 else pages[0] if choice < 0.65 else (pages[6] if own else pages[2]) if choice < 0.85 else pages[4]
-            self.client.call('GET', path, token=token)
+            self.client.call('GET', path, token=token, missing_ok=path == pages[5])
         else:
-            threads = [threading.Thread(target=self.client.call, args=('GET', path), kwargs=dict(token=token)) for path in pages[:requests]]
+            threads = [threading.Thread(target=self.client.call, args=('GET', path), kwargs=dict(token=token, missing_ok=path == pages[5]))
+                       for path in pages[:requests]]
             for thread in threads:
                 thread.start()
             for thread in threads:
@@ -403,7 +437,9 @@ class Stage:
         while not self.stop.wait(2):
             now = time.monotonic()
             with self.lock:
-                waiting = [now - job['sentAt'] for job in self.jobs if not job.get('finished') and 'waitSeconds' not in job and 'id' in job]
+                # Not code runs: they wait their turn in the database by design and are judged by their total time.
+                waiting = [now - job['sentAt'] for job in self.jobs
+                           if not job.get('finished') and 'waitSeconds' not in job and 'id' in job and job['kind'] != 'code-run']
             if waiting and max(waiting) > ABORT_WAIT_SECONDS:
                 return self.abort('a judgement waited over ' + str(ABORT_WAIT_SECONDS) + ' seconds to start')
             with self.client.lock:
@@ -432,6 +468,7 @@ class Stage:
         reads = read_events(people, seconds, self.rng)
         timeline = sorted([(t, 'judge', (kind, language)) for t, kind, language in jobs] + [(t, 'read', (n,)) for t, n in reads])
         print(f'{people} people for {seconds} s: {len(jobs)} judgements, {sum(n for _, n in reads)} reads', flush=True)
+        self.dead_before = dead_letters(self.config)
         started_at, start = datetime.now(timezone.utc), time.monotonic()
         watcher = threading.Thread(target=self.watch, args=(started_at,), daemon=True)
         watcher.start()
@@ -445,17 +482,23 @@ class Stage:
                     if self.stop.is_set():
                         break
                     late = max(late, -delay)
-                    pool.submit(self.judge if action == 'judge' else self.read, *parameters)
+                    pool.submit(self.guarded, self.judge if action == 'judge' else self.read, *parameters)
             except KeyboardInterrupt:
                 self.abort('interrupted')
             load_ended = time.monotonic()
             # Judgements already sent are left to finish.
             deadline = load_ended + 600
-            while time.monotonic() < deadline:
-                with self.lock:
-                    if all(job.get('finished') for job in self.jobs):
-                        break
-                time.sleep(2)
+            try:
+                while time.monotonic() < deadline:
+                    with self.lock:
+                        if all(job.get('finished') for job in self.jobs):
+                            break
+                    time.sleep(2)
+            except KeyboardInterrupt:
+                # Interrupted while waiting: stop following the judgements too, so that the pool's threads end.
+                self.quit.set()
+                self.stop.set()
+                raise
         self.stop.set()
         ended_at = datetime.now(timezone.utc)
         with self.lock:
@@ -467,9 +510,10 @@ class Stage:
         code_runs = [job['totalSeconds'] for job in accepted if job['kind'] == 'code-run' and 'totalSeconds' in job]
         with self.client.lock:
             codes, refused, latency = dict(self.client.codes), len(self.client.refused_at), list(self.client.latency)
+            unexpected = sum(self.client.unexpected.values())
         report = dict(
             people=people, seconds=round(load_ended - start), startedAt=started_at.isoformat(), endedAt=ended_at.isoformat(),
-            accounts=len(self.users), aborted=self.abort_reason, schedulerLateSeconds=round(late, 1),
+            accounts=len(self.users), aborted=self.abort_reason, schedulerLateSeconds=round(late, 1), errors=self.errors,
             judge=dict(planned=len(jobs), sent=len(jobs_done), accepted=len(accepted), skipped=self.skipped,
                        rejected=len([job for job in jobs_done if job.get('rejected') is not None]),
                        unfinished=len([job for job in accepted if not job.get('finished')]),
@@ -478,7 +522,8 @@ class Stage:
                        totalMeanSeconds=round(statistics.mean(job['totalSeconds'] for job in accepted if 'totalSeconds' in job), 1) if any('totalSeconds' in job for job in accepted) else None,
                        je=len([job for job in accepted if job.get('verdict') == 'JE']),
                        verdicts={v: len([job for job in accepted if job.get('verdict') == v]) for v in sorted({str(job.get('verdict')) for job in accepted}) if v != 'None'}),
-            api=dict(reads=self.reads, statuses={str(code): count for code, count in sorted(codes.items())}, refused=refused,
+            api=dict(reads=self.reads, readsPlanned=sum(n for _, n in reads), unexpected=unexpected,
+                     statuses={str(code): count for code, count in sorted(codes.items())}, refused=refused,
                      latencyP50Ms=round(percentile(latency, 0.5) * 1000) if latency else None,
                      latencyP99Ms=round(percentile(latency, 0.99) * 1000) if latency else None),
             database={})
@@ -498,7 +543,8 @@ class Stage:
             report['judge'].update(worker_waits(self.config, self.names, started_at, ended_at + timedelta(seconds=30)))
         except Exception as error:
             report['judge']['logError'] = str(error)
-        report['judge']['deadLetters'] = dead_letters(self.config)
+        # Messages that were there before the stage are someone else's.
+        report['judge']['deadLetters'] = max(0, dead_letters(self.config) - self.dead_before)
         report['failed'] = verdict(report)
         report['status'] = 'failed' if report['failed'] else 'passed'
         return report
@@ -603,12 +649,16 @@ def main():
     smoke, rollout = load('smoke-api'), load('rollout')
     names = resource_names(config)
     args.run_dir.mkdir(parents=True, exist_ok=True)
-    cleanup_path = args.run_dir / 'cleanup.json'
+    # smoke-api.py --cleanup --report <run-dir>/load.json reads the same file.
+    cleanup_path = args.run_dir / 'load.cleanup.json'
     if args.cleanup:
         saved = json.loads(cleanup_path.read_text())
         if saved['pool'] != names['pool'] or saved['api'] != args.api_url:
             raise ValueError('the cleanup record belongs to another environment')
         cleanup(smoke, args, names['pool'], saved['users'], cleanup_path)
+        # A killed run leaves its 3-hour hold; without this the bursts would stay up that long.
+        if not (args.keep_hosts or args.skip_hosts):
+            rollout.release_hold(config)
         return
     if not args.people or any(people < 1 for people in args.people) or not args.contest:
         parser.error('--people and --contest are required')
@@ -622,6 +672,11 @@ def main():
     record, lock, tokens, users, reports = [], threading.Lock(), [], [], []
     save(cleanup_path, dict(pool=names['pool'], api=args.api_url, users=record))
     save(args.run_dir / 'report.json', dict(status='running', stages=[]))
+    def interrupt(number, frame):
+        raise KeyboardInterrupt
+    # A closed terminal or a kill ends the run like Ctrl+C: the accounts are removed and the hold is released.
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, interrupt)
     try:
         if not args.skip_hosts:
             print('starting the pool', flush=True)
@@ -645,6 +700,9 @@ def main():
         for index, people in enumerate(args.people):
             if index:
                 time.sleep(args.pause)
+                # An access token lasts 60 minutes, less than three stages.
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    tokens[:] = pool.map(lambda user: login(smoke, args, names['pool'], user), users)
             stage = Stage(args, config, names, users, tokens, reports, rng)
             report, started_at, ended_at = stage.run(people, args.minutes)
             reports.append(stage.measure(report, started_at, ended_at))
@@ -653,14 +711,15 @@ def main():
             if report['failed']:
                 break
     finally:
+        # Written first, so that an interrupted run never stays "running".
+        failed = any(report.get('failed') for report in reports) or len(reports) < len(args.people)
+        save(args.run_dir / 'report.json', dict(status='failed' if failed else 'passed', stages=reports))
         try:
             cleanup(smoke, args, names['pool'], record, cleanup_path)
         finally:
             if not (args.keep_hosts or args.skip_hosts):
                 rollout.release_hold(config)
-    failed = [report['people'] for report in reports if report['failed']]
-    save(args.run_dir / 'report.json', dict(status='failed' if failed or len(reports) < len(args.people) else 'passed', stages=reports))
-    return 1 if failed or len(reports) < len(args.people) else 0
+    return 1 if failed else 0
 
 
 if __name__ == '__main__':

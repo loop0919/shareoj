@@ -13,7 +13,7 @@ EC2の台は`infra/judge/ec2.tf`で作る。
 | 名前 | 役割 | 平常時 |
 | --- | --- | --- |
 | `judge-dev-judge-primary` | **primary**：常時稼働する | 起動 |
-| `judge-dev-judge-burst-1`、`-2` | **burst**：コンテストと採点待ちの滞留時に起動する | 停止 |
+| `judge-dev-judge-burst-1`〜`-4` | **burst**：コンテストと採点待ちの滞留時に起動する | 停止 |
 
 台の数は`burst_worker_count`（0〜6）で変える。
 増やす手順は[台を増やす](#台を増やす)にある。
@@ -193,7 +193,7 @@ sudo bash install-observability.sh amazon-cloudwatch-agent.deb 記録したSHA25
 ```
 
 `reimage`を付けた`rolling`で作り直した台には、`rollout.py`が同じインストーラーと同じ設定でエージェントを入れる。
-パッケージはジョブ用バケットの`agents/<SHA-256>/amazon-cloudwatch-agent.deb`から取り、3台に同じものを入れる。
+パッケージはジョブ用バケットの`agents/<SHA-256>/amazon-cloudwatch-agent.deb`から取り、全台に同じものを入れる。
 手順は[ルートボリュームを差し替える](deployment-checks.md#ルートボリュームを差し替える)にある。
 
 続いて、[定型コマンド](deployment-checks.md)の「配布の開始と回収」と「全ホストの実機検証」に従い、3台へ配布してsmokeを通す。
@@ -275,6 +275,7 @@ burstは停止中に何も送らないのが正常なので、欠測を正常と
 | `capacity_start_timeout` | 起動を指示した台が5分たっても`running`にならない | EC2コンソールの状態遷移理由 |
 | `pool_hold_unavailable` | burstが保持期限のタグを読めない | IMDSの設定、nftables、タグの値 |
 | `request_release_failed` | 停止時に処理中の提出をキューへ戻せなかった | SQSへの接続。提出は35分後に再配信される |
+| `pool_status_unavailable` | 送り出しが、採点できる台数（`judge_pool_status`）を読めなかった。新しい提出でない採点の枠は2件に戻る | DBのマイグレーション（054）が入っているか、bridgeのDB接続 |
 
 ## ディスクを広げる
 
@@ -286,7 +287,7 @@ burstは停止中に何も送らないのが正常なので、欠測を正常と
 ディスクのアラーム（使用率85%以上が5分）は変えない。
 広げ忘れて、空き容量（消す旧ツリーの分を含む）が展開後のバイト数＋2 GiBに足りないときは、インストーラーが何も消さずに失敗する（`Not enough disk space for the runtime tree`）。
 足りても使用率が85%を超えれば、ディスクのアラームが鳴る。
-3台を1 GiB広げると、月約0.29 USD増える。
+5台を1 GiB広げると、月約0.48 USD増える。
 
 Terraformは`aws_instance.pool`のルートボリュームの大きさを無視するので、`terraform apply`では広がらない。
 EBSは台を動かしたまま広げられるが、小さくはできない。
@@ -315,8 +316,10 @@ EBSは台を動かしたまま広げられるが、小さくはできない。
 
 ## 費用
 
-月額はAWSの公開料金（東京）で約24 USDと見込む。
-primaryのSavings Plans約12.5 USD、ディスク（gp3で34 GiB × 3台）約9.8 USD、burstの稼働（毎週4時間）約2.0 USDの合計である。
+月額はAWSの公開料金（東京）で約33 USDと見込む。
+primaryのSavings Plans約12.5 USD、ディスク（gp3で34 GiB × 5台）約16.3 USD、burst 4台の稼働（毎週4時間）約4.0 USD、burstのアラーム2つ約0.2 USDの合計である。
 停止中の台もディスク代はかかる。
+台は2026-12-03に3台から5台へ増やした（[ADR 0051](../adr/0051-size-pool-and-api-for-150-people.md)）。
+それまでは、ディスクが34 GiB × 3台で約9.8 USD、合計約24 USDだった。
 ディスクは2026-12-01に、`reimage`を付けた`rolling`で60 GiBから34 GiBへ移した（[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）。
-それまでは60 GiB × 3台で約17.3 USD、合計約32 USDだった。
+その前は60 GiB × 3台で約17.3 USD、合計約32 USDだった。

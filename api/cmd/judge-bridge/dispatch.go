@@ -103,18 +103,31 @@ const poolStatusMaxAge = "3 minutes"
 
 // spareLimit returns the room for spare work: one less than the hosts that can judge, so that spare work alone never
 // fills every host, and never under spareInFlight. Without a fresh count (capacity control off or failing, a count
-// from the future) it is spareInFlight.
+// from the future, a count that cannot be read) it is spareInFlight.
 func spareLimit(ctx context.Context, tx pgx.Tx) (int, error) {
-	var hosts int
-	err := tx.QueryRow(ctx, `SELECT judging_hosts FROM judge_pool_status
-  WHERE observed_at > clock_timestamp() - $1::interval AND observed_at <= clock_timestamp()`, poolStatusMaxAge).Scan(&hosts)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spareInFlight, nil
-	}
+	// In a savepoint: a count that cannot be read (the table missing before its migration, say) must not abort the
+	// dispatch transaction. Spare work then goes on under the floor, and the failure is reported.
+	read, err := tx.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return max(spareInFlight, hosts-1), nil
+	var hosts int
+	err = read.QueryRow(ctx, `SELECT judging_hosts FROM judge_pool_status
+  WHERE observed_at > clock_timestamp() - $1::interval AND observed_at <= clock_timestamp()`, poolStatusMaxAge).Scan(&hosts)
+	if err == nil || errors.Is(err, pgx.ErrNoRows) {
+		if commitErr := read.Commit(ctx); commitErr != nil {
+			return 0, commitErr
+		}
+		if err != nil {
+			return spareInFlight, nil
+		}
+		return max(spareInFlight, hosts-1), nil
+	}
+	if rollbackErr := read.Rollback(ctx); rollbackErr != nil {
+		return 0, rollbackErr
+	}
+	observe("failure", "platform", "pool_status_unavailable", "", "")
+	return spareInFlight, nil
 }
 
 // dispatchOne sends one queued item in this order (ADR 0031, ADR 0032). Each step takes its row FOR UPDATE SKIP LOCKED.

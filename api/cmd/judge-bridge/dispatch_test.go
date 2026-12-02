@@ -508,3 +508,28 @@ func TestSpareCapacityFallsBackWithoutAFreshCount(t *testing.T) {
 		}
 	}
 }
+
+func TestSpareCapacityFallsBackWhenTheCountCannotBeRead(t *testing.T) {
+	// A bridge deployed before the migration, or a table it may not read, must keep sending spare work under the floor.
+	f := newDispatchFixture(t, "")
+	f.exec(`ALTER TABLE judge_pool_status RENAME TO judge_pool_status_gone`)
+	f.busyCodeRuns(1)
+	if err := f.b.dispatch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(f.sent) != fmt.Sprint([]string{codeRunA}) {
+		t.Fatalf("one in flight must let a code run go without the count, sent %v", f.sent)
+	}
+	if got := fmt.Sprint(f.failures()); !strings.Contains(got, "pool_status_unavailable") {
+		t.Fatalf("the unreadable count must be reported: %v", got)
+	}
+	g := newDispatchFixture(t, "")
+	g.exec(`ALTER TABLE judge_pool_status RENAME TO judge_pool_status_gone`)
+	g.busyCodeRuns(2)
+	if err := g.b.dispatch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.sent) != 0 {
+		t.Fatalf("two in flight must hold spare work without the count, sent %v", g.sent)
+	}
+}

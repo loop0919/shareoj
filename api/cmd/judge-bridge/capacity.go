@@ -82,14 +82,13 @@ func (c *capacity) apply(ctx context.Context, db *pgxpool.Pool, digest string) e
 	if d.Capped {
 		observe("capacity_capped", "", "", "", "")
 	}
-	// Dispatch sizes the room for spare work from this count (spareLimit). A count that cannot be saved must not
-	// keep the hosts from starting: dispatch falls back to the floor once the saved one is stale.
+	// The hosts first: starting them must not wait for, or fail with, the count saved below.
+	executeErr := c.execute(ctx, planCapacity(d, hosts, digest))
+	// Dispatch sizes the room for spare work from this count (spareLimit). When it cannot be saved, dispatch falls
+	// back to the floor once the saved one is stale.
 	_, saveErr := db.Exec(ctx, `INSERT INTO judge_pool_status(judging_hosts,observed_at) VALUES ($1,clock_timestamp())
  ON CONFLICT (singleton) DO UPDATE SET judging_hosts=EXCLUDED.judging_hosts,observed_at=EXCLUDED.observed_at`, judgingHosts(hosts, digest))
-	if err = c.execute(ctx, planCapacity(d, hosts, digest)); err != nil {
-		return err
-	}
-	return saveErr
+	return errors.Join(executeErr, saveErr)
 }
 
 // judgingHosts counts the hosts that can judge: running, with the published runtime installed. A host that is still
