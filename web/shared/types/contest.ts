@@ -4,7 +4,7 @@ import { shortId } from '../utils/short-id'
 // hasEditorial is present only when the viewer may read the editorial now. False means none is registered.
 // unmanaged tells setters before the start that no current setter authors or tests the problem, so saving fails.
 // partial marks a partially scored problem, whose points are its full score (ADR 0025); hidden with the title.
-export type ContestProblem = { id: string, points: number, title?: string, timeLimitMs?: string, memoryLimitMb?: string, solved?: boolean, hasEditorial?: boolean, unmanaged?: boolean, partial?: boolean }
+export type ContestProblem = { id: string, points: number, title?: string, timeLimitMs?: string, memoryLimitMb?: string, solved?: boolean, solvedByTeam?: boolean, hasEditorial?: boolean, unmanaged?: boolean, partial?: boolean }
 // author is the owner; authors lists every setter, owner first. staff, setter and owner describe the viewer (ADR 0022).
 // excluded: the viewer is recorded as former staff of this contest; public responses always say false.
 export type Contest = {

@@ -97,6 +97,7 @@ test('contest problem rows highlight own ACs and refresh after judging', async (
     { id: 'a', title: 'A + B', points: 100, solved: true },
     { id: 'b', title: 'Range Sum Query', points: 200, solved: false },
     { id: 'c', title: 'Shortest Path', points: 300, solved: false },
+    { id: 'd', title: 'Team Work', points: 400, solved: true, solvedByTeam: true },
   ] }
   await page.clock.install()
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user: { id: 'alice' } } }))
@@ -114,6 +115,10 @@ test('contest problem rows highlight own ACs and refresh after judging', async (
   await expect(problems.nth(1)).toHaveCSS('background-color', 'rgb(237, 249, 241)')
   await expect(problems.nth(2)).not.toHaveClass('solved')
   await expect(page.getByRole('link', { name: 'Range Sum Query（AC 済み）', exact: true })).toBeVisible()
+  // A problem only a teammate solved is sky blue instead of green.
+  await expect(problems.nth(3)).toHaveClass('solved solved-by-team')
+  await expect(problems.nth(3)).toHaveCSS('background-color', 'rgb(227, 243, 253)')
+  await expect(page.getByRole('link', { name: 'Team Work（チームが AC 済み）', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 1280, height: 1000 })
   await page.screenshot({ path: testInfo.outputPath('contest-solved-desktop.png'), fullPage: true })
   await page.setViewportSize({ width: 375, height: 900 })

@@ -359,12 +359,13 @@ func TestPartialScoringSolvedPostgres(t *testing.T) {
 	f.run(tid, "dan", teamed, "DONE", scoredResult("WA", 3000, 0), started)
 	f.run(tid, "erin", teamed, "DONE", scoredResult("WA", 0, 7000), started.Add(time.Minute))
 	f.run(tid, "fay", teamed, "DONE", scoredResult("WA", 0, 7000), started.Add(time.Minute))
+	// The mark is the team's when the viewer's own runs do not reach the full score, as with a group each.
 	for _, v := range []struct {
 		contest, viewer string
-		solved          bool
-	}{{cid, "bob", true}, {cid, "carol", false}, {tid, "dan", true}, {tid, "erin", true}, {tid, "fay", false}} {
-		if got := f.contest(v.contest, v.viewer).Problems[0].Solved; got != v.solved {
-			t.Fatalf("%s solved %v", v.viewer, got)
+		solved, byTeam  bool
+	}{{cid, "bob", true, false}, {cid, "carol", false, false}, {tid, "dan", true, true}, {tid, "erin", true, true}, {tid, "fay", false, false}} {
+		if got := f.contest(v.contest, v.viewer).Problems[0]; got.Solved != v.solved || got.SolvedByTeam != v.byTeam {
+			t.Fatalf("%s solved %+v", v.viewer, got)
 		}
 	}
 
@@ -388,6 +389,14 @@ func TestPartialScoringSolvedPostgres(t *testing.T) {
 	f.run("", "carol", individual, "DONE", scoredResult("WA", 3000, 7000), started.Add(2*time.Minute))
 	f.run("", "gus", teamed, "DONE", scoredResult("WA", 3000, 7000), started.Add(2*time.Minute))
 	marks(map[string]bool{"carol": true, "gus": true, "hal": true, "fay": false})
+	for viewer, want := range map[string]bool{"gus": false, "hal": true} {
+		if got := f.contest(tid, viewer).Problems[0].SolvedByTeam; got != want {
+			t.Fatalf("%s solved by team %v", viewer, got)
+		}
+	}
+	if f.contest(cid, "carol").Problems[0].SolvedByTeam {
+		t.Fatal("an individual's own mark is the team's")
+	}
 }
 
 func TestPartialScoringStandingsPostgres(t *testing.T) {

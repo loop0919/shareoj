@@ -25,6 +25,8 @@ type Problem struct {
 	// across their runs like the standings; for an all-or-nothing problem that is an AC (ADR 0025). A full score on
 	// the public problem page, outside the contest, sets it as well.
 	Solved bool `json:"solved,omitempty"`
+	// SolvedByTeam is set with Solved when the viewer's own runs do not solve the problem and their teammates' do.
+	SolvedByTeam bool `json:"solvedByTeam,omitempty"`
 	// Partial marks a partially scored problem, whose Points are its full score.
 	Partial bool `json:"partial,omitempty"`
 	// HasEditorial is set only when the viewer may read the editorial now. False means none is registered.
@@ -213,13 +215,14 @@ func (s *Store) Get(ctx context.Context, id, viewer string) (Contest, error) {
 	c.CanViewSubmissions = c.Status == "ended" || c.Staff || (c.Team != nil && c.Status == "running")
 	c.CanViewLiveStandings = c.Staff && c.FreezeMinutes != nil
 	c.CanRevealResults = c.IsSetter && c.Revealable()
-	// In a team contest a problem is solved when any member has solved it (ADR 0024).
+	// In a team contest a problem is solved when any member has solved it (ADR 0024). Only there can the mark come
+	// from somebody else, so only there is the viewer's own mark read apart.
+	own := "true"
+	if c.Team != nil {
+		own = solvedMark(`s.owner_id=$3`)
+	}
 	rows, err := tx.Query(ctx, `SELECT cp.problem_id,cp.points,cp.draft->>'title',cp.draft->>'timeLimitMs',cp.draft->>'memoryLimitMb',
- EXISTS(SELECT 1 FROM submissions s WHERE `+solvedRun+` AND submission_full_score(s.result))
-  OR EXISTS(SELECT 1 FROM submissions s WHERE `+solvedPlainRun+`)
-  OR COALESCE((SELECT sum(best) FROM (SELECT max((x.g->>'score')::bigint) AS best FROM submissions s
-   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.result->'scoring'->'groups')='array' THEN s.result->'scoring'->'groups' ELSE '[]' END) WITH ORDINALITY x(g,i)
-   WHERE `+solvedRun+` GROUP BY x.i) groups),0)>=cp.points::bigint*100,
+ `+solvedMark(`(s.owner_id=$3 OR s.owner_id IN (SELECT unnest(contest_teammates($1::uuid,$3))))`)+`,`+own+`,
  ($2 OR contest_problem_access(cp.contest_id,cp.problem_id,$3)),
  CASE WHEN ($5 OR contest_problem_access(cp.contest_id,cp.problem_id,$3))
   AND NOT COALESCE(statement_timestamp()<featured_reveal_at(d.id),false) THEN COALESCE(cp.draft->>'editorial','')<>'' END,
@@ -233,10 +236,11 @@ func (s *Store) Get(ctx context.Context, id, viewer string) (Contest, error) {
 	}
 	c.Problems, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Problem, error) {
 		var p Problem
-		var visible bool
-		e := row.Scan(&p.ID, &p.Points, &p.Title, &p.TimeLimitMS, &p.MemoryLimitMB, &p.Solved, &visible, &p.HasEditorial, &p.Unmanaged, &p.Partial)
+		var visible, own bool
+		e := row.Scan(&p.ID, &p.Points, &p.Title, &p.TimeLimitMS, &p.MemoryLimitMB, &p.Solved, &own, &visible, &p.HasEditorial, &p.Unmanaged, &p.Partial)
+		p.SolvedByTeam = p.Solved && !own
 		if !visible {
-			p.ID, p.Title, p.TimeLimitMS, p.MemoryLimitMB, p.Solved, p.HasEditorial, p.Partial = "", "", "", "", false, nil, false
+			p.ID, p.Title, p.TimeLimitMS, p.MemoryLimitMB, p.Solved, p.SolvedByTeam, p.HasEditorial, p.Partial = "", "", "", "", false, false, nil, false
 		}
 		return p, e
 	})
@@ -246,23 +250,27 @@ func (s *Store) Get(ctx context.Context, id, viewer string) (Contest, error) {
 	return c, tx.Commit(ctx)
 }
 
-// solvedRun picks the viewer's runs of a contest problem that can solve it, and their team's in a team contest: judged
-// runs from the start on, practice after the end included.
-const solvedRun = `s.contest_id=cp.contest_id AND s.problem_id=cp.problem_id
-  AND ` + solvedBy + ` AND s.status='DONE'
+// solvedMark tells whether the runs of the people by picks, a condition on the run s, solve the contest problem cp:
+// a full score in one run, or each group's best score across the contest's runs adding up to it like the standings.
+func solvedMark(by string) string {
+	// The contest's runs that can solve the problem: judged runs from the start on, practice after the end included.
+	run := `s.contest_id=cp.contest_id AND s.problem_id=cp.problem_id
+  AND ` + by + ` AND s.status='DONE'
   AND NOT COALESCE((s.job->>'easyTest')::boolean,false)
   AND NOT COALESCE((s.job->>'generate')::boolean,false)
   AND NOT COALESCE((s.job->>'validate')::boolean,false)
   AND s.created_at>=$4`
-
-// solvedPlainRun picks the same people's runs on the public problem page that solve the problem there, so that a
-// problem solved from the problem list is solved in its contest too. Such a run is a full score by itself: its groups
-// are those of the published problem, which may have changed since the contest, so they do not add up with the
-// contest's. The start still bounds it, since a problem may have been public and solved before it joined the contest.
-const solvedPlainRun = `s.problem_id=cp.problem_id AND ` + solvedBy + ` AND s.created_at>=$4 AND ` + problems.PlainAcceptedRun
-
-// solvedBy keeps the runs of the viewer and, in a team contest, of their team.
-const solvedBy = `(s.owner_id=$3 OR s.owner_id IN (SELECT unnest(contest_teammates($1::uuid,$3))))`
+	// The same people's runs on the public problem page that solve the problem there, so that a problem solved from
+	// the problem list is solved in its contest too. Such a run is a full score by itself: its groups are those of
+	// the published problem, which may have changed since the contest, so they do not add up with the contest's. The
+	// start still bounds it, since a problem may have been public and solved before it joined the contest.
+	plain := `s.problem_id=cp.problem_id AND ` + by + ` AND s.created_at>=$4 AND ` + problems.PlainAcceptedRun
+	return `(EXISTS(SELECT 1 FROM submissions s WHERE ` + run + ` AND submission_full_score(s.result))
+  OR EXISTS(SELECT 1 FROM submissions s WHERE ` + plain + `)
+  OR COALESCE((SELECT sum(best) FROM (SELECT max((x.g->>'score')::bigint) AS best FROM submissions s
+   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.result->'scoring'->'groups')='array' THEN s.result->'scoring'->'groups' ELSE '[]' END) WITH ORDINALITY x(g,i)
+   WHERE ` + run + ` GROUP BY x.i) groups),0)>=cp.points::bigint*100)`
+}
 
 func (s *Store) Save(ctx context.Context, owner, id string, in Input, policy JudgePolicy) error {
 	tx, err := s.Pool.Begin(ctx)

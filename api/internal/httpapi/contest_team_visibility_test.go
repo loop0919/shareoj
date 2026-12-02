@@ -144,6 +144,14 @@ func TestContestTeamVisibilityPostgres(t *testing.T) {
 		}
 		return marks
 	}
+	byTeam := func(id, viewer string) []bool {
+		t.Helper()
+		var marks []bool
+		for _, p := range f.contest(id, viewer).Problems {
+			marks = append(marks, p.SolvedByTeam)
+		}
+		return marks
+	}
 
 	// During the contest members list and open their team's submissions, frozen ones and compile errors included;
 	// other teams, strangers and individual contests stay as before.
@@ -204,6 +212,12 @@ func TestContestTeamVisibilityPostgres(t *testing.T) {
 	for viewer, want := range map[string][]bool{"bob": {true, false}, "carol": {true, false}, "dan": {true, true}, "frank": {false, false}, "sam": {false, false}} {
 		if got := solved(tc, viewer); !slices.Equal(got, want) {
 			t.Fatalf("%s solved: %v", viewer, got)
+		}
+	}
+	// The mark tells a member who did not solve the problem themselves that a teammate did.
+	for viewer, want := range map[string][]bool{"bob": {false, false}, "carol": {true, false}, "dan": {false, false}, "frank": {false, false}} {
+		if got := byTeam(tc, viewer); !slices.Equal(got, want) {
+			t.Fatalf("%s solved by team: %v", viewer, got)
 		}
 	}
 	// A late member sees what the team did before they joined.

@@ -225,6 +225,11 @@ function cellTime(cell: StandingCell) {
   return cell.score === undefined ? cell.acceptedAt : cell.score > 0 ? cell.scoredAt ?? cell.acceptedAt : undefined
 }
 // With partial scores, 「解いた」 means the full score (ADR 0025), so the footer names it.
+// A problem only a teammate solved says so, since its row differs from an own AC by colour alone.
+function solvedLabel(p: { partial?: boolean, solvedByTeam?: boolean }) {
+  if (p.solvedByTeam) return p.partial ? 'チームが満点' : 'チームが AC 済み'
+  return p.partial ? '満点' : 'AC 済み'
+}
 const solvedWord = computed(() => contest.value?.partialScoring ? '満点' : '正解')
 const showSubmissionScore = computed(() => contest.value?.partialScoring === true || !!submissions.value?.items.some(item => item.result?.scoring))
 // Narrowed to one problem, the list offers its author, testers and operators the rejudge of chosen rows, as the problem
@@ -286,7 +291,7 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
       <h1 id="problems-title">問題</h1>
       <p v-if="contest.status === 'scheduled'" class="notice">問題文は開始時刻に公開されます。</p>
       <div v-if="contest.problems.length" class="content-table-scroll" role="region" aria-label="コンテストの問題" tabindex="0">
-        <table class="content-table content-table--cards contest-problems"><thead><tr><th scope="col">#</th><th scope="col">問題</th><th scope="col"><abbr title="実行時間制限 / メモリ制限">TL / ML</abbr></th><th scope="col">配点</th></tr></thead><tbody><tr v-for="(p, index) in contest.problems" :key="p.id || index" :class="{ solved: p.solved }"><td class="lead-cell">{{ problemLabel(index) }}</td><th scope="row"><NuxtLink v-if="p.id" :to="contestProblemPath(contest.id, index)" :aria-label="p.solved ? `${p.title}（${p.partial ? '満点' : 'AC 済み'}）` : undefined">{{ p.title }}</NuxtLink><span v-else>???</span></th><td class="problem-limits stat-cell wide-cell" data-label="TL / ML">{{ !p.timeLimitMs ? '—' : `${Number(p.timeLimitMs) / 1000} 秒` }}・{{ !p.memoryLimitMb ? '—' : `${p.memoryLimitMb} MiB` }}</td><td class="stat-cell" data-label="配点">{{ p.points }} 点<small v-if="p.partial">部分点あり</small></td></tr></tbody></table>
+        <table class="content-table content-table--cards contest-problems"><thead><tr><th scope="col">#</th><th scope="col">問題</th><th scope="col"><abbr title="実行時間制限 / メモリ制限">TL / ML</abbr></th><th scope="col">配点</th></tr></thead><tbody><tr v-for="(p, index) in contest.problems" :key="p.id || index" :class="{ solved: p.solved, 'solved-by-team': p.solvedByTeam }"><td class="lead-cell">{{ problemLabel(index) }}</td><th scope="row"><NuxtLink v-if="p.id" :to="contestProblemPath(contest.id, index)" :aria-label="p.solved ? `${p.title}（${solvedLabel(p)}）` : undefined">{{ p.title }}</NuxtLink><span v-else>???</span></th><td class="problem-limits stat-cell wide-cell" data-label="TL / ML">{{ !p.timeLimitMs ? '—' : `${Number(p.timeLimitMs) / 1000} 秒` }}・{{ !p.memoryLimitMb ? '—' : `${p.memoryLimitMb} MiB` }}</td><td class="stat-cell" data-label="配点">{{ p.points }} 点<small v-if="p.partial">部分点あり</small></td></tr></tbody></table>
       </div>
     </section>
     <section v-if="activeView === 'standings'" id="standings" class="contest-section" aria-labelledby="standings-title">
@@ -397,6 +402,8 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
 .contest-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .contest-section-heading h1 { margin: 0; }
 .contest-problems tr.solved { background: var(--color-accent-soft); }
+/* Sky blue: a teammate solved it, the viewer has not. */
+.contest-problems tr.solved-by-team { background: light-dark(#e3f3fd, #1b3549); }
 .contest-problems .problem-limits { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .contest-problems td:first-child, .contest-editorials td:first-child { width: 3rem; color: var(--color-muted); }
 .editorial-state { margin-left: 12px; font-weight: 400; }
