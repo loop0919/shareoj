@@ -1310,3 +1310,28 @@ test('the editor of a started contest leaves the passphrase to the setter tools 
   await expect(page.locator('[data-section="participation"]')).toContainText('会場の合言葉は、コンテストのページの「参加者の管理」で確認できます。')
   expect(venue).toEqual([])
 })
+
+test('a section opened while a started contest is still loading stays open', async ({ page }) => {
+  const contest: Contest = {
+    ...base, title: '開催中のチーム戦', author: 'ui_test', authors: ['ui_test'], status: 'running', startsAt: '2026-10-01T00:00:00Z',
+    canEdit: false, staff: true, setter: true, owner: true, official: false, canViewSubmissions: true, teamMode: true, onsiteDivision: true, resultsFinal: false,
+    problems: [{ id: '11111111-aaaa-4aaa-8aaa-000000000001', title: '自分の問題', points: 100 }],
+  }
+  let asked = () => {}
+  let answer = () => {}
+  const requested = new Promise<void>(resolve => { asked = resolve })
+  const held = new Promise<void>(resolve => { answer = resolve })
+  await page.route('**/api/my/problems**', route => route.fulfill({ json: { items: [], nextCursor: '' } }))
+  await page.route(`**/api/my/contests/${id}/draft`, route => route.fulfill({ status: 404, json: {} }))
+  await page.route(`**/api/my/contests/${id}`, async route => { asked(); await held; await route.fulfill({ json: contest }) })
+  await page.goto(`/my/contests/${shortId(id)}`)
+  // The request is sent after the page is mounted, so the click below reaches a live button while the contest is still on its way.
+  await requested
+  const participation = page.getByRole('button', { name: '参加形式', exact: true })
+  await participation.click()
+  await expect(participation).toHaveAttribute('aria-current', 'page')
+  answer()
+  // The answer has arrived once the switch shows the division of the contest.
+  await expect(page.getByRole('switch', { name: 'オンサイト区分を設ける', exact: true })).toBeChecked()
+  await expect(participation).toHaveAttribute('aria-current', 'page')
+})

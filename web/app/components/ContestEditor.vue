@@ -74,6 +74,9 @@ const showIssues = ref(false)
 type Section = 'description' | 'problems' | 'schedule' | 'participation' | 'manage'
 // The co-setter notification links straight to the management section.
 const section = ref<Section>(route.query.section === 'manage' ? 'manage' : 'description')
+// A started contest opens on the management section once it has loaded, unless the visitor opened a section in the meantime.
+let sectionPicked = false
+function pickSection(next: Section) { sectionPicked = true; section.value = next }
 const sidebarExpanded = ref(false)
 const form = ref<HTMLFormElement>()
 const totalPoints = computed(() => selected.value.reduce((total, p) => total + (fullScoreOf(p.id) ?? (Number(p.points) || 0)), 0))
@@ -203,7 +206,7 @@ async function open(contestId: string) {
   contestPartial.clear()
   for (const p of c.problems) if (p.partial) contestPartial.set(p.id, p.points)
   selected.value = c.problems.map(p => ({ id: p.id, title: p.title, points: p.points }))
-  if (!c.canEdit) { locked.value = true; settersOnly.value = true; resultsFinal.value = c.resultsFinal ?? c.status === 'ended'; section.value = 'manage' }
+  if (!c.canEdit) { locked.value = true; settersOnly.value = true; resultsFinal.value = c.resultsFinal ?? c.status === 'ended'; if (!sectionPicked) section.value = 'manage' }
 }
 // Who sets the contest, and which problems other setters bring; a draft and a contest describe them differently.
 function applySetters(result: ContestDraftResult | Contest) {
@@ -535,11 +538,11 @@ async function save() {
           <svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /><path :d="sidebarExpanded ? 'm15 9-3 3 3 3' : 'm13 9 3 3-3 3'" /></svg>
         </button>
         <nav id="contest-section-nav" class="editor-section-nav" aria-label="コンテスト作成メニュー">
-          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'description' ? 'page' : undefined" aria-label="タイトル・説明" title="タイトル・説明" @click="section = 'description'"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7Zm0 0v5h5M8 12h8M8 16h6" /></svg><span class="editor-sidebar-label">タイトル・説明</span></button>
-          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'problems' ? 'page' : undefined" aria-label="問題・配点" title="問題・配点" @click="section = 'problems'"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 3-4m-5 9 2 2 3-4m-5 9 2 2 3-4M12 6h9M12 13h9M12 20h9" /></svg><span class="editor-sidebar-label">問題・配点</span></button>
-          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'schedule' ? 'page' : undefined" aria-label="期間・ペナルティ" title="期間・ペナルティ" @click="section = 'schedule'"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg><span class="editor-sidebar-label">期間・ペナルティ</span></button>
-          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'participation' ? 'page' : undefined" aria-label="参加形式" title="参加形式" @click="section = 'participation'"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3 20a6 6 0 0 1 12 0M16 4a3 3 0 0 1 0 6M21 20a6 6 0 0 0-4-5.7" /></svg><span class="editor-sidebar-label">参加形式</span></button>
-          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'manage' ? 'page' : undefined" aria-label="コンテスト管理" title="コンテスト管理" @click="section = 'manage'"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 .6-2h4.8l.6 2 2 1.2 2.1-.5 2.4 4.2-1.5 1.5v2.3l1.5 1.5-2.4 4.2-2.1-.5-2 1.2-.6 2H9l-.6-2-2-1.2-2.1.5-2.4-4.2 1.5-1.5V9.4L1.9 7.9l2.4-4.2 2.1.5Z" transform="translate(0 1)" /><circle cx="12" cy="12" r="3" /></svg><span class="editor-sidebar-label">コンテスト管理</span></button>
+          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'description' ? 'page' : undefined" aria-label="タイトル・説明" title="タイトル・説明" @click="pickSection('description')"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7Zm0 0v5h5M8 12h8M8 16h6" /></svg><span class="editor-sidebar-label">タイトル・説明</span></button>
+          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'problems' ? 'page' : undefined" aria-label="問題・配点" title="問題・配点" @click="pickSection('problems')"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 3-4m-5 9 2 2 3-4m-5 9 2 2 3-4M12 6h9M12 13h9M12 20h9" /></svg><span class="editor-sidebar-label">問題・配点</span></button>
+          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'schedule' ? 'page' : undefined" aria-label="期間・ペナルティ" title="期間・ペナルティ" @click="pickSection('schedule')"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg><span class="editor-sidebar-label">期間・ペナルティ</span></button>
+          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'participation' ? 'page' : undefined" aria-label="参加形式" title="参加形式" @click="pickSection('participation')"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3 20a6 6 0 0 1 12 0M16 4a3 3 0 0 1 0 6M21 20a6 6 0 0 0-4-5.7" /></svg><span class="editor-sidebar-label">参加形式</span></button>
+          <button type="button" class="editor-button editor-sidebar-item" :aria-current="section === 'manage' ? 'page' : undefined" aria-label="コンテスト管理" title="コンテスト管理" @click="pickSection('manage')"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 .6-2h4.8l.6 2 2 1.2 2.1-.5 2.4 4.2-1.5 1.5v2.3l1.5 1.5-2.4 4.2-2.1-.5-2 1.2-.6 2H9l-.6-2-2-1.2-2.1.5-2.4-4.2 1.5-1.5V9.4L1.9 7.9l2.4-4.2 2.1.5Z" transform="translate(0 1)" /><circle cx="12" cy="12" r="3" /></svg><span class="editor-sidebar-label">コンテスト管理</span></button>
         </nav>
       </aside>
       <form id="contest-form" ref="form" class="editor-main" novalidate @submit.prevent="save">
