@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -31,11 +32,15 @@ type secretReader interface {
 // OpenConfigured keeps local DATABASE_URL support; deployed Lambda uses its IAM
 // role to read RDS-managed credentials without putting the password in its environment.
 func OpenConfigured(ctx context.Context, getenv func(string) string) (*pgxpool.Pool, error) {
+	size, err := poolSize(getenv)
+	if err != nil {
+		return nil, err
+	}
 	if dsn := getenv("DATABASE_URL"); dsn != "" {
 		if getenv("DATABASE_SECRET_ARN") != "" {
 			return nil, errors.New("configure DATABASE_URL or DATABASE_SECRET_ARN, not both")
 		}
-		return Open(ctx, dsn)
+		return open(ctx, dsn, size)
 	}
 	host, name, arn := getenv("DATABASE_HOST"), getenv("DATABASE_NAME"), getenv("DATABASE_SECRET_ARN")
 	if host == "" || name == "" || arn == "" {
@@ -49,11 +54,33 @@ func OpenConfigured(ctx context.Context, getenv func(string) string) (*pgxpool.P
 	if err != nil {
 		return nil, err
 	}
+	cfg.MaxConns = size
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, errors.New("cannot create database pool")
 	}
 	return pool, nil
+}
+
+// poolSize reads DATABASE_MAX_CONNS, the most connections one process opens. Every process of a Lambda function
+// has its own pool, so the function's concurrency times this must stay under the database's max_connections
+// (infra/README.md). An API process serves one request at a time and is deployed with 2.
+func poolSize(getenv func(string) string) (int32, error) {
+	value := getenv("DATABASE_MAX_CONNS")
+	if value == "" {
+		return defaultPoolSize, nil
+	}
+	// Digits only: a value that does not say what it means must not pick a size by accident.
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return 0, errors.New("invalid DATABASE_MAX_CONNS")
+		}
+	}
+	size, err := strconv.Atoi(value)
+	if err != nil || size < 1 || size > 16 {
+		return 0, errors.New("invalid DATABASE_MAX_CONNS")
+	}
+	return int32(size), nil
 }
 
 func secretPoolConfig(host, name, arn string, reader secretReader) (*pgxpool.Config, error) {
@@ -68,7 +95,7 @@ func secretPoolConfig(host, name, arn string, reader secretReader) (*pgxpool.Con
 	}
 	cfg.ConnConfig.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: host}
 	cfg.ConnConfig.Fallbacks = nil
-	cfg.MaxConns = 4
+	cfg.MaxConns = defaultPoolSize
 	cfg.MinConns = 0
 	cfg.MaxConnIdleTime = 5 * time.Minute
 	cfg.ConnConfig.ConnectTimeout = 5 * time.Second

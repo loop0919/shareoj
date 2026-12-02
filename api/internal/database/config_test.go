@@ -60,3 +60,34 @@ func TestDatabaseSecretErrorsAreRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestPoolSizeComesFromTheEnvironment(t *testing.T) {
+	env := func(value string) func(string) string {
+		return func(name string) string {
+			if name == "DATABASE_MAX_CONNS" {
+				return value
+			}
+			return ""
+		}
+	}
+	for value, want := range map[string]int32{"": 4, "1": 1, "2": 2, "16": 16} {
+		if got, err := poolSize(env(value)); err != nil || got != want {
+			t.Fatalf("DATABASE_MAX_CONNS=%q: got %d, %v; want %d", value, got, err, want)
+		}
+	}
+	// A typo must not fall back to the default silently: the limits in infra/api assume the configured size.
+	for _, value := range []string{"0", "17", "x", "2 ", "-1", "2.0", "+2"} {
+		if _, err := poolSize(env(value)); err == nil || err.Error() != "invalid DATABASE_MAX_CONNS" {
+			t.Fatalf("DATABASE_MAX_CONNS=%q: got %v; want invalid DATABASE_MAX_CONNS", value, err)
+		}
+	}
+}
+
+func TestOpenConfiguredRefusesAnInvalidPoolSize(t *testing.T) {
+	_, err := OpenConfigured(context.Background(), func(name string) string {
+		return map[string]string{"DATABASE_URL": "postgres://localhost/none", "DATABASE_MAX_CONNS": "many"}[name]
+	})
+	if err == nil || err.Error() != "invalid DATABASE_MAX_CONNS" {
+		t.Fatalf("got %v", err)
+	}
+}

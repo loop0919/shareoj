@@ -10,12 +10,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// defaultPoolSize is the pool of a process that does not set DATABASE_MAX_CONNS (config.go).
+const defaultPoolSize = 4
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	return open(ctx, url, defaultPoolSize)
+}
+
+func open(ctx context.Context, url string, size int32) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, errors.New("invalid DATABASE_URL")
 	}
-	cfg.MaxConns = 4
+	cfg.MaxConns = size
 	cfg.MinConns = 0
 	cfg.MaxConnIdleTime = 5 * time.Minute
 	cfg.ConnConfig.ConnectTimeout = 5 * time.Second
