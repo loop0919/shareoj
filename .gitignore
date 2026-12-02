@@ -1,6 +1,8 @@
 /.codex/
 /.agents/skills/hallmark/
 /.claude/skills/hallmark
+/.agents/skills/yomiyasu/
+/.claude/skills/yomiyasu
 /.agents/skills/archify/
 /.agents/skills/archify-review/
 /graphify-out/
