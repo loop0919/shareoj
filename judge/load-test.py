@@ -48,12 +48,22 @@ READS_BUSY, READS_CALM, BUSY_SECONDS = 29, 10, 300
 PAGE_SHARE, PAGE_REQUESTS = 0.2, 6
 NOT_STARTED = ('QUEUED', 'PENDING')
 MODULUS = 1_000_000_007
-SOURCES = {
-    'cpp23-gcc': '#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n  long long n, s = 0;\n  cin >> n;\n'
-                 '  for (long long i = 1; i <= n; i++) s = (s + i * i) % 1000000007;\n  cout << s << "\\n";\n}\n',
-    'pypy311': 'n = int(input())\ns = 0\nfor i in range(1, n + 1):\n    s = (s + i * i) % 1000000007\nprint(s)\n',
-}
-SOURCES['python314'] = SOURCES['pypy311']
+# How many times each language repeats the sum of a case, so that a case costs about the same CPU in each: C++ runs the
+# loop some hundred times faster than CPython. --work scales all three.
+REPEATS = {'cpp23-gcc': 150, 'pypy311': 15, 'python314': 2}
+
+
+def sources(work=1.0):
+    """The solutions, by runtime. Every repetition starts from a value the compiler cannot know, so none is folded away."""
+    repeat = {name: max(1, round(count * work)) for name, count in REPEATS.items()}
+    script = 'n = int(input())\ns = 0\nfor _ in range(%d):\n    s = 0\n    for i in range(1, n + 1):\n        s = (s + i * i) %% 1000000007\nprint(s)\n'
+    return {
+        'cpp23-gcc': '#include <bits/stdc++.h>\nusing namespace std;\nvolatile long long zero = 0;\nint main() {\n  long long n, s = 0;\n  cin >> n;\n'
+                     '  for (int repeat = 0; repeat < %d; repeat++) {\n    s = zero;\n'
+                     '    for (long long i = 1; i <= n; i++) s = (s + i * i) %% 1000000007;\n  }\n  cout << s << "\\n";\n}\n' % repeat['cpp23-gcc'],
+        'pypy311': script % repeat['pypy311'], 'python314': script % repeat['python314']}
+
+
 # The pass conditions of the design (docs/superpowers/specs/2026-12-03-contest-scale-150-design.md).
 MAX_WAIT_SECONDS = 60
 CODE_RUN_P90_SECONDS = 60
@@ -318,7 +328,7 @@ class Stage:
         self.history, self.rng, self.client = history, rng, Client(config['api_url'])
         self.accounts, self.jobs, self.lock = Accounts(len(users)), [], threading.Lock()
         self.stop, self.abort_reason, self.reads, self.skipped = threading.Event(), None, 0, 0
-        self.last_submission = {}
+        self.last_submission, self.sources = {}, sources(args.work)
 
     def abort(self, reason):
         if not self.stop.is_set():
@@ -337,11 +347,11 @@ class Stage:
             self.jobs.append(entry)
         try:
             if kind == 'code-run':
-                status, item = self.client.call('POST', '/my/code-runs', dict(runtime=language, source=SOURCES[language], stdin='1000000\n'), token)
+                status, item = self.client.call('POST', '/my/code-runs', dict(runtime=language, source=self.sources[language], stdin='500000\n'), token)
                 path = '/my/code-runs/latest'
             else:
                 status, item = self.client.call('POST', '/my/submissions', dict(
-                    problemId=self.users[account]['problem'], runtime=language, source=SOURCES[language], easyTest=kind == 'sample'), token)
+                    problemId=self.users[account]['problem'], runtime=language, source=self.sources[language], easyTest=kind == 'sample'), token)
                 path = None if not isinstance(item, dict) or 'id' not in item else '/my/submissions/' + item['id']
             if status not in (200, 201, 202) or not isinstance(item, dict) or 'id' not in item:
                 entry.update(rejected=status, finished=True)
@@ -494,6 +504,18 @@ class Stage:
         return report
 
 
+def login(smoke, args, pool, user, tries=5):
+    """smoke-api.py's login, tried again: several accounts are made at once, and the API answers 502 or 429 when Cognito
+    refuses one of the calls for a moment."""
+    for attempt in range(tries):
+        try:
+            return smoke.login(args, pool, user)
+        except smoke.urllib.error.HTTPError as error:
+            if error.code not in (429, 502, 503) or attempt == tries - 1:
+                raise
+        time.sleep(2 * (attempt + 1))
+
+
 def create_account(smoke, args, pool, record, lock, cleanup_path, test_cases):
     """Like smoke-api.py's create_test_user, safe to call from several threads; the record is saved before each step."""
     username = 'judge-load-' + uuid.uuid4().hex + '@example.invalid'
@@ -503,7 +525,7 @@ def create_account(smoke, args, pool, record, lock, cleanup_path, test_cases):
         save(cleanup_path, dict(pool=pool, api=args.api_url, users=record))
     smoke.cognito(args.region, 'admin-create-user', dict(UserPoolId=pool, Username=username, MessageAction='SUPPRESS',
         UserAttributes=[dict(Name='email', Value=username), dict(Name='email_verified', Value='true')]))
-    token = smoke.login(args, pool, user)
+    token = login(smoke, args, pool, user)
     handle = 'load_' + uuid.uuid4().hex[:10]
     with lock:
         user['handle'] = handle
@@ -520,7 +542,7 @@ def create_account(smoke, args, pool, record, lock, cleanup_path, test_cases):
 
 def remove_account(smoke, args, pool, user):
     """Delete the problem, then the account through the API, which also empties its profile; Cognito directly if that fails."""
-    token = smoke.login(args, pool, user)
+    token = login(smoke, args, pool, user)
     if user.get('problem'):
         path = '/my/problems/' + user['problem']
         try:
@@ -563,9 +585,9 @@ def main():
     parser.add_argument('--minutes', type=float, default=20)
     parser.add_argument('--accounts', type=int, help='Accounts to create (default: half the largest stage, at least 10)')
     parser.add_argument('--contest', help='ID of an ended public contest whose standings the tabs read')
-    # 40 cases bring the mean judging time near the 6 to 7 seconds measured in contests (2026-12-03: one case takes
-    # about 0.2 s on a t3.small, compiling C++ about 3 s).
+    # With 40 cases and --work 1 the mean judging time is near the 6 to 7 seconds measured in contests.
     parser.add_argument('--cases', type=int, default=40, help='Test cases of each private problem')
+    parser.add_argument('--work', type=float, default=1.0, help='Scale the CPU work of each case')
     parser.add_argument('--profile', type=Path, default=ROOT / 'load-profile.json')
     parser.add_argument('--threads', type=int, default=400)
     parser.add_argument('--seed', type=int, default=1)

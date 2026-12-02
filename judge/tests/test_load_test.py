@@ -1,6 +1,8 @@
 import importlib.util
 import json
 import random
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -60,7 +62,7 @@ class ScheduleTests(unittest.TestCase):
             for name, share in table:
                 got = len([job for job in jobs if job[position] == name]) / len(jobs)
                 self.assertLess(abs(got - share), 0.04, name)
-        self.assertEqual(set(load_test.SOURCES), {name for name, _ in load_test.LANGUAGES})
+        self.assertEqual(set(load_test.sources()), {name for name, _ in load_test.LANGUAGES})
 
     def test_reads_follow_the_measured_rates(self):
         events = load_test.read_events(150, 1200, random.Random(4))
@@ -78,6 +80,30 @@ class ScheduleTests(unittest.TestCase):
         for case in cases:
             n = int(case['input'])
             self.assertEqual(int(case['output']), sum(i * i for i in range(1, n + 1)) % 1_000_000_007)
+
+
+class SourceTests(unittest.TestCase):
+    def test_the_python_solution_gives_the_expected_output_whatever_the_work(self):
+        case = dict(input='1234', output=str(sum(i * i for i in range(1, 1235)) % 1_000_000_007))
+        for work in (0.01, 1, 3):
+            source = load_test.sources(work)['python314']
+            done = subprocess.run([sys.executable, '-I', '-c', source], input=case['input'], capture_output=True, text=True, check=True)
+            self.assertEqual(done.stdout.strip(), case['output'])
+        # More work repeats the loop more often, in every language.
+        light, heavy = load_test.sources(1), load_test.sources(2)
+        self.assertIn('repeat < 150;', light['cpp23-gcc'])
+        self.assertIn('repeat < 300;', heavy['cpp23-gcc'])
+        self.assertIn('range(15)', light['pypy311'])
+        self.assertIn('range(30)', heavy['pypy311'])
+        self.assertIn('range(1)', load_test.sources(0.01)['pypy311'])
+
+    @unittest.skipUnless(shutil.which('g++'), 'needs g++')
+    def test_the_cpp_solution_gives_the_expected_output(self):
+        with tempfile.TemporaryDirectory() as name:
+            Path(name, 'a.cpp').write_text(load_test.sources(0.03)['cpp23-gcc'])
+            subprocess.run(['g++', '-O2', '-o', name + '/a', name + '/a.cpp'], check=True)
+            done = subprocess.run([name + '/a'], input='1234', capture_output=True, text=True, check=True)
+        self.assertEqual(done.stdout.strip(), str(sum(i * i for i in range(1, 1235)) % 1_000_000_007))
 
 
 class AccountTests(unittest.TestCase):
@@ -186,6 +212,29 @@ class CleanupRecordTests(unittest.TestCase):
         self.assertEqual(steps[2][1][0]['problem'], user['problem'])
         # smoke-api.py --cleanup reads the same record: pool, api, and users with username and problem.
         self.assertLessEqual({'username', 'problem'}, set(saved['users'][0]))
+
+    def test_login_is_tried_again_when_cognito_refuses_for_a_moment(self):
+        import urllib.error
+
+        class Smoke:
+            urllib = __import__('urllib.error').error and __import__('urllib')
+            calls = []
+
+            @classmethod
+            def login(cls, args, pool, user):
+                cls.calls.append(user)
+                if len(cls.calls) < 3:
+                    raise urllib.error.HTTPError('https://api.test/auth/login', 502, 'Bad Gateway', {}, None)
+                return 'token'
+        with patch.object(load_test.time, 'sleep') as sleep:
+            self.assertEqual(load_test.login(Smoke, None, 'pool', dict(username='a')), 'token')
+            self.assertEqual((len(Smoke.calls), sleep.call_count), (3, 2))
+            # A wrong password or a missing user is not waited for.
+            Smoke.login = classmethod(lambda cls, args, pool, user: (_ for _ in ()).throw(
+                urllib.error.HTTPError('https://api.test/auth/login', 401, 'Unauthorized', {}, None)))
+            with self.assertRaises(urllib.error.HTTPError):
+                load_test.login(Smoke, None, 'pool', dict(username='a'))
+            self.assertEqual(sleep.call_count, 2)
 
     def test_cleanup_keeps_what_it_could_not_remove(self):
         class Args:
