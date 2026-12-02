@@ -183,7 +183,11 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 	public("GET /posts", posts.publicPosts, false, publicOperation{Summary: "公開記事一覧", Description: "公開日時の降順。本文は詳細APIで取得します。", Response: publicPostPage{}, Parameters: catalogueParameters()})
 	public("GET /tags", tagList.list, true, publicOperation{Summary: "使われているタグ", Description: "公開中の問題と記事に付いたタグを、使われている数の多い順に最大1000件返します。定期便の新作のタグは解説の公開まで数えません。", Response: publicTagList{}})
 	public("GET /posts/{id}", posts.publicPosts, true, publicOperation{Summary: "公開記事詳細", Description: "problemsは記事が解説する問題です。公式解説を誰でも読める問題だけを返します。", Response: publicPostResponse{}})
-	registerDocumentation(mux, docs)
+	// documented registers a route that needs an account and adds it to the documentation.
+	documented := func(pattern string, handler actorHandler, release bool, doc accountOperation) {
+		documentAccountRoute(docs, pattern, doc)
+		private(pattern, handler, release)
+	}
 	private("GET /my/images", images.contentImage, false)
 	private("POST /my/images", images.contentImage, false)
 	private("GET /my/images/{id}", images.contentImage, true)
@@ -240,11 +244,14 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 	private("PUT /my/folders/{id}", folders.update, false)
 	private("DELETE /my/folders/{id}", folders.remove, false)
 	private("PUT /my/folder-items", folders.place, false)
-	private("POST /my/submissions", submissions.submission, true)
-	private("GET /my/submissions", submissions.submission, false)
+	documented("POST /my/submissions", submissions.submission, true, accountOperation{publicOperation: publicOperation{Summary: "提出", Description: "受け付けると提出を返します。採点はそのあとに進むので、結果はGET /my/submissions/{id}で確かめます。提出は1分に2回までで、超えると429を返し、Retry-Afterヘッダーに待つ秒数が入ります。開催中のコンテストの問題に提出するには、参加登録が必要です。", Response: publicSubmissionResponse{}}, Request: submitRequest{}, Accepted: true,
+		Errors: map[string]string{"400": "本文が不正、または使えない言語かソースコード", "404": "問題が存在しない、または提出できない", "409": "コンテストに参加登録していない、または問題のテストケースが採点できる状態でない", "429": "提出の回数制限を超えた", "503": "採点を受け付けていない、またはデータベースを利用できない"}})
+	documented("GET /my/submissions", submissions.submission, false, accountOperation{publicOperation: publicOperation{Summary: "自分の提出一覧", Description: "新しい順に最大50件。サンプル検証は含みません。ソースコードは返さないので、GET /my/submissions/{id}で取得します。", Response: itemsResponse[publicSubmissionResponse]{}},
+		Errors: map[string]string{"400": "", "404": ""}})
 	private("POST /my/code-runs", submissions.codeRuns, false)
 	private("GET /my/code-runs/latest", submissions.codeRuns, false)
-	private("GET /my/submissions/{id}", submissions.submission, false)
+	documented("GET /my/submissions/{id}", submissions.submission, false, accountOperation{publicOperation: publicOperation{Summary: "自分の提出", Description: "ソースコードと採点結果。statusはQUEUED（採点待ち）、RUNNING（採点中）、DONE（採点済み）のどれかで、DONEになるとresult.verdictに結果が入ります。", Response: publicSubmissionResponse{}},
+		Errors: map[string]string{"404": "存在しない、または自分の提出でない"}})
 	private("GET /my/submissions/{submission}/public", submissions.problemSubmissions, true)
 	private("GET /my/featured", problems.featuredApplication, true)
 	private("GET /my/featured/schedule", problems.myFeaturedSchedule, true)
@@ -270,10 +277,13 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 	private("PUT /my/folder-view", profiles.folderView, false)
 	private("GET /my/problems", problems.problem, true)
 	private("GET /my/problems/{id}", problems.problem, true)
-	private("GET /my/problems/{id}/submissions", submissions.problemSubmissions, true)
+	documented("GET /my/problems/{id}/submissions", submissions.problemSubmissions, true, accountOperation{publicOperation: publicOperation{Summary: "問題の提出一覧", Description: "並び替えと絞り込みはGET /problems/{id}/submissionsと同じです。問題の作者とテスターには、公開していない問題への提出も返します。ソースコードとケース別結果は含みません。", Response: publicSubmissionPage{}, Parameters: append(append(offsetParameters(), mineParameter()), listConditionParameters()...)},
+		Errors: map[string]string{"404": "問題が存在しない、または提出を見られない"}})
 	private("GET /my/problems/{id}/submissions/{submission}", submissions.problemSubmissions, true)
-	private("GET /my/problems/{id}/rejudge", submissions.rejudge, false)
-	private("POST /my/problems/{id}/rejudge", submissions.rejudge, false)
+	documented("GET /my/problems/{id}/rejudge", submissions.rejudge, false, accountOperation{publicOperation: publicOperation{Summary: "リジャッジの残り件数", Description: "リジャッジした提出のうち、採点が終わっていない件数を返します。問題の作者とテスターだけが使えます。", Response: rejudgePending{}},
+		Errors: map[string]string{"404": "問題が存在しない、または作者でもテスターでもない"}})
+	documented("POST /my/problems/{id}/rejudge", submissions.rejudge, false, accountOperation{publicOperation: publicOperation{Summary: "リジャッジ", Description: "受け付け済みの提出を、保存済みの問題の内容で採点し直します。問題の作者とテスターだけが使えます。採点中の提出、サンプル検証、現在使えない言語の提出は対象外です。全件をリジャッジするときも、本文には空のオブジェクトを送ります。", Response: rejudgeQueued{}}, Request: rejudgeRequest{}, Accepted: true,
+		Errors: map[string]string{"400": "本文が不正、または提出のIDが100件を超えている", "404": "問題が存在しない、または作者でもテスターでもない", "409": "今の問題の内容では採点できない", "503": "採点を受け付けていない、またはデータベースを利用できない"}})
 	private("PUT /my/problems/{id}", problems.problem, true)
 	private("DELETE /my/problems/{id}", problems.problem, true)
 	mux.HandleFunc("POST /my/problems/{id}/test-files", auth.require(problems.testFile, true, 25*time.Second))
@@ -292,4 +302,5 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 		discord := discordHandler{Moderation: d.Moderation, Key: d.DiscordPublicKey, Guild: d.DiscordGuild, User: d.DiscordUser}
 		mux.HandleFunc("POST /discord/interactions", discord.interactions)
 	}
+	registerDocumentation(mux, docs)
 }

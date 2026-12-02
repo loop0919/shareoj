@@ -25,7 +25,7 @@ func (p submissionHandler) submission(w http.ResponseWriter, r *http.Request, ow
 				authError(w, 503, "database_unavailable")
 				return
 			}
-			writeAuthJSON(w, 200, map[string]any{"items": items})
+			writeAuthJSON(w, 200, itemsResponse[submissions.Submission]{Items: items})
 			return
 		}
 		if !problemID.MatchString(id) {

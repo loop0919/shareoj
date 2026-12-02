@@ -25,12 +25,10 @@ func (p submissionHandler) rejudge(w http.ResponseWriter, r *http.Request, actor
 			problemError(w, err)
 			return
 		}
-		writeAuthJSON(w, 200, map[string]int64{"pending": pending})
+		writeAuthJSON(w, 200, rejudgePending{Pending: pending})
 		return
 	}
-	var input struct {
-		SubmissionIDs []string `json:"submissionIds"`
-	}
+	var input rejudgeRequest
 	if !readJSONBody(w, r, &input, 16<<10) {
 		return
 	}
@@ -39,5 +37,5 @@ func (p submissionHandler) rejudge(w http.ResponseWriter, r *http.Request, actor
 		submissionError(w, err)
 		return
 	}
-	writeAuthJSON(w, 202, map[string]int64{"queued": queued})
+	writeAuthJSON(w, 202, rejudgeQueued{Queued: queued})
 }

@@ -179,7 +179,7 @@ func TestSuspensionLeavesNoPublicTrace(t *testing.T) {
 		sweeps = append(sweeps, leakSweep{"/contests/{id}/submissions/{submission}", v("id", cb, "submission", sub), ""})
 	}
 
-	// The table covers exactly the documented GET routes.
+	// The table covers exactly the documented GET routes that need no account.
 	var doc struct {
 		Paths map[string]map[string]json.RawMessage `json:"paths"`
 	}
@@ -192,7 +192,7 @@ func TestSuspensionLeavesNoPublicTrace(t *testing.T) {
 		}
 	}
 	for path, methods := range doc.Paths {
-		if _, ok := methods["get"]; ok && !covered[path] {
+		if _, ok := methods["get"]; ok && !covered[path] && !strings.HasPrefix(path, "/my/") {
 			t.Fatalf("GET %s is documented but not swept: extend the table in TestSuspensionLeavesNoPublicTrace", path)
 		}
 	}

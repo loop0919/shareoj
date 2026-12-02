@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"judge/api/internal/contests"
+	"judge/api/internal/submissions"
 )
 
 func TestPublicDocumentation(t *testing.T) {
@@ -36,26 +37,96 @@ func TestPublicDocumentation(t *testing.T) {
 					Name, In string
 					Required bool
 				} `json:"parameters"`
+				Security    []map[string][]string `json:"security"`
+				RequestBody *struct {
+					Required bool `json:"required"`
+					Content  map[string]struct {
+						Schema struct {
+							Ref string `json:"$ref"`
+						} `json:"schema"`
+					} `json:"content"`
+				} `json:"requestBody"`
+				Responses map[string]json.RawMessage `json:"responses"`
 			} `json:"paths"`
 			Components struct {
 				Schemas map[string]struct {
 					Properties map[string]json.RawMessage `json:"properties"`
 				} `json:"schemas"`
+				SecuritySchemes map[string]struct {
+					Type, Scheme string
+				} `json:"securitySchemes"`
 			} `json:"components"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if doc.OpenAPI != "3.1.0" || len(doc.Paths) != 28 {
-			t.Fatalf("unexpected public operations: %s %d", doc.OpenAPI, len(doc.Paths))
+		if doc.OpenAPI != "3.1.0" || len(doc.Paths) != 32 {
+			t.Fatalf("unexpected operations: %s %d", doc.OpenAPI, len(doc.Paths))
+		}
+		// The routes that need an access token are documented one by one: submitting, reading one's own submissions and
+		// rejudging. Every other route of an account stays out.
+		account := map[string][]string{
+			"/my/submissions":               {"get", "post"},
+			"/my/submissions/{id}":          {"get"},
+			"/my/problems/{id}/submissions": {"get"},
+			"/my/problems/{id}/rejudge":     {"get", "post"},
+		}
+		if s := doc.Components.SecuritySchemes["bearer"]; s.Type != "http" || s.Scheme != "bearer" {
+			t.Fatalf("security scheme: %+v", doc.Components.SecuritySchemes)
 		}
 		seen := map[string]bool{}
+		for path, methods := range account {
+			if len(doc.Paths[path]) != len(methods) {
+				t.Fatalf("account operations of %s: %d", path, len(doc.Paths[path]))
+			}
+			for _, method := range methods {
+				op, ok := doc.Paths[path][method]
+				if !ok || op.OperationID == "" || seen[op.OperationID] {
+					t.Fatal("invalid account operation", method, path)
+				}
+				seen[op.OperationID] = true
+				if len(op.Security) != 1 || op.Security[0]["bearer"] == nil || op.Responses["401"] == nil {
+					t.Fatal("account operation without a token", method, path)
+				}
+				if (op.RequestBody != nil) != (method == "post") {
+					t.Fatal("request body", method, path)
+				}
+				concrete := strings.ReplaceAll(path, "{id}", "11111111-1111-4111-8111-111111111111")
+				if _, pattern := mux.Handler(httptest.NewRequest(strings.ToUpper(method), concrete, nil)); pattern != strings.ToUpper(method)+" "+path {
+					t.Fatalf("undocumented/mismatched route: %s %s = %s", method, path, pattern)
+				}
+			}
+		}
+		// A submission is accepted with 202, and so is a rejudge; the bodies they take are the documented fields only.
+		for path, body := range map[string]string{"/my/submissions": "SubmitRequest", "/my/problems/{id}/rejudge": "RejudgeRequest"} {
+			op := doc.Paths[path]["post"]
+			if op.Responses["202"] == nil || op.Responses["200"] != nil || !op.RequestBody.Required || op.RequestBody.Content["application/json"].Schema.Ref != "#/components/schemas/"+body {
+				t.Fatalf("POST %s: %+v", path, op)
+			}
+		}
+		// The list of one's own submissions has no parameter to refuse and nothing to miss.
+		if op := doc.Paths["/my/submissions"]["get"]; op.Responses["400"] != nil || op.Responses["404"] != nil || op.Responses["503"] == nil {
+			t.Fatalf("GET /my/submissions: %v", op.Responses)
+		}
+		for name, fields := range map[string][]string{"SubmitRequest": {"problemId", "runtime", "source", "contestId"}, "RejudgeRequest": {"submissionIds"}, "RejudgeQueued": {"queued"}, "RejudgePending": {"pending"}} {
+			if len(doc.Components.Schemas[name].Properties) != len(fields) {
+				t.Fatalf("%s: %v", name, doc.Components.Schemas[name].Properties)
+			}
+			for _, field := range fields {
+				if _, ok := doc.Components.Schemas[name].Properties[field]; !ok {
+					t.Fatal("missing field", name, field)
+				}
+			}
+		}
 		for path, methods := range doc.Paths {
+			if account[path] != nil {
+				continue
+			}
 			if strings.HasPrefix(path, "/my/") || strings.HasPrefix(path, "/auth/") || len(methods) != 1 {
 				t.Fatal("non-public operation", path)
 			}
 			op, ok := methods["get"]
-			if !ok || op.OperationID == "" || seen[op.OperationID] {
+			if !ok || op.OperationID == "" || seen[op.OperationID] || len(op.Security) != 0 || op.Responses["401"] != nil {
 				t.Fatal("invalid operation", path)
 			}
 			seen[op.OperationID] = true
@@ -188,6 +259,19 @@ func TestDocumentationUsesResponseTypes(t *testing.T) {
 		name := strings.Split(field.Tag.Get("json"), ",")[0]
 		if _, ok := generated.Properties[name]; !ok {
 			t.Fatal("response field absent from schema", name)
+		}
+	}
+}
+
+// The documented request bodies name fields the handlers read, so a renamed field cannot stay in the documentation.
+func TestDocumentedRequestsMatchHandlerInput(t *testing.T) {
+	read := map[string]bool{}
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[submissions.CreateInput]()) {
+		read[strings.Split(field.Tag.Get("json"), ",")[0]] = true
+	}
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[submitRequest]()) {
+		if name := strings.Split(field.Tag.Get("json"), ",")[0]; !read[name] {
+			t.Fatal("documented field the handler does not read", name)
 		}
 	}
 }

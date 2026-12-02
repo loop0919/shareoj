@@ -11,7 +11,7 @@ ShareOJの公開APIにはログインなしで使えるものと、ログイン�
 - 仕様書（Swagger UI）：[https://api.share-oj.net/docs](https://api.share-oj.net/docs)
 - OpenAPIの定義：[https://api.share-oj.net/openapi.json](https://api.share-oj.net/openapi.json)
 
-仕様書に載っているのは、ログインなしで使えるAPIだけです。
+仕様書に載っているのは、ログインなしで使えるAPIと、このページで説明する提出とリジャッジのAPIです。
 
 URLには `/api` を付けません。
 たとえば、公開問題の一覧は次のように取得します。

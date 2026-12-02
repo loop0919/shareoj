@@ -9,9 +9,11 @@ Swagger UI is served at `/docs` (also `/docs/`), with OpenAPI 3.1 JSON at
 <https://api.share-oj.net/docs> and <https://api.share-oj.net/openapi.json>.
 Locally, use <http://localhost:8080/docs>.
 
-The public read APIs are documented; account, authentication, and write APIs are
-outside this document's scope. **Try it out** sends GET requests to the same API
-origin, so the same page works locally and in production.
+The public read APIs are documented, together with the account routes the API
+guide explains: submitting, reading one's own submissions, and rejudging. These
+carry the `bearer` security scheme. Authentication and the other account and
+write APIs are outside this document's scope. **Try it out** sends GET requests
+only, to the same API origin, so the same page works locally and in production.
 
 The specification is generated at startup from public route registrations in
 `internal/httpapi/routes.go` and their actual Go response types, using Huma.
@@ -21,6 +23,9 @@ in `publicOperation`. JSON field names, types, nested models, and optional field
 are derived automatically. Descriptions and publication rules remain explicit
 route metadata; generation does not infer business rules from handler code.
 Use the same typed response envelope in the handler and route metadata.
+To document a route that needs an access token, register it with `documented`
+and an `accountOperation`, which adds the token, the JSON request body, the
+202 answer, and the route's own error statuses.
 The `hidden` schema tags on submission diagnostics reflect fields stripped from
 public responses; they do not change JSON serialization or access control.
 

@@ -82,6 +82,28 @@ type errorResponse struct {
 	Error string `json:"error"`
 }
 
+// submitRequest documents the fields of submissions.CreateInput that a submission through the API sets. The sample
+// check and the generation jobs of the problem editor stay out.
+type submitRequest struct {
+	ProblemID string `json:"problemId" format:"uuid" doc:"問題のID。"`
+	Runtime   string `json:"runtime" doc:"言語のID。GET /runtimesのitemsにあるidを指定します。" example:"python314"`
+	Source    string `json:"source" doc:"ソースコード。128 KiBまでです。"`
+	ContestID string `json:"contestId,omitempty" format:"uuid" doc:"コンテストのID。開催中のコンテストの問題に提出するときだけ付けます。"`
+}
+
+// The body and the answers of a rejudge, used by both the handler and the schema generator.
+type rejudgeRequest struct {
+	SubmissionIDs []string `json:"submissionIds,omitempty" maxItems:"100" doc:"リジャッジする提出のID。省略するか空にすると、その問題へのすべての提出が対象です。"`
+}
+
+type rejudgeQueued struct {
+	Queued int64 `json:"queued" doc:"採点待ちに戻した提出の件数。"`
+}
+
+type rejudgePending struct {
+	Pending int64 `json:"pending" doc:"リジャッジした提出のうち、採点が終わっていない件数。"`
+}
+
 // Route metadata supplies semantics; Huma derives response schemas from Go types.
 type publicOperation struct {
 	Summary     string
@@ -89,6 +111,20 @@ type publicOperation struct {
 	Response    any
 	Parameters  []*huma.Param
 	Image       bool
+}
+
+// accountOperation documents a route that needs an access token. Only the routes the API guide explains are documented
+// this way; the rest of an account's routes stay out of the document.
+type accountOperation struct {
+	publicOperation
+	Request  any               // the JSON body, when the route takes one
+	Accepted bool              // answers 202 instead of 200
+	Errors   map[string]string // statuses beyond 401 and 403, or other words for 400, 404 and 503; empty words drop a status
+}
+
+// mineParameter declares mine=1 of a problem's submission list.
+func mineParameter() *huma.Param {
+	return &huma.Param{Name: "mine", In: "query", Description: "1を指定すると、自分の提出だけを返します。", Schema: &huma.Schema{Type: "string", Enum: []any{"1"}}}
 }
 
 func catalogueParameters() []*huma.Param {
@@ -159,14 +195,53 @@ func floatPointer(v float64) *float64 { return &v }
 
 func newPublicDocumentation() *huma.OpenAPI {
 	return &huma.OpenAPI{
-		OpenAPI:    "3.1.0",
-		Info:       &huma.Info{Title: "ShareOJ Public API", Version: "1.0.0", Description: "認証不要の公開・参照APIです。問題、サンプルケース、コンテスト、公開提出、記事、プロフィールを取得できます。\n\nURLには /api プレフィックスを付けません。公開されていないデータは取得できません。エラー本文は `{\"error\":\"コード\"}` 形式です。仕様はルート登録とGoのレスポンス型から起動時に自動生成します。"},
-		Servers:    []*huma.Server{{URL: "/", Description: "このドキュメントを配信しているAPI"}},
-		Components: &huma.Components{Schemas: huma.NewMapRegistry("#/components/schemas/", huma.DefaultSchemaNamer)},
+		OpenAPI: "3.1.0",
+		Info:    &huma.Info{Title: "ShareOJ Public API", Version: "1.0.0", Description: "認証不要の公開・参照APIと、アクセストークンを付けて使うAPIの一部（提出、自分の提出の取得、リジャッジ）です。問題、サンプルケース、コンテスト、公開提出、記事、プロフィールを取得できます。\n\nURLには /api プレフィックスを付けません。公開されていないデータは取得できません。エラー本文は `{\"error\":\"コード\"}` 形式です。アクセストークンの取得方法は[公開APIのガイド](https://www.share-oj.net/docs/api#login)にあります。仕様はルート登録とGoのレスポンス型から起動時に自動生成します。"},
+		Servers: []*huma.Server{{URL: "/", Description: "このドキュメントを配信しているAPI"}},
+		Components: &huma.Components{Schemas: huma.NewMapRegistry("#/components/schemas/", huma.DefaultSchemaNamer), SecuritySchemes: map[string]*huma.SecurityScheme{
+			"bearer": {Type: "http", Scheme: "bearer", Description: "POST /auth/login で取得したアクセストークン。60分で期限が切れます。"},
+		}},
 	}
 }
 
 func documentPublicRoute(spec *huma.OpenAPI, pattern string, doc publicOperation) {
+	spec.AddOperation(documentedOperation(spec, pattern, doc))
+}
+
+// documentAccountRoute adds a route that needs an access token: the token, the body, and the errors of an account.
+func documentAccountRoute(spec *huma.OpenAPI, pattern string, doc accountOperation) {
+	op := documentedOperation(spec, pattern, doc.publicOperation)
+	op.Security = []map[string][]string{{"bearer": {}}}
+	for status, description := range map[string]string{"401": "アクセストークンがない、または無効", "403": "プロフィールが未登録"} {
+		op.Responses[status] = errorAnswer(spec, description)
+	}
+	for status, description := range doc.Errors {
+		if description == "" {
+			delete(op.Responses, status)
+			continue
+		}
+		op.Responses[status] = errorAnswer(spec, description)
+	}
+	if doc.Accepted {
+		op.Responses["202"] = op.Responses["200"]
+		op.Responses["202"].Description = "受け付けた"
+		delete(op.Responses, "200")
+	}
+	if doc.Request != nil {
+		op.RequestBody = &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{
+			"application/json": {Schema: spec.Components.Schemas.Schema(reflect.TypeOf(doc.Request), true, "")},
+		}}
+	}
+	spec.AddOperation(op)
+}
+
+func errorAnswer(spec *huma.OpenAPI, description string) *huma.Response {
+	return &huma.Response{Description: description, Content: map[string]*huma.MediaType{
+		"application/json": {Schema: spec.Components.Schemas.Schema(reflect.TypeFor[errorResponse](), true, "")},
+	}}
+}
+
+func documentedOperation(spec *huma.OpenAPI, pattern string, doc publicOperation) *huma.Operation {
 	method, path, _ := strings.Cut(pattern, " ")
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	op := &huma.Operation{
@@ -196,13 +271,11 @@ func documentPublicRoute(spec *huma.OpenAPI, pattern string, doc publicOperation
 		}}
 	}
 	if path != "/health" {
-		for _, status := range []string{"400", "404", "503"} {
-			op.Responses[status] = &huma.Response{Description: map[string]string{"400": "パラメータが不正", "404": "存在しない、または公開されていない", "503": "データベースまたはストレージを利用できない"}[status], Content: map[string]*huma.MediaType{
-				"application/json": {Schema: spec.Components.Schemas.Schema(reflect.TypeFor[errorResponse](), true, "")},
-			}}
+		for status, description := range map[string]string{"400": "パラメータが不正", "404": "存在しない、または公開されていない", "503": "データベースまたはストレージを利用できない"} {
+			op.Responses[status] = errorAnswer(spec, description)
 		}
 	}
-	spec.AddOperation(op)
+	return op
 }
 
 //go:embed swagger.html
