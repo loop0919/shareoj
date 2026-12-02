@@ -526,6 +526,7 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
 60 GiBの台を34 GiBへ移すために使う（[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）。
 インスタンスID、台の名前、タグ、アラームは変わらない。
 `reimage`がなければ、`rolling`はこれまでと同じである。
+ワーカーを一度も導入していない台（Terraformが作ったばかりの台）がプールにあると、`rolling`は`reimage.refresh`のない設定を、何もする前に拒む。
 `run`、`prepare`、`finish`は、`reimage`のある設定を、何もする前に拒む。
 
 #### 準備
@@ -558,6 +559,7 @@ nohup nix develop . --command python3 judge/rollout.py rolling-revert --config "
 - 移行は、ADR 0050の変更を取り込んだ後の最初の`rolling`として行う。3台が同じAMIから作り直され、以後は同じ履歴を持つ。
 - `reimage`では、`pool`、`release`、`runtime_archive`のどれも省けない。ランタイムのアーカイブがS3にあっても、`runtime_archive`が要る。
 - `volume_size`は30から200までの整数（GiB）にする。いまのボリュームより大きいと、その台の差し替えで止まる。同じ大きさの台は差し替えない。
+- `refresh`を`true`にすると、同じ大きさの台も差し替える。台を増やすときに使う（[台を増やす](ec2-pool.md#台を増やす)）。省くか`false`なら、同じ大きさの台は差し替えない。使い終わったら外す。残すと、次の`rolling`でも全台を差し替える。
 - `cloudwatch_agent.key`は`agents/<SHA-256>/amazon-cloudwatch-agent.deb`の形にし、`sha256`はキーの中の値と同じにする。
 - 空の`reimage`も、形の違う`reimage`も拒む。
 

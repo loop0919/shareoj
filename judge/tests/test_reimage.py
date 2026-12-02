@@ -407,6 +407,39 @@ class ReimageTests(unittest.TestCase):
             self.call(reimage.swap_in, NODE)
         self.assertEqual((self.ec2(), self.saved), before)
 
+    def call_refreshing(self, function, *args, **kwargs):
+        """Like call, with reimage.refresh set."""
+        with patch.dict(CONFIG, reimage=dict(CONFIG['reimage'], refresh=True)):
+            return self.call(function, *args, **kwargs)
+
+    def test_refresh_swaps_a_host_already_at_the_size(self):
+        # Hosts that join the pool start from a new disk; refresh gives every other host one of the same image.
+        self.reset(size=34)
+        self.call_refreshing(reimage.swap_in, NODE)
+        new, = set(self.fake.volumes) - {OLD}
+        self.assertEqual(self.fake.instances[NODE]['Devices'], {DEVICE: dict(VolumeId=new, Status='attached', DeleteOnTermination=True)})
+        self.assertEqual((self.fake.volumes[new]['Size'], self.fake.volumes[new]['SnapshotId']), (34, SNAPSHOT))
+        self.assertEqual(self.saved['reimage']['hosts'], {NODE: dict(old=OLD, new=new, device=DEVICE, swapped=True, started=True)})
+        # Within the run a swapped host is left alone, as without refresh.
+        calls = len(self.fake.calls)
+        self.call_refreshing(reimage.swap_in, NODE)
+        self.assertNotIn('create-volume', self.operations()[calls:])
+        self.assertNotIn('stop-instances', self.operations()[calls:])
+
+    def test_refresh_still_refuses_a_smaller_volume(self):
+        self.reset(size=33)
+        before = (self.ec2(), self.saved)
+        with self.assertRaises(ValueError):
+            self.call_refreshing(reimage.swap_in, NODE)
+        self.assertEqual((self.ec2(), self.saved), before)
+
+    def test_check_config_takes_refresh_only_as_a_boolean(self):
+        for value in (True, False):
+            reimage.check_config(dict(CONFIG, reimage=dict(CONFIG['reimage'], refresh=value)))
+        for value in (1, 0, 'true', 'yes', None, []):
+            with self.subTest(refresh=value), self.assertRaises(ValueError):
+                reimage.check_config(dict(CONFIG, reimage=dict(CONFIG['reimage'], refresh=value)))
+
     def test_swap_back_restores_the_old_volume_and_deletes_the_new(self):
         original = self.ec2()
         self.call(reimage.swap_in, NODE)

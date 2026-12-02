@@ -335,6 +335,26 @@ run "no_burst_hosts" {
   }
 }
 
+run "six_burst_hosts" {
+  command = plan
+  variables { burst_worker_count = 6 }
+  assert {
+    condition = (
+      length(aws_instance.pool) == 7 &&
+      alltrue([for i in range(1, 7) : contains(keys(aws_cloudwatch_metric_alarm.worker), "judge-dev-judge-burst-${i}")]) &&
+      aws_instance.pool["judge-dev-judge-burst-6"].tags.JudgeRole == "burst" &&
+      aws_cloudwatch_metric_alarm.worker["judge-dev-judge-burst-6"].treat_missing_data == "notBreaching"
+    )
+    error_message = "Every added burst host is tagged for the bridge and gets its alarm."
+  }
+}
+
+run "reject_seven_burst_hosts" {
+  command = plan
+  variables { burst_worker_count = 7 }
+  expect_failures = [var.burst_worker_count]
+}
+
 run "reject_fractional_publication_alert_count" {
   command = plan
   variables { publication_alert_account_count = 2.5 }

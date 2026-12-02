@@ -1,4 +1,4 @@
-"""Replace a judge host's root volume with a smaller one made from the current Ubuntu AMI, for rollout.py rolling."""
+"""Replace a judge host's root volume with one made from the current Ubuntu AMI, smaller or of the same size, for rollout.py rolling."""
 import base64
 import difflib
 import json
@@ -30,6 +30,10 @@ def check_config(config):
         raise ValueError('reimage.cloudwatch_agent.key must be agents/<SHA-256>/amazon-cloudwatch-agent.deb')
     if agent.get('sha256') != match[1]:
         raise ValueError('reimage.cloudwatch_agent.sha256 differs from the SHA-256 in its key')
+    # Left out, a host already at volume_size keeps its disk. True swaps it too, so that every host starts from the same
+    # image: hosts that join the pool have a new disk, and the others must end with the same package list.
+    if 'refresh' in settings and type(settings['refresh']) is not bool:
+        raise ValueError('reimage.refresh must be true or false')
     # Reimaged hosts are EC2 pool hosts and come back without a runtime tree.
     missing = [name for name in ('pool', 'release', 'runtime_archive') if not config.get(name)]
     if missing:
@@ -194,7 +198,7 @@ def swap_in(config, state, node, persist, untag=False):
         device = instance['RootDeviceName']
         root = mapped(instance, device)
         current = describe_volume(region, root['VolumeId'])['Size']
-        if current == size:
+        if current == size and not config['reimage'].get('refresh'):
             return
         if current < size:
             raise ValueError('the root volume of ' + node + ' is smaller than reimage.volume_size')

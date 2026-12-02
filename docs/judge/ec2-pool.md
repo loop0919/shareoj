@@ -15,7 +15,8 @@ EC2の台は`infra/judge/ec2.tf`で作る。
 | `judge-dev-judge-primary` | **primary**：常時稼働する | 起動 |
 | `judge-dev-judge-burst-1`、`-2` | **burst**：コンテストと採点待ちの滞留時に起動する | 停止 |
 
-台の数は`burst_worker_count`で変える。
+台の数は`burst_worker_count`（0〜6）で変える。
+増やす手順は[台を増やす](#台を増やす)にある。
 インスタンスIDは`terraform -chdir=infra/judge output -json pool_hosts`で確認できる。
 ワーカーは`/opt/judge/worker.env`の`JUDGE_POOL_ROLE`で自分の役割を知る。
 この値はuser-dataが作成時に書き込む。
@@ -52,6 +53,12 @@ burstは自分で電源を切る。
 10分以上提出を受け取らず、`JudgeHoldUntil`と`JudgeMaintenanceHoldUntil`の遅いほうを60秒以上過ぎたら、採点と採点の間で`idle_stop`を記録して停止する。
 タグをIMDSから読めない場合や値が不正な場合は停止せず、1時間に1回`pool_hold_unavailable`を記録する。
 primaryは自分では停止しない。
+
+毎分の実行は、採点できる台の数（`running`で、`JudgeInstalledDigest`がbridgeのdigestと一致する台）をDBの`judge_pool_status`にも保存する。
+送り出しは、新しい提出でない採点（コード実行、作問中の実行、リジャッジ）を、送り出し済みで終わっていない採点が`max(2, 採点できる台数 − 1)`件より少ないときだけ送る。
+3台までは2件、5台では4件である。
+提出でない採点だけで全台を埋めないので、新しい提出が来たとき、少なくとも1台はそれらを抱えていない。
+保存した数が3分より古いとき（台数制御が無効、または失敗している）は、2件に戻る。
 
 台数制御は`capacity_enabled`で有効にする。
 既定は無効で、bridgeはEC2を操作しない。
@@ -91,6 +98,26 @@ bridgeは毎分のdispatchで、コンテストの問題公開や定期便の出
 applyでbridgeの`JUDGE_ENABLED_RUNTIMES`を消さないためである。
 初回だけは`terraform.tfvars`へ手で設定し、以後は`rollout.py`が`zz-rollout.auto.tfvars.json`へ書き込む。
 未設定のままでは、`rollout.py`の事前確認で実行する`terraform plan`も失敗する。
+
+## 台を増やす
+
+新しい台は、まっさらなディスクから始まる。
+既存の台には、ワーカーの導入で入ったパッケージがある。
+`rolling`は全台のパッケージ一覧が同じことを求めるので、そのままでは一致しない。
+そこで、全台のルートボリュームを同じAMIから作り直す`rolling`で、新旧をそろえる。
+提出の受付も採点も止めない。
+
+1. 参加者のいるコンテストが近くないときに始める。作った台は、`rolling`が終わるまで採点せず、起動したまま課金される。
+2. `infra/judge/terraform.tfvars`の`burst_worker_count`を増やし、planを確かめてapplyする。planに出てよいのは、新しい台とそのアラームの作成だけである。bridgeのコードの更新が出たら、`api/.build/judge-bridge.zip`が本番と違う。applyの対象を新しい台とアラームに絞る（`-target`）。
+3. `judge/.build/rollout.json`の`nodes`と`worker_alarms`に、新しい台を足す。IDは`terraform -chdir=infra/judge output -json pool_hosts`で確かめる。
+4. `rollout.json`に`reimage`を足し、`refresh`を`true`にする。準備は[ルートボリュームを差し替える](deployment-checks.md#ルートボリュームを差し替える)と同じである。`volume_size`はいまのボリュームと同じ大きさでよい。
+5. `rolling`を流す。完了条件は、ほかの`rolling`と同じである。
+6. `rollout.json`から`refresh`を外す。
+
+- `rolling`は、ワーカーのない台を最初に調べ、`state.json`の`newHosts`に残す。`refresh`がなければ、何もする前に拒む。
+- 新しい台は、ほかの台と同じ順で差し替え、OSを更新し、配布物を導入し、smokeを通してから採点に入る。監視エージェントも`rolling`が入れる。
+- `rolling-revert`と`reimage-restore`は、新しい台のワーカーを起動しない。新しい台はワーカーのないまま残るので、原因を直してから、新しい実行ディレクトリで手順5をやり直す。
+- 名前順で最初のburst（`-burst-1`）は、既存の台でなければならない。`rolling`はこの台を公開中の環境から最初に切り替える。
 
 ## 初回構築と切り替え
 

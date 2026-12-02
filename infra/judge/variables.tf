@@ -32,8 +32,8 @@ variable "burst_worker_count" {
   type        = number
   default     = 2
   validation {
-    condition     = var.burst_worker_count >= 0 && var.burst_worker_count <= 4 && floor(var.burst_worker_count) == var.burst_worker_count
-    error_message = "burst_worker_count must be an integer from 0 to 4."
+    condition     = var.burst_worker_count >= 0 && var.burst_worker_count <= 6 && floor(var.burst_worker_count) == var.burst_worker_count
+    error_message = "burst_worker_count must be an integer from 0 to 6."
   }
 }
 variable "worker_availability_zones" {

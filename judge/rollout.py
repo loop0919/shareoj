@@ -458,8 +458,16 @@ def deploy_bridge(config, directory, state, maintenance):
 
 
 def stop_command(run_id):
+    """Stop and disable the worker and keep a copy of what an install replaces.
+
+    A host no rollout has reached (new_hosts) has nothing to stop or to copy, and passes.
+    """
     return '''set -eu
 umask 077
+if [ ! -e /etc/systemd/system/judge-worker.service ] && [ ! -e /opt/judge ]; then
+  echo 'no worker installed'
+  exit 0
+fi
 systemctl disable --now judge-worker.service
 root=/var/lib/judge-backups/''' + run_id + '''
 mkdir -p "$root"
@@ -777,6 +785,28 @@ def ssm_step(directory, name, config, nodes, script):
     if collect(path, receipt, wait=True) != 0:
         raise RuntimeError(name + ' did not finish; inspect ' + str(path / 'receipt.json'))
     return receipt
+
+
+# stop_command passes a host on the same condition.
+PROBE_WORKER = '''set -eu
+if [ ! -e /etc/systemd/system/judge-worker.service ] && [ ! -e /opt/judge ]; then echo new; else echo installed; fi
+'''
+
+
+def new_hosts(config, directory, nodes):
+    """The hosts no rollout has installed a worker on, such as burst hosts Terraform has just added to the pool.
+
+    Asked of the hosts themselves: an installed host can be without its digest tag (a reverted first burst is).
+    """
+    receipt = ssm_step(directory, 'probe-workers', config, nodes, PROBE_WORKER)
+    found = []
+    for node in nodes:
+        answer = command_output(receipt, node).strip()
+        if answer not in ('new', 'installed'):
+            raise ValueError('cannot tell whether ' + node + ' has a worker installed')
+        if answer == 'new':
+            found.append(node)
+    return found
 
 
 def pool_bursts(config):
@@ -1196,6 +1226,12 @@ def release_hold(config):
     return True
 
 
+def installed_bursts(state, bursts):
+    """The bursts that held a worker when the run began. A run that goes back enables only these: a host that joined
+    in this run (newHosts) is left as it came, without a worker, for the next rolling."""
+    return [node for node in bursts if node not in state.get('newHosts', [])]
+
+
 def finish_unchanged(config, directory, state, bursts, verification):
     """Nothing to switch: put the pool back as the run found it, then end the run as unchanged.
 
@@ -1213,6 +1249,7 @@ def finish_unchanged(config, directory, state, bursts, verification):
     restore_alarms(config, state)
     start_workers(verification, request_queue=lane)
     tag_digest(config, [first], digest)
+    bursts = installed_bursts(state, bursts)
     others = [node for node in bursts if node != first]
     if others:
         # Waits until each worker logs worker_started, like verify.py start for the first burst above.
@@ -1536,6 +1573,16 @@ def rolling(config, directory, state):
             # Here a refusal comes before the alarms or any burst change; reimage-first repeats it right before the swap.
             # Not once that phase is over: nothing is swapped then, and after the switch the tag names the new digest.
             require_published_first_burst(config, state)
+        if 'newHosts' not in state:
+            # Decided once, before the alarms or any burst change: later the run installs workers on these hosts.
+            joining = new_hosts(config, directory, bursts)
+            # A new host starts from a new disk while the others carry the packages their installs added, so the
+            # package lists can only match when every host gets a disk of the same image in this run.
+            if joining and not config.get('reimage', {}).get('refresh'):
+                raise ValueError('hosts without a worker join the pool only in a rolling that gives every host a new root '
+                                 'volume; set reimage.refresh (' + ', '.join(joining) + ')')
+            state['newHosts'] = joining
+            save(directory / 'state.json', state)
         if 'alarm_actions' not in state:
             alarms = aws(region, 'cloudwatch', 'describe-alarms', '--alarm-names', *config['worker_alarms'])['MetricAlarms']
             state['alarm_actions'] = {a['AlarmName']: a['ActionsEnabled'] for a in alarms}
@@ -1807,7 +1854,7 @@ def revert(config, directory, state):
         # the old lane, so enabling them is enough, as it is for the first burst back on its original volume.
         # The enable waits until each worker is ready (minutes); the check then confirms the lane and digest, because
         # a burst that judges nothing gives no contest capacity.
-        targets = [node for node in bursts if state['revertVolume'] or node != first]
+        targets = [node for node in installed_bursts(state, bursts) if state['revertVolume'] or node != first]
         if targets:
             ssm_step(directory, 'revert-bursts', config, targets, ENABLE_WORKER)
             lane_worker_ready(config, directory, targets, state['previousQueue'], previous, label='revert-bursts-check')
@@ -1870,6 +1917,7 @@ def restore(config, directory, state):
     restore_alarms(config, state)
     # hold-bursts only stopped the workers. Every burst, the first one on its original volume included, holds the old
     # environment with a worker.env naming the old lane, so enabling them is enough; the check confirms lane and digest.
+    bursts = installed_bursts(state, bursts)
     ssm_step(directory, 'restore-bursts', config, bursts, ENABLE_WORKER)
     lane_worker_ready(config, directory, bursts, state['previousQueue'], previous, label='restore-bursts-check')
     checkpoint(directory, state, 'restored', status='restored', maintenanceHoldReleased=release_hold(config))

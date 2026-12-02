@@ -1169,6 +1169,8 @@ class RollingTests(PublishedFixture, unittest.TestCase):
             # Root volume swaps; a dotted name is patched on that module of rollout.
             reimage_hosts=reimage_hosts, wait_ssm_online=lambda region, nodes: events.append(('online', tuple(nodes))),
             plan_gate=lambda d: events.append(('plan-gate',)), reimage_preflight=lambda c: events.append(('reimage-preflight',)),
+            # The hosts no rollout has installed a worker on; none unless a test adds one.
+            new_hosts=lambda c, d, nodes: [],
             **{'reimage.start_run': lambda c, s, persist: s.setdefault('reimage', dict(run='r', hosts={})),
                'reimage.delete_old_volumes': lambda c, s, persist: events.append(('delete-old',)) or [],
                'reimage.swap_back': swap_back, 'reimage.discard_new': discard_new},
@@ -2890,6 +2892,95 @@ class RollingTests(PublishedFixture, unittest.TestCase):
         self.assertEqual((state['status'], state['step']), ('reverted', 'reverted'))
         self.assertTrue(state['revertVolume'] and state['revertVolumeRestored'])
         self.assertNotIn(self.first, state['reimage']['hosts'])
+
+    refreshing = dict(reimage, refresh=True)
+
+    def joining(self, *nodes):
+        """Fakes for a pool in which `nodes` are hosts Terraform has just made: no rollout installed a worker on them."""
+        return dict(new_hosts=lambda c, d, hosts: [node for node in hosts if node in nodes])
+
+    def test_rolling_takes_hosts_without_a_worker_only_when_it_reimages_every_host(self):
+        for settings in (None, self.reimage, dict(self.reimage, refresh=False)):
+            with self.subTest(reimage=settings):
+                state, events = {}, []
+                with self.assertRaisesRegex(ValueError, 'reimage.refresh'):
+                    self.run_rolling(state, events, extra=self.joining(self.other), reimage=settings)
+                # Refused before the alarms, the bursts or any volume changed.
+                self.assertFalse([e for e in events if e[0] in ('disable-alarm-actions', 'ssm', 'reimage', 'prepare', 'env')])
+        state, events = self.run_rolling(extra=self.joining(self.other), reimage=self.refreshing)
+        self.assertEqual((state['status'], state['step'], state['newHosts']), ('passed', 'complete', [self.other]))
+        # The new host is held, swapped and prepared like the others, and judges at the end.
+        self.assertInOrder(events, ('ssm', 'hold-bursts', (self.first, self.other)), ('reimage', 'first', (self.first,), True),
+                           ('ssm', 'switch-stop', (self.primary, self.other)), ('reimage', 'rest', (self.primary, self.other), False),
+                           ('prepare', 'rest', (self.primary, self.other), self.new), ('healthy', self.new))
+
+    def test_the_hosts_without_a_worker_are_decided_once(self):
+        probes = []
+
+        def new_hosts(config, directory, nodes):
+            probes.append(tuple(nodes))
+            return [self.other]
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            state, live = self.stopped_rolling(directory, reimage=self.refreshing, extra=dict(new_hosts=new_hosts))
+            self.assertEqual((probes, state['newHosts']), ([(self.first, self.other)], [self.other]))
+            # A resumed run does not ask again: by then the host may hold a worker this run installed.
+            with self.assertRaises(TimeoutError):
+                self.run_rolling(state, live=live, directory=directory, in_flight=(2,), reimage=self.refreshing,
+                                 extra=dict(new_hosts=new_hosts))
+        self.assertEqual(len(probes), 1)
+
+    def test_revert_leaves_a_host_without_a_worker_alone(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            state, live = self.stopped_rolling(directory, reimage=self.refreshing, extra=self.joining(self.other))
+            state, events = self.run_revert(state, live, directory, reimage=self.refreshing)
+        # Only the first burst holds the old environment again; enabling a worker that was never installed would fail.
+        self.assertIn(('ssm', 'revert-bursts', (self.first,)), events)
+        self.assertIn(('ready', (self.first,), 'qa', self.old), events)
+        self.assertFalse([e for e in events if e[:2] in (('ssm', 'revert-bursts'), ('ready',)) and self.other in e[2 if e[0] == 'ssm' else 1]])
+        self.assertEqual((state['status'], state['step']), ('reverted', 'reverted'))
+
+    def test_restore_leaves_a_host_without_a_worker_alone(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            state, live = self.stopped_rolling(directory, at=('prepare', 'first', (self.first,), None), reimage=self.refreshing,
+                                               extra=self.joining(self.other))
+            state, events = self.run_rolling(state, live=live, directory=directory, action=rollout.restore, reimage=self.refreshing)
+        self.assertIn(('ssm', 'restore-bursts', (self.first,)), events)
+        self.assertIn(('ready', (self.first,), 'qa', self.old), events)
+        self.assertEqual((state['status'], state['step']), ('restored', 'restored'))
+
+    def test_stop_command_passes_a_host_without_a_worker(self):
+        script = rollout.stop_command('run-1')
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+        # The check comes before anything that needs the worker's files, and ends the script without an error.
+        guard = script.index("echo 'no worker installed'")
+        self.assertLess(script.index('[ ! -e /etc/systemd/system/judge-worker.service ] && [ ! -e /opt/judge ]'), guard)
+        self.assertLess(guard, script.index('exit 0'))
+        self.assertLess(script.index('exit 0'), script.index('systemctl disable --now judge-worker.service'))
+        subprocess.run(['bash', '-n'], input=rollout.PROBE_WORKER, text=True, check=True)
+        # Run against paths that do not exist: it ends before systemctl or tar.
+        with tempfile.TemporaryDirectory() as name:
+            absent = script.replace('/etc/systemd/system/judge-worker.service', name + '/unit').replace('/opt/judge', name + '/judge')
+            self.assertNotIn(' /var/lib/judge-backups', absent.split('exit 0')[0])
+            done = subprocess.run(['bash', '-c', absent], capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stdout), (0, 'no worker installed\n'))
+            probe = rollout.PROBE_WORKER.replace('/etc/systemd/system/judge-worker.service', name + '/unit').replace('/opt/judge', name + '/judge')
+            self.assertEqual(subprocess.run(['bash', '-c', probe], capture_output=True, text=True).stdout, 'new\n')
+            Path(name, 'judge').mkdir()
+            self.assertEqual(subprocess.run(['bash', '-c', probe], capture_output=True, text=True).stdout, 'installed\n')
+
+    def test_new_hosts_reads_each_probe(self):
+        answers = {self.first: 'installed\n', self.other: 'new\n'}
+        with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'ssm_step', return_value=dict(region='test')) as step, \
+                patch.object(rollout, 'command_output', side_effect=lambda receipt, node: answers[node]):
+            self.assertEqual(rollout.new_hosts(dict(region='test'), Path(name), [self.first, self.other]), [self.other])
+            self.assertEqual(step.call_args.args[1:], ('probe-workers', dict(region='test'), [self.first, self.other], rollout.PROBE_WORKER))
+            answers[self.other] = ''
+            # No answer is not "installed": a host the probe could not read must not be enabled later by mistake.
+            with self.assertRaisesRegex(ValueError, self.other):
+                rollout.new_hosts(dict(region='test'), Path(name), [self.first, self.other])
 
     def test_revert_without_reimage_leaves_the_first_host_stopped(self):
         # Without a record for the first burst (no reimage, or a host that was not swapped) it keeps the new
