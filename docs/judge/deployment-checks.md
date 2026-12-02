@@ -931,7 +931,7 @@ python3 judge/load-test.py --config judge/.build/rollout.json --run-dir "$JUDGE_
 
 | 測るもの | 合格の条件 |
 | --- | --- |
-| 採点開始までの待ち（`judge.maxWaitSeconds`。道具が1秒ごとに状態を読んで測る） | 最長60秒以内 |
+| 提出とサンプル検証の、採点開始までの待ち（`judge.maxWaitSeconds`。道具が1秒ごとに状態を読んで測る） | 最長60秒以内 |
 | コード実行の、受け付けから結果まで（`judge.codeRunP90Seconds`） | 90%が60秒以内 |
 | 結果の出なかった採点、JE、DLQのメッセージ | 0件 |
 | APIのLambdaのスロットル、HTTP APIの5xx、制限でない429、bridgeのErrorsとThrottles | 0件 |
@@ -940,6 +940,7 @@ python3 judge/load-test.py --config judge/.build/rollout.json --run-dir "$JUDGE_
 | DBの`EBSByteBalance%` | 90%以上 |
 
 - `judge.logMaxWaitSeconds`は、bridgeとワーカーのログから出した待ち（送り出しから受け取りまで）である。同じ時間帯のほかの利用者の採点も含む。
+- `judge.logJudgeMeanSeconds`は、ログから出した採点の時間（受け取りから終了まで）の平均である。コンテストの実測（平均6〜7秒）から離れていたら、`--cases`で問題のケース数を変えて合わせる。
 - 終わると、問題を消し、アカウントをAPIの退会で消す。プロフィールは退会済みになり、提出の記録は残る。
 - 中断したときや後片付けに失敗したときは、同じ`--run-dir`に`--cleanup`を付けて片付ける。対象は`cleanup.json`にある。記録の形は`smoke-api.py`と同じなので、`judge/smoke-api.py --cleanup`でも問題とCognitoの利用者を消せる。
 

@@ -68,7 +68,7 @@ def cases(count):
     """Test cases of the private problem: the sum of squares up to n, modulo a prime. The first two are samples."""
     result = []
     for index in range(count):
-        n = 200_000 + 150_000 * index
+        n = 100_000 + 20_000 * index
         answer = n * (n + 1) * (2 * n + 1) // 6 % MODULUS
         result.append(dict(name='case' + str(index + 1), input=str(n), output=str(answer), isSample=index < 2))
     return result
@@ -258,7 +258,7 @@ def worker_waits(config, names, start, end):
     region = config['region']
     query = aws(region, 'logs', 'start-query', '--log-group-names', names['workerLog'], names['bridgeLog'],
                 '--start-time', str(int(start.timestamp())), '--end-time', str(int(end.timestamp()) + 1), '--limit', '10000',
-                '--query-string', 'fields @timestamp, event, attemptId, verdict | filter event in ["request_sent","job_received","judge_finished"] | sort @timestamp asc')['queryId']
+                '--query-string', 'fields @timestamp, event, attemptId, verdict, durationMs | filter event in ["request_sent","job_received","judge_finished"] | sort @timestamp asc')['queryId']
     for _ in range(120):
         result = aws(region, 'logs', 'get-query-results', '--query-id', query)
         if result['status'] in ('Complete', 'Failed', 'Cancelled', 'Timeout'):
@@ -266,7 +266,7 @@ def worker_waits(config, names, start, end):
         time.sleep(3)
     if result['status'] != 'Complete':
         raise RuntimeError('log query ' + result['status'])
-    sent, received, je = {}, {}, 0
+    sent, received, je, durations = {}, {}, 0, []
     for row in result['results']:
         fields = {field['field']: field['value'] for field in row}
         moment = datetime.strptime(fields['@timestamp'], '%Y-%m-%d %H:%M:%S.%f').timestamp()
@@ -275,12 +275,17 @@ def worker_waits(config, names, start, end):
             sent.setdefault(attempt, moment)
         elif fields['event'] == 'job_received':
             received.setdefault(attempt, moment)
-        elif fields.get('verdict') == 'JE':
-            je += 1
+        else:
+            je += fields.get('verdict') == 'JE'
+            if fields.get('durationMs'):
+                durations.append(float(fields['durationMs']) / 1000)
     waits = [received[attempt] - moment for attempt, moment in sent.items() if attempt in received]
     return dict(logged=len(sent), neverReceived=len([a for a in sent if a not in received]),
                 logMaxWaitSeconds=round(max(waits), 1) if waits else None,
-                logP99WaitSeconds=round(percentile(waits, 0.99), 1) if waits else None, logJe=je)
+                logP99WaitSeconds=round(percentile(waits, 0.99), 1) if waits else None, logJe=je,
+                # From receipt to the end of judging; compare with the contests the profile comes from.
+                logJudgeMeanSeconds=round(statistics.mean(durations), 1) if durations else None,
+                logJudgeP90Seconds=round(percentile(durations, 0.9), 1) if durations else None)
 
 
 def resource_names(config):
@@ -446,7 +451,9 @@ class Stage:
         with self.lock:
             jobs_done = [dict(job) for job in self.jobs]
         accepted = [job for job in jobs_done if 'id' in job]
-        waits = [job['waitSeconds'] for job in accepted if 'waitSeconds' in job]
+        # Submissions and sample checks go out at once, so their wait is the wait for a free host. A code run waits its
+        # turn in the database and shows no start before its result; it is judged by its total below.
+        waits = [job['waitSeconds'] for job in accepted if 'waitSeconds' in job and job['kind'] != 'code-run']
         code_runs = [job['totalSeconds'] for job in accepted if job['kind'] == 'code-run' and 'totalSeconds' in job]
         with self.client.lock:
             codes, refused, latency = dict(self.client.codes), len(self.client.refused_at), list(self.client.latency)
@@ -556,7 +563,9 @@ def main():
     parser.add_argument('--minutes', type=float, default=20)
     parser.add_argument('--accounts', type=int, help='Accounts to create (default: half the largest stage, at least 10)')
     parser.add_argument('--contest', help='ID of an ended public contest whose standings the tabs read')
-    parser.add_argument('--cases', type=int, default=10, help='Test cases of each private problem')
+    # 40 cases bring the mean judging time near the 6 to 7 seconds measured in contests (2026-12-03: one case takes
+    # about 0.2 s on a t3.small, compiling C++ about 3 s).
+    parser.add_argument('--cases', type=int, default=40, help='Test cases of each private problem')
     parser.add_argument('--profile', type=Path, default=ROOT / 'load-profile.json')
     parser.add_argument('--threads', type=int, default=400)
     parser.add_argument('--seed', type=int, default=1)
