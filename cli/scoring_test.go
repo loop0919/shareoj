@@ -310,6 +310,7 @@ func TestScoringPushAndPull(t *testing.T) {
 	if _, err := pull(ctx, s.ID, pulled, client); err != nil {
 		t.Fatal(err)
 	}
+	writtenFollowsSchema(t, pulled)
 	text, _ := os.ReadFile(filepath.Join(pulled, "problem.toml"))
 	for _, part := range []string{"[scoring]", "[scoring.aggregator]", "aggregator.txt", "[[tests.groups]]", "case001", "cases = []"} {
 		if !strings.Contains(string(text), part) {

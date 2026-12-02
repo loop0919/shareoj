@@ -1,0 +1,268 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://www.share-oj.net/schemas/problem.schema.json",
+  "title": "ShareOJ problem.toml",
+  "description": "ShareOJ CLI（shareoj）が読む問題の設定です。ファイルのパスは問題ディレクトリからの相対パスで書きます。\n\nhttps://www.share-oj.net/docs/cli#problem-toml",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["statement"],
+  "properties": {
+    "title": {
+      "description": "問題のタイトル。120文字まで。",
+      "type": "string",
+      "maxLength": 120
+    },
+    "statement": {
+      "description": "問題文のMarkdownファイル。100,000文字まで。",
+      "type": "string",
+      "minLength": 1
+    },
+    "editorial": {
+      "description": "解説のMarkdownファイル。100,000文字まで。",
+      "type": "string",
+      "minLength": 1
+    },
+    "time_limit_ms": {
+      "description": "時間制限（ミリ秒）。100〜5000の100刻み。省略すると2000。",
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 5000,
+      "multipleOf": 100,
+      "default": 2000
+    },
+    "memory_limit_mb": {
+      "description": "メモリ制限（MiB）。64〜512。省略すると512。",
+      "type": "integer",
+      "minimum": 64,
+      "maximum": 512,
+      "default": 512
+    },
+    "difficulty": {
+      "description": "難易度。1〜10。",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "generators": {
+      "description": "テストケースを作るコード。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "description": "入力生成器。標準入力からケース番号を1つ読み、1ケースの入力を標準出力へ書く。",
+          "allOf": [{ "$ref": "#/definitions/program" }]
+        },
+        "output": {
+          "description": "出力生成器。問題の入力を標準入力から読み、期待出力を標準出力へ書く。",
+          "allOf": [{ "$ref": "#/definitions/program" }]
+        },
+        "validation": {
+          "description": "入力検証器。問題の入力を標準入力から読み、妥当なら終了コード0、不正なら0以外で終える。",
+          "allOf": [{ "$ref": "#/definitions/program" }]
+        }
+      }
+    },
+    "checker": {
+      "description": "スペシャルジャッジの判定コード。[interactor]、[run_twice]、[error_judge] とは同時に指定できない。",
+      "allOf": [{ "$ref": "#/definitions/judgeProgram" }]
+    },
+    "interactor": {
+      "description": "インタラクティブ問題の対話用ジャッジ。[checker]、[run_twice]、[error_judge] とは同時に指定できない。",
+      "allOf": [{ "$ref": "#/definitions/judgeProgram" }]
+    },
+    "run_twice": {
+      "description": "2ステップ形式の2ステップ用ジャッジ。[checker]、[interactor]、[error_judge] とは同時に指定できない。",
+      "allOf": [{ "$ref": "#/definitions/judgeProgram" }]
+    },
+    "error_judge": {
+      "description": "誤差ジャッジ。数値の出力を、誤差を許して比較する。コードは書かない。[checker]、[interactor]、[run_twice] とは同時に指定できない。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "epsilon"],
+      "properties": {
+        "mode": {
+          "description": "許す誤差の種類。absolute は絶対誤差、relative は相対誤差、either はどちらかが許容誤差以下なら正解。",
+          "enum": ["absolute", "relative", "either"]
+        },
+        "epsilon": {
+          "description": "許容誤差。\"1e-1\" から \"1e-12\" までを文字列で書く。",
+          "enum": ["1e-1", "1e-2", "1e-3", "1e-4", "1e-5", "1e-6", "1e-7", "1e-8", "1e-9", "1e-10", "1e-11", "1e-12"]
+        },
+        "margin_percent": {
+          "description": "判定の余裕（パーセント）。0〜100を、小数点以下6桁までの文字列で書く。省略すると0.1。",
+          "type": "string",
+          "pattern": "^(100(\\.0{1,6})?|0?[0-9]{1,2}(\\.[0-9]{1,6})?)$"
+        }
+      }
+    },
+    "scoring": {
+      "description": "部分点の採点方式。グループは [[tests.groups]] に書くので、[tests] が必要。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "description": "groups は、属するケースがすべてACのグループに配点を与える。aggregate は、集計コードがグループごとの点を決める。",
+          "enum": ["groups", "aggregate"]
+        },
+        "aggregator": {
+          "description": "集計コード。mode = \"aggregate\" のときだけ指定できる。",
+          "allOf": [{ "$ref": "#/definitions/program" }]
+        }
+      },
+      "if": { "required": ["aggregator"], "additionalProperties": true },
+      "then": { "properties": { "mode": { "const": "aggregate" } }, "additionalProperties": true }
+    },
+    "tests": {
+      "description": "テストケースのファイル。入力は .in、出力は output_suffix の拡張子で、同じ名前の組にする。100ケースまで。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["directory"],
+      "properties": {
+        "directory": {
+          "description": "テストケースのファイルを置くディレクトリ。",
+          "type": "string",
+          "minLength": 1
+        },
+        "output_suffix": {
+          "description": "出力ファイルの拡張子。省略すると .out。",
+          "enum": [".out", ".diff"],
+          "default": ".out"
+        },
+        "samples": {
+          "description": "サンプルにするケース。拡張子を除いたファイル名か、* や ? を使ったパターンで書く。",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "names": {
+          "description": "ケースの表示名。拡張子を除いたファイル名をキーに、64文字までの名前を書く。省略したケースはファイル名が名前になる。",
+          "type": "object",
+          "additionalProperties": { "type": "string", "maxLength": 64 }
+        },
+        "groups": {
+          "description": "部分点のグループ。100個まで。[scoring] が必要。満点は配点の合計で、1〜1,000,000点。",
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": {
+                "description": "グループの名前。64文字まで。前後の空白を除いて、ほかのグループと重複できない。",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "points": {
+                "description": "配点。0〜1,000,000の整数。",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "cases": {
+                "description": "グループに入れるケース。samples と同じく、拡張子を除いたファイル名かパターンで書く。1つのケースを複数のグループに入れられる。",
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "scoring": ["tests"],
+    "checker": { "properties": { "interactor": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
+    "interactor": { "properties": { "checker": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
+    "run_twice": { "properties": { "checker": false, "interactor": false, "error_judge": false }, "additionalProperties": true },
+    "error_judge": { "properties": { "checker": false, "interactor": false, "run_twice": false }, "additionalProperties": true }
+  },
+  "if": {
+    "required": ["tests"],
+    "properties": {
+      "tests": { "required": ["groups"], "properties": { "groups": { "minItems": 1 } }, "additionalProperties": true }
+    },
+    "additionalProperties": true
+  },
+  "then": { "required": ["scoring"], "additionalProperties": true },
+  "definitions": {
+    "runtime": {
+      "description": "実行言語のID。https://www.share-oj.net/docs/languages",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "anyOf": [
+        {
+          "enum": [
+            "c23-gcc",
+            "c23-clang",
+            "cpp23-gcc",
+            "cpp23-clang",
+            "python314",
+            "pypy311",
+            "codon020",
+            "rust2024",
+            "java25",
+            "csharp14",
+            "nim22",
+            "go127",
+            "goose20263",
+            "haskell-ghc910",
+            "commonlisp-sbcl26",
+            "fsharp10",
+            "gleam119",
+            "fix16",
+            "javascript-node24",
+            "typescript-node24",
+            "javascript-deno29",
+            "typescript-deno29",
+            "javascript-bun14",
+            "typescript-bun14",
+            "ruby40",
+            "ruby-truffle40",
+            "clay20250308",
+            "dc152",
+            "nibbles101",
+            "brainfuck-tritium",
+            "whitespace13"
+          ]
+        },
+        true
+      ]
+    },
+    "source": {
+      "description": "コードのファイル。65,536バイトまで。",
+      "type": "string",
+      "minLength": 1
+    },
+    "program": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "runtime"],
+      "properties": {
+        "source": { "$ref": "#/definitions/source" },
+        "runtime": { "$ref": "#/definitions/runtime" }
+      },
+      "patternProperties": {
+        "^protocol$": { "const": "" }
+      }
+    },
+    "judgeProgram": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "runtime"],
+      "properties": {
+        "source": { "$ref": "#/definitions/source" },
+        "runtime": { "$ref": "#/definitions/runtime" },
+        "protocol": {
+          "description": "判定コードの形式。legacy は現行形式で、省略したときと同じ。testlib は testlib.h を使う形式で、cpp23-gcc と cpp23-clang だけが対応する。",
+          "type": "string",
+          "pattern": "^(legacy|testlib)?$",
+          "anyOf": [{ "enum": ["legacy", "testlib"] }, true]
+        }
+      },
+      "if": { "required": ["protocol"], "properties": { "protocol": { "const": "testlib" } }, "additionalProperties": true },
+      "then": { "properties": { "runtime": { "enum": ["cpp23-gcc", "cpp23-clang"] } }, "additionalProperties": true }
+    }
+  }
+}

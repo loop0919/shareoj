@@ -30,8 +30,15 @@ func (d draft) set(key string, value any) {
 type codeConfig struct {
 	Source   string `toml:"source"`
 	Runtime  string `toml:"runtime"`
-	Protocol string `toml:"protocol"`
+	Protocol string `toml:"protocol,omitempty"`
 }
+
+// schemaDirective is the first line init and pull write into problem.toml. Taplo (Even Better TOML) and Tombi read it
+// and complete and check the file against the JSON Schema that the website serves from web/public/schemas.
+const (
+	schemaURL       = "https://www.share-oj.net/schemas/problem.schema.json"
+	schemaDirective = "#:schema " + schemaURL + "\n"
+)
 
 // errorJudgeConfig holds the settings of the error judge, which compares numeric tokens and has no code file.
 type errorJudgeConfig struct {

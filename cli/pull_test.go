@@ -96,6 +96,7 @@ func TestPullLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			writtenFollowsSchema(t, dir)
 			// Pull keeps the remote bytes, and loading for push normalizes the line endings.
 			if raw, err := os.ReadFile(filepath.Join(dir, "tests", "case001.in")); err != nil || string(raw) != "3 5\r\n" {
 				t.Fatalf("pulled bytes changed: %q %v", raw, err)
@@ -149,6 +150,7 @@ func TestPullLifecycle(t *testing.T) {
 		if _, err := pull(ctx, id, dir, client); err != nil {
 			t.Fatal(err)
 		}
+		writtenFollowsSchema(t, dir)
 		got, err := loadProblem(dir)
 		if err != nil || string(got["testCases"]) != "[]" || (!minimal && string(got["interactor"]) != string(variant["interactor"])) {
 			t.Fatal("optional fields changed", err)
@@ -167,6 +169,7 @@ func TestPullLifecycle(t *testing.T) {
 		if _, err := pull(ctx, id, dir, client); err != nil {
 			t.Fatal(err)
 		}
+		writtenFollowsSchema(t, dir)
 		if text, err := os.ReadFile(filepath.Join(dir, "run_twice.txt")); err != nil || string(text) != "print('twice')" {
 			t.Fatalf("run_twice.txt: %q %v", text, err)
 		}
@@ -192,6 +195,7 @@ func TestPullLifecycle(t *testing.T) {
 		if _, err := pull(ctx, id, dir, client); err != nil {
 			t.Fatal(err)
 		}
+		writtenFollowsSchema(t, dir)
 		got, err := loadProblem(dir)
 		want := `{"mode":"relative","epsilon":"1e-9"}`
 		if margin != "" {

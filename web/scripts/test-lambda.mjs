@@ -133,6 +133,12 @@ try {
   assert.equal(installer.statusCode, 200)
   assert.equal(Buffer.from(installer.body, installer.isBase64Encoded ? 'base64' : 'utf8').toString(),
     await readFile(new URL('../public/install.sh', import.meta.url), 'utf8'))
+  // Editors fetch the schema that init and pull name in problem.toml (issue #37).
+  const schema = await invoke('/schemas/problem.schema.json')
+  assert.equal(schema.statusCode, 200)
+  assert.match(schema.headers['content-type'], /^application\/json/)
+  assert.equal(Buffer.from(schema.body, schema.isBase64Encoded ? 'base64' : 'utf8').toString(),
+    await readFile(new URL('../public/schemas/problem.schema.json', import.meta.url), 'utf8'))
   for (const [path, url, expected] of [
     ['/api/ratings/atcoder?handle=cachetest', 'https://atcoder.jp/users/cachetest/history/json', { rating: 1600, unavailable: false }],
     ['/api/ratings/codeforces?handle=cachetest', 'https://codeforces.com/api/user.info?handles=cachetest', { rating: 1500, unavailable: false }],

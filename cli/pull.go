@@ -222,7 +222,7 @@ func exportDraft(ctx context.Context, root *os.Root, remote problem, c *apiClien
 	if err != nil {
 		return err
 	}
-	return root.WriteFile("problem.toml", data, 0600)
+	return root.WriteFile("problem.toml", append([]byte(schemaDirective), data...), 0600)
 }
 
 func exportProgram(root *os.Root, role string, p program) (codeConfig, error) {

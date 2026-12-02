@@ -242,7 +242,7 @@ func mergeScoring(local, remote draft) error {
 	return nil
 }
 
-const template = `title = "A + B"
+const template = schemaDirective + `title = "A + B"
 statement = "statement.md"
 editorial = "editorial.md"
 time_limit_ms = 2000

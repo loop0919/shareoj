@@ -124,6 +124,14 @@ epsilon = "1e-6"
 margin_percent = "0.5"
 ```
 
+`init` と `pull` は、`problem.toml` の1行目に設定のスキーマを書きます。
+[Even Better TOML](https://marketplace.visualstudio.com/items?itemName=tamasfe.even-better-toml)（VS Code）や [Tombi](https://tombi-toml.github.io/tombi/) を入れたエディタでは、キーと値を補完し、書き間違いを指摘します。
+この行がない `problem.toml` では、先頭に次の1行を足してください。
+
+```toml
+#:schema https://www.share-oj.net/schemas/problem.schema.json
+```
+
 ## 問題文のサンプル {#samples}
 
 ```sh

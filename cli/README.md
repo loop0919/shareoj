@@ -205,6 +205,17 @@ output_suffix = ".out"
 samples = ["sample1"]
 ```
 
+`init` と `pull` は、1 行目に `problem.toml` の [JSON Schema](../web/public/schemas/problem.schema.json) を指定する行を書きます。
+[Even Better TOML](https://marketplace.visualstudio.com/items?itemName=tamasfe.even-better-toml)（VS Code）や [Tombi](https://tombi-toml.github.io/tombi/) を入れたエディタでは、キーと値を補完し、書き間違いを指摘します。
+この行がない `problem.toml` では、先頭に次の 1 行を足してください。
+
+```toml
+#:schema https://www.share-oj.net/schemas/problem.schema.json
+```
+
+実行言語の候補にない ID も、形式が合っていればスキーマは受け付けます。
+ファイルの有無やサンプルの一致など、ファイルを読まないと分からない誤りは `shareoj check` で確かめてください。
+
 入力生成器はケース番号を標準入力で受け取り、1 ケースの入力を標準出力へ書きます。
 出力生成器は問題の入力を読み、期待出力を書きます。
 入力検証器は入力を読み、妥当なら終了コード 0 を返します。
