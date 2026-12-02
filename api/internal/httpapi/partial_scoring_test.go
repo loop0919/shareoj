@@ -265,7 +265,7 @@ func TestPartialScoringProblemsPostgres(t *testing.T) {
 }
 
 func TestPartialScoringSolvedPostgres(t *testing.T) {
-	f := newTeamTest(t, "alice", "bob", "carol", "dan", "erin", "fay")
+	f := newTeamTest(t, "alice", "bob", "carol", "dan", "erin", "fay", "gus", "hal")
 	const (
 		scored     = "f3000000-0000-4000-8000-000000000001"
 		allOr      = "f3000000-0000-4000-8000-000000000002"
@@ -348,6 +348,8 @@ func TestPartialScoringSolvedPostgres(t *testing.T) {
 	f.join(tid, "dan", create("Alpha"))
 	f.join(tid, "erin", joinCode(f.team(tid, "dan").Code))
 	f.join(tid, "fay", nil)
+	f.join(tid, "gus", create("Beta"))
+	f.join(tid, "hal", joinCode(f.team(tid, "gus").Code))
 	f.schedule(cid, "running")
 	f.schedule(tid, "running")
 	started := time.Now().Add(-30 * time.Minute)
@@ -365,6 +367,27 @@ func TestPartialScoringSolvedPostgres(t *testing.T) {
 			t.Fatalf("%s solved %v", v.viewer, got)
 		}
 	}
+
+	// A full score on the public problem page marks the contest's problem too, for the team as well. Scores from
+	// there do not add up with the contest's, and a run from before the start does not count.
+	marks := func(want map[string]bool) {
+		t.Helper()
+		for viewer, solved := range want {
+			contest := tid
+			if viewer == "carol" {
+				contest = cid
+			}
+			if got := f.contest(contest, viewer).Problems[0].Solved; got != solved {
+				t.Fatalf("%s solved %v", viewer, got)
+			}
+		}
+	}
+	f.run("", "carol", individual, "DONE", scoredResult("WA", 0, 7000), started)
+	f.run("", "carol", individual, "DONE", scoredResult("WA", 3000, 7000), started.Add(-time.Hour))
+	marks(map[string]bool{"carol": false, "gus": false, "hal": false, "fay": false})
+	f.run("", "carol", individual, "DONE", scoredResult("WA", 3000, 7000), started.Add(2*time.Minute))
+	f.run("", "gus", teamed, "DONE", scoredResult("WA", 3000, 7000), started.Add(2*time.Minute))
+	marks(map[string]bool{"carol": true, "gus": true, "hal": true, "fay": false})
 }
 
 func TestPartialScoringStandingsPostgres(t *testing.T) {

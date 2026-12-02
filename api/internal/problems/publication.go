@@ -155,22 +155,23 @@ const acceptedRun = `s.status='DONE' AND submission_full_score(s.result)
 // index in 050_solver_indexes.sql without the job and the result. Those predicates repeat these conditions word for
 // word: change both together, or the planner silently goes back to reading every run.
 // TestSolverQueriesUseTheirIndexesPostgres fails when a query here stops being served by those indexes.
+// PlainAcceptedRun is exported for the solved marks of a contest's problems; like the others it names the run s.
 const (
-	plainAcceptedRun = acceptedRun + `
+	PlainAcceptedRun = acceptedRun + `
  AND s.contest_id IS NULL AND NOT COALESCE((s.job->>'privateDraft')::boolean,true)`
 	contestAcceptedRun = acceptedRun + `
  AND s.contest_id IS NOT NULL`
 )
 
 // The solvers of problem d are the owners of accepted runs visible on the public problem page.
-const publicSolverCount = `(SELECT count(*) FROM (SELECT s.owner_id FROM submissions s WHERE s.problem_id=d.id AND ` + plainAcceptedRun + `
+const publicSolverCount = `(SELECT count(*) FROM (SELECT s.owner_id FROM submissions s WHERE s.problem_id=d.id AND ` + PlainAcceptedRun + `
  UNION SELECT s.owner_id FROM submissions s WHERE s.problem_id=d.id AND ` + contestAcceptedRun + `
   AND EXISTS(SELECT 1 FROM contests c WHERE c.id=s.contest_id AND contest_submission_public(c,s.created_at))) solvers)`
 
 // ownSolved reports whether owner, a placeholder, solved problem d. The viewer's own solved marks ignore the freeze
 // (ADR 0023), so contest runs count from the end.
 func ownSolved(owner string) string {
-	return `(EXISTS (SELECT 1 FROM submissions s WHERE s.problem_id=d.id AND s.owner_id=` + owner + ` AND ` + plainAcceptedRun + `)
+	return `(EXISTS (SELECT 1 FROM submissions s WHERE s.problem_id=d.id AND s.owner_id=` + owner + ` AND ` + PlainAcceptedRun + `)
  OR EXISTS (SELECT 1 FROM submissions s WHERE s.problem_id=d.id AND s.owner_id=` + owner + ` AND ` + contestAcceptedRun + `
   AND EXISTS(SELECT 1 FROM contests c WHERE c.id=s.contest_id AND s.created_at>=c.starts_at AND c.ends_at<=statement_timestamp())))`
 }

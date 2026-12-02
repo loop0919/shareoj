@@ -22,7 +22,8 @@ var ErrPointsRequired = errors.New("contest problem needs points")
 
 type Problem struct {
 	// Solved is set when the viewer, or their team, has the problem's full score, summing each group's best score
-	// across their runs like the standings; for an all-or-nothing problem that is an AC (ADR 0025).
+	// across their runs like the standings; for an all-or-nothing problem that is an AC (ADR 0025). A full score on
+	// the public problem page, outside the contest, sets it as well.
 	Solved bool `json:"solved,omitempty"`
 	// Partial marks a partially scored problem, whose Points are its full score.
 	Partial bool `json:"partial,omitempty"`
@@ -215,6 +216,7 @@ func (s *Store) Get(ctx context.Context, id, viewer string) (Contest, error) {
 	// In a team contest a problem is solved when any member has solved it (ADR 0024).
 	rows, err := tx.Query(ctx, `SELECT cp.problem_id,cp.points,cp.draft->>'title',cp.draft->>'timeLimitMs',cp.draft->>'memoryLimitMb',
  EXISTS(SELECT 1 FROM submissions s WHERE `+solvedRun+` AND submission_full_score(s.result))
+  OR EXISTS(SELECT 1 FROM submissions s WHERE `+solvedPlainRun+`)
   OR COALESCE((SELECT sum(best) FROM (SELECT max((x.g->>'score')::bigint) AS best FROM submissions s
    CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.result->'scoring'->'groups')='array' THEN s.result->'scoring'->'groups' ELSE '[]' END) WITH ORDINALITY x(g,i)
    WHERE `+solvedRun+` GROUP BY x.i) groups),0)>=cp.points::bigint*100,
@@ -247,11 +249,20 @@ func (s *Store) Get(ctx context.Context, id, viewer string) (Contest, error) {
 // solvedRun picks the viewer's runs of a contest problem that can solve it, and their team's in a team contest: judged
 // runs from the start on, practice after the end included.
 const solvedRun = `s.contest_id=cp.contest_id AND s.problem_id=cp.problem_id
-  AND (s.owner_id=$3 OR s.owner_id IN (SELECT unnest(contest_teammates($1::uuid,$3)))) AND s.status='DONE'
+  AND ` + solvedBy + ` AND s.status='DONE'
   AND NOT COALESCE((s.job->>'easyTest')::boolean,false)
   AND NOT COALESCE((s.job->>'generate')::boolean,false)
   AND NOT COALESCE((s.job->>'validate')::boolean,false)
   AND s.created_at>=$4`
+
+// solvedPlainRun picks the same people's runs on the public problem page that solve the problem there, so that a
+// problem solved from the problem list is solved in its contest too. Such a run is a full score by itself: its groups
+// are those of the published problem, which may have changed since the contest, so they do not add up with the
+// contest's. The start still bounds it, since a problem may have been public and solved before it joined the contest.
+const solvedPlainRun = `s.problem_id=cp.problem_id AND ` + solvedBy + ` AND s.created_at>=$4 AND ` + problems.PlainAcceptedRun
+
+// solvedBy keeps the runs of the viewer and, in a team contest, of their team.
+const solvedBy = `(s.owner_id=$3 OR s.owner_id IN (SELECT unnest(contest_teammates($1::uuid,$3))))`
 
 func (s *Store) Save(ctx context.Context, owner, id string, in Input, policy JudgePolicy) error {
 	tx, err := s.Pool.Begin(ctx)
