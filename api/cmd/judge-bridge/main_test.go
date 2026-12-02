@@ -874,12 +874,8 @@ func TestDeploymentStatusReportsLaneAndPreviousInFlight(t *testing.T) {
 	}
 	// The operator sizes the API's pools against the database's own limit.
 	var limit int
-	if err := db.QueryRow(ctx, `SHOW max_connections`).Scan(&limit); err != nil {
-		var text string
-		if err = db.QueryRow(ctx, `SHOW max_connections`).Scan(&text); err != nil {
-			t.Fatal(err)
-		}
-		fmt.Sscan(text, &limit)
+	if err := db.QueryRow(ctx, `SELECT setting::int FROM pg_settings WHERE name='max_connections'`).Scan(&limit); err != nil {
+		t.Fatal(err)
 	}
 	if limit <= 0 || got["databaseMaxConnections"] != float64(limit) {
 		t.Fatalf("max_connections %d: %v", limit, got)
