@@ -189,6 +189,13 @@ func TestClearReturnsToTheAutomaticRule(t *testing.T) {
 	if _, ok := s.storedPlan(long); ok {
 		t.Fatal("the plan is still stored")
 	}
+	s.exec(`INSERT INTO contest_capacity_plans(contest_id,max_hosts) VALUES ($1,2)`, hidden)
+	if _, previous, err = s.store.Clear(s.ctx, hidden); err != nil || previous == nil || *previous != (Plan{2, 0}) {
+		t.Fatalf("clear hidden: %v, %v", previous, err)
+	}
+	if _, _, err = s.store.Clear(s.ctx, "00000000-0000-4000-8000-0000000000ff"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("clear missing: %v", err)
+	}
 	c, previous, err = s.store.Clear(s.ctx, small)
 	if err != nil || previous != nil || c.Auto != AutoFew {
 		t.Fatalf("clear small: %+v, %v, %v", c, previous, err)
@@ -220,6 +227,27 @@ func TestListShowsUnfinishedContestsInStartOrder(t *testing.T) {
 	}
 	if f := list[3]; f.Plan == nil || *f.Plan != (Plan{3, 0}) || f.Target != 0 {
 		t.Errorf("far %+v", f)
+	}
+}
+
+func TestListShowsRunningContestsThatStartedLongAgo(t *testing.T) {
+	s := newStoreTest(t)
+	const old = "00000000-0000-4000-8000-000000000301"
+	s.contest(old, "Old", "-3 days", "1 day", 8)
+	s.contest("00000000-0000-4000-8000-000000000302", "Old few", "-3 days", "1 day", 2)
+	list, _, _, err := s.store.List(s.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Contest{}
+	for _, c := range list {
+		got[c.Title] = c
+	}
+	if o, ok := got["Old"]; !ok || o.Plan != nil || o.Auto != AutoOn || o.Target != 0 {
+		t.Fatalf("old %+v, %v", o, ok)
+	}
+	if o, ok := got["Old few"]; !ok || o.Auto != AutoFew || o.Target != 0 {
+		t.Fatalf("old few %+v, %v", o, ok)
 	}
 }
 

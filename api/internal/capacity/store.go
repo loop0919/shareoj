@@ -126,23 +126,29 @@ func view(ctx context.Context, q queryer, st PoolStatus, extra string) ([]Contes
 		target = &extra
 	}
 	rows, err := q.Query(ctx, `SELECT c.id::text,c.title,c.starts_at,c.ends_at,
-  (SELECT count(*) FROM contest_participants WHERE contest_id=c.id),p.max_hosts,p.min_hosts,now()
+  (SELECT count(*) FROM contest_participants WHERE contest_id=c.id),p.max_hosts,p.min_hosts,c.hidden_at IS NOT NULL,now()
  FROM contests c LEFT JOIN contest_capacity_plans p ON p.contest_id=c.id
- WHERE c.hidden_at IS NULL AND (c.starts_at > now() - $1::interval OR p.contest_id IS NOT NULL OR c.id=$2::uuid)
- ORDER BY c.starts_at,c.id`, autoLookback.String(), target)
+ WHERE (c.hidden_at IS NULL OR c.id=$2::uuid)
+  AND (c.starts_at > now() - $1::interval OR c.ends_at + $3::interval > now() OR p.contest_id IS NOT NULL OR c.id=$2::uuid)
+ ORDER BY c.starts_at,c.id`, autoLookback.String(), target, Tail.String())
 	if err != nil {
 		return nil, time.Time{}, err
 	}
 	defer rows.Close()
 	var contests []Contest
 	var now time.Time
+	hiddenIDs := map[string]bool{}
 	for rows.Next() {
 		var c Contest
 		var maxHosts, minHosts *int
-		if err = rows.Scan(&c.ID, &c.Title, &c.StartsAt, &c.EndsAt, &c.Participants, &maxHosts, &minHosts, &now); err != nil {
+		var hidden bool
+		if err = rows.Scan(&c.ID, &c.Title, &c.StartsAt, &c.EndsAt, &c.Participants, &maxHosts, &minHosts, &hidden, &now); err != nil {
 			return nil, time.Time{}, err
 		}
 		c.Plan = planOf(maxHosts, minHosts)
+		if hidden {
+			hiddenIDs[c.ID] = true
+		}
 		contests = append(contests, c)
 	}
 	if err = rows.Err(); err != nil {
@@ -152,7 +158,7 @@ func view(ctx context.Context, q queryer, st PoolStatus, extra string) ([]Contes
 	var candidates []int
 	var windows []Window
 	for i, c := range contests {
-		if c.Plan == nil && c.Participants >= st.MinParticipants && c.StartsAt.After(now.Add(-autoLookback)) {
+		if c.Plan == nil && !hiddenIDs[c.ID] && c.Participants >= st.MinParticipants && c.StartsAt.After(now.Add(-autoLookback)) {
 			candidates = append(candidates, i)
 			windows = append(windows, AutoWindow(c.StartsAt, c.EndsAt))
 		}
@@ -180,7 +186,7 @@ func view(ctx context.Context, q queryer, st PoolStatus, extra string) ([]Contes
 		case capped[i]:
 			c.Auto = AutoCapped
 		default:
-			if AutoWindow(c.StartsAt, c.EndsAt).Open(now) && c.StartsAt.After(now.Add(-autoLookback)) {
+			if AutoWindow(c.StartsAt, c.EndsAt).Open(now) {
 				c.Target = st.DefaultHosts
 			}
 		}
@@ -283,16 +289,13 @@ func (s *Store) Clear(ctx context.Context, contestID string) (c Contest, previou
 	if !idPattern.MatchString(contestID) {
 		return c, nil, ErrNotFound
 	}
-	var hidden bool
-	err = tx.QueryRow(ctx, `SELECT hidden_at IS NOT NULL FROM contests WHERE id=$1 FOR UPDATE`, contestID).Scan(&hidden)
+	var locked int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM contests WHERE id=$1 FOR UPDATE`, contestID).Scan(&locked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, nil, ErrNotFound
 	}
 	if err != nil {
 		return c, nil, err
-	}
-	if hidden {
-		return c, nil, ErrHidden
 	}
 	if previous, err = previousPlan(ctx, tx, contestID); err != nil {
 		return c, nil, err
