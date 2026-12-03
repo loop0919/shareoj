@@ -39,7 +39,11 @@ func main() {
 		if err != nil || minimum < 1 || os.Getenv("JUDGE_POOL") == "" {
 			panic("capacity configuration invalid")
 		}
-		b.capacity = &capacity{fleet: ec2Fleet{client: ec2.NewFromConfig(sdk), pool: os.Getenv("JUDGE_POOL")}, minParticipants: minimum}
+		defaultHosts, err := strconv.Atoi(os.Getenv("JUDGE_CONTEST_DEFAULT_HOSTS"))
+		if err != nil || defaultHosts < 1 {
+			panic("capacity configuration invalid")
+		}
+		b.capacity = &capacity{fleet: ec2Fleet{client: ec2.NewFromConfig(sdk), pool: os.Getenv("JUDGE_POOL")}, minParticipants: minimum, defaultHosts: defaultHosts}
 	}
 	if function := os.Getenv("PUBLICATION_ALERT_FUNCTION"); function != "" {
 		minutes := func(name string) time.Duration { return time.Duration(envCount(name)) * time.Minute }

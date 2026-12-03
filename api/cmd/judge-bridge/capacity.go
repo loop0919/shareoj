@@ -53,6 +53,7 @@ type fleet interface {
 type capacity struct {
 	fleet           fleet
 	minParticipants int
+	defaultHosts    int // hosts the automatic rule wants, the primary included
 }
 
 type window = capacityplan.Window
@@ -91,7 +92,7 @@ func (c *capacity) run(ctx context.Context, db *pgxpool.Pool, digest string) {
 }
 
 func (c *capacity) apply(ctx context.Context, db *pgxpool.Pool, digest string) error {
-	d, err := loadDemand(ctx, db, c.minParticipants)
+	d, err := loadDemand(ctx, db, c.minParticipants, c.defaultHosts)
 	if err != nil {
 		return err
 	}
@@ -102,13 +103,41 @@ func (c *capacity) apply(ctx context.Context, db *pgxpool.Pool, digest string) e
 	if d.Capped {
 		observe("capacity_capped", "", "", "", "")
 	}
+	p := planCapacity(d, hosts, digest)
+	// The target is logged when it changes, so a contest's sizing can be followed without a line a minute.
+	var saved *int
+	if err := db.QueryRow(ctx, `SELECT target_hosts FROM judge_pool_status`).Scan(&saved); err != nil {
+		saved = nil
+	}
+	if saved == nil || *saved != p.Target {
+		ids := make([]string, 0, len(d.Planned))
+		for _, pc := range d.Planned {
+			ids = append(ids, pc.ContestID)
+		}
+		observe("capacity_target", "", "", "", "", "target", p.Target, "peak", d.Peak, "contestIds", ids)
+	}
 	// The hosts first: starting them must not wait for, or fail with, the count saved below.
-	executeErr := c.execute(ctx, planCapacity(d, hosts, digest), d.Now)
-	// Dispatch sizes the room for spare work from this count (spareLimit). When it cannot be saved, dispatch falls
-	// back to the floor once the saved one is stale.
-	_, saveErr := db.Exec(ctx, `INSERT INTO judge_pool_status(judging_hosts,observed_at) VALUES ($1,clock_timestamp())
- ON CONFLICT (singleton) DO UPDATE SET judging_hosts=EXCLUDED.judging_hosts,observed_at=EXCLUDED.observed_at`, judgingHosts(hosts, digest))
+	executeErr := c.execute(ctx, p, d.Now)
+	// Dispatch sizes the room for spare work from the judging count (spareLimit). When it cannot be saved, dispatch
+	// falls back to the floor once the saved one is stale. The other columns tell the operator's /capacity what the
+	// bridge is running with.
+	_, saveErr := db.Exec(ctx, `INSERT INTO judge_pool_status(judging_hosts,observed_at,pool_hosts,target_hosts,min_participants,default_hosts)
+ VALUES ($1,clock_timestamp(),$2,$3,$4,$5)
+ ON CONFLICT (singleton) DO UPDATE SET judging_hosts=EXCLUDED.judging_hosts,observed_at=EXCLUDED.observed_at,
+  pool_hosts=EXCLUDED.pool_hosts,target_hosts=EXCLUDED.target_hosts,min_participants=EXCLUDED.min_participants,default_hosts=EXCLUDED.default_hosts`,
+		judgingHosts(hosts, digest), poolSize(hosts), p.Target, c.minParticipants, c.defaultHosts)
 	return errors.Join(executeErr, saveErr)
+}
+
+// poolSize counts the hosts the pool can bring up: the primary and the burst hosts.
+func poolSize(hosts []host) int {
+	n := 0
+	for _, h := range hosts {
+		if h.Role == "primary" || h.Role == "burst" {
+			n++
+		}
+	}
+	return n
 }
 
 // judgingHosts counts the hosts that can judge: running, with the published runtime installed. A host that is still
@@ -335,7 +364,7 @@ func maxTime(a, b time.Time) time.Time {
 }
 
 // Rejudges never start hosts; they wait for spare capacity instead.
-func loadDemand(ctx context.Context, db *pgxpool.Pool, minParticipants int) (demand, error) {
+func loadDemand(ctx context.Context, db *pgxpool.Pool, minParticipants, defaultHosts int) (demand, error) {
 	var d demand
 	var waiting float64
 	err := db.QueryRow(ctx, `SELECT statement_timestamp(), COUNT(*),
@@ -352,6 +381,7 @@ func loadDemand(ctx context.Context, db *pgxpool.Pool, minParticipants int) (dem
   FROM contests c
   WHERE c.starts_at <= $1::timestamptz+interval '30 minutes' AND c.starts_at > $1::timestamptz-interval '48 hours' AND c.hidden_at IS NULL
     AND (SELECT COUNT(*) FROM contest_participants p WHERE p.contest_id=c.id) >= $2
+    AND NOT EXISTS (SELECT 1 FROM contest_capacity_plans p WHERE p.contest_id=c.id)
   ORDER BY 1, 2`, d.Now, minParticipants)
 	if err != nil {
 		return d, err
@@ -364,7 +394,34 @@ func loadDemand(ctx context.Context, db *pgxpool.Pool, minParticipants int) (dem
 		return d, err
 	}
 	d.Contest, d.Capped = admitWindows(windows, d.Now)
-	return d, nil
+	d.AutoHosts = defaultHosts
+	// A load that cannot be read keeps plans at their maximum; only the plans must be read, for an empty list would
+	// release every planned host.
+	d.Peak, err = capacityplan.RecordLoad(ctx, db)
+	if err != nil {
+		d.Peak = -1
+		observe("failure", "platform", "capacity_load_unavailable", "", "")
+	}
+	// A plan sizes its contest from the start of its window to the end of it, whatever the participants or the budget.
+	rows, err = db.Query(ctx, `SELECT c.id::text, c.starts_at, c.ends_at, p.max_hosts, COALESCE(p.min_hosts,0)
+  FROM contest_capacity_plans p JOIN contests c ON c.id=p.contest_id
+  WHERE c.hidden_at IS NULL AND c.starts_at-interval '30 minutes' <= $1::timestamptz AND c.ends_at+interval '15 minutes' > $1::timestamptz
+  ORDER BY c.starts_at, c.id`, d.Now)
+	if err != nil {
+		return d, err
+	}
+	d.Planned, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (planned, error) {
+		var pc planned
+		var start, end time.Time
+		var plan capacityplan.Plan
+		if err := row.Scan(&pc.ContestID, &start, &end, &plan.Max, &plan.Min); err != nil {
+			return pc, err
+		}
+		pc.Target = plan.Target(start, d.Now, d.Peak)
+		pc.Until = capacityplan.PlanWindow(start, end).Closes
+		return pc, nil
+	})
+	return d, err
 }
 
 // admitWindows returns the latest end of the admitted windows open at now. Anyone can create contests, so windows are

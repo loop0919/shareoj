@@ -70,7 +70,7 @@ func TestRejudgesWaitBehindNewSubmissions(t *testing.T) {
 		t.Fatalf("pending age must count from the rejudge request: %v", age)
 	}
 	// Only the fresh submission counts toward starting extra hosts.
-	d, err := loadDemand(ctx, db, 10)
+	d, err := loadDemand(ctx, db, 10, 3)
 	if err != nil || d.Queued != 1 {
 		t.Fatalf("demand: %+v %v", d, err)
 	}

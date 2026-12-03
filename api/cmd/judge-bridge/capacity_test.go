@@ -408,7 +408,7 @@ func TestCapacityRunsOnlyOnScheduleAndReadsDemand(t *testing.T) {
 	submission("bbbbbbbb-0000-4000-8000-000000000002", "RUNNING", "1 hour")
 	exec(`INSERT INTO submissions(id,owner_id,problem_id,problem_version,problem_title,runtime,source,job,judge_attempt)
  VALUES ('bbbbbbbb-0000-4000-8000-000000000003','user1','bbbbbbbb-0000-4000-8000-000000000003',1,'test','cpp17-isolate','source','{}',gen_random_uuid())`)
-	d, err := loadDemand(ctx, db, 10)
+	d, err := loadDemand(ctx, db, 10, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,8 @@ func TestCapacityRunsOnlyOnScheduleAndReadsDemand(t *testing.T) {
 	// Leave nothing for dispatch, which would otherwise need S3 and SQS.
 	exec(`UPDATE submissions SET status='DONE' WHERE dispatched_at IS NULL`)
 	fleet := &fakeFleet{hosts: poolHosts(host{State: "stopped"})}
-	b := bridge{db: db, runtime: poolDigest, capacity: &capacity{fleet: fleet, minParticipants: 10}}
+	b := bridge{db: db, runtime: poolDigest, capacity: &capacity{fleet: fleet, minParticipants: 10, defaultHosts: 3}}
+	logs := captureLogs(t)
 	for _, raw := range []string{`{}`, `{"source":"aws.events","detail-type":"Other"}`} {
 		if _, err := b.handle(ctx, json.RawMessage(raw)); err != nil {
 			t.Fatal(err)
@@ -442,6 +443,34 @@ func TestCapacityRunsOnlyOnScheduleAndReadsDemand(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT judging_hosts,clock_timestamp()-observed_at FROM judge_pool_status`).Scan(&judging, &age); err != nil || judging != 1 || age < 0 || age > time.Minute {
 		t.Fatalf("pool status %d, %v, %v", judging, age, err)
 	}
+	var pool, target, minParticipants, defaultHosts int
+	if err := db.QueryRow(ctx, `SELECT pool_hosts,target_hosts,min_participants,default_hosts FROM judge_pool_status`).Scan(&pool, &target, &minParticipants, &defaultHosts); err != nil ||
+		pool != 2 || target != 3 || minParticipants != 10 || defaultHosts != 3 {
+		t.Fatalf("saved settings %d %d %d %d, %v", pool, target, minParticipants, defaultHosts, err)
+	}
+	targetLogs := func() int {
+		n := 0
+		for _, e := range logEvents(t, logs) {
+			if e["event"] == "capacity_target" {
+				n++
+				if e["target"] != float64(3) || e["peak"] != float64(3) {
+					t.Fatalf("capacity_target %v", e)
+				}
+			}
+		}
+		return n
+	}
+	if n := targetLogs(); n != 1 {
+		t.Fatalf("capacity_target logged %d times after the first run", n)
+	}
+	logs.Reset()
+	if _, err := b.handle(ctx, json.RawMessage(`{"source":"aws.events","detail-type":"Scheduled Event"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if n := targetLogs(); n != 0 {
+		t.Fatalf("capacity_target logged %d times with the target unchanged", n)
+	}
+	fleet.calls = nil
 	// A count that cannot be saved must not keep the hosts from starting.
 	exec(`ALTER TABLE judge_pool_status RENAME TO judge_pool_status_gone`)
 	fleet.calls = nil
@@ -450,5 +479,111 @@ func TestCapacityRunsOnlyOnScheduleAndReadsDemand(t *testing.T) {
 	}
 	if len(fleet.calls) != 3 || fleet.calls[2] != "start i-burst2" {
 		t.Fatalf("schedule calls without the status table %v", fleet.calls)
+	}
+}
+
+func TestLoadDemandReadsPlans(t *testing.T) {
+	ctx := context.Background()
+	db := migratedDB(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO user_profiles(owner_id,handle) SELECT 'user'||n,'user'||n FROM generate_series(0,10) n`)
+	const auto, plannedID = "aaaaaaaa-0000-4000-8000-000000000011", "aaaaaaaa-0000-4000-8000-000000000012"
+	contest := func(id, start, end string) {
+		exec(`INSERT INTO contests(id,owner_id,title,description,starts_at,ends_at) VALUES ($1,'user0','c','',clock_timestamp()+$2::interval,clock_timestamp()+$3::interval)`, id, start, end)
+		exec(`INSERT INTO contest_participants(contest_id,owner_id) SELECT $1,'user'||n FROM generate_series(1,10) n`, id)
+	}
+	contest(auto, "10 minutes", "2 hours")
+	contest(plannedID, "-40 minutes", "3 days")
+	exec(`INSERT INTO contest_capacity_plans(contest_id,max_hosts,min_hosts) VALUES ($1,5,2)`, plannedID)
+	exec(`INSERT INTO judge_load_samples(observed_at,load) VALUES (clock_timestamp()-interval '10 minutes',3)`)
+	d, err := loadDemand(ctx, db, 10, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.AutoHosts != 3 || d.Peak != 3 {
+		t.Fatalf("auto hosts %d, peak %d", d.AutoHosts, d.Peak)
+	}
+	// The contest with a plan leaves the automatic rule: only the other contest's window ends the hold.
+	if got := d.Contest.Sub(d.Now); got < 2*time.Hour+14*time.Minute || got > 2*time.Hour+15*time.Minute {
+		t.Fatalf("contest hold ends %v after now", got)
+	}
+	var end time.Time
+	if err := db.QueryRow(ctx, `SELECT ends_at+interval '15 minutes' FROM contests WHERE id=$1`, plannedID).Scan(&end); err != nil {
+		t.Fatal(err)
+	}
+	// Past the first half hour, the peak of 3 plus one is the target.
+	if len(d.Planned) != 1 || d.Planned[0] != (planned{ContestID: plannedID, Target: 4, Until: end}) {
+		t.Fatalf("planned %+v, want until %v", d.Planned, end)
+	}
+	exec(`UPDATE contests SET hidden_at=clock_timestamp() WHERE id=$1`, plannedID)
+	d, err = loadDemand(ctx, db, 10, 3)
+	if err != nil || len(d.Planned) != 0 {
+		t.Fatalf("hidden plan %+v, %v", d.Planned, err)
+	}
+}
+
+func TestLoadDemandKeepsPlansAtMaxWithoutLoad(t *testing.T) {
+	ctx := context.Background()
+	db := migratedDB(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO user_profiles(owner_id,handle) VALUES ('user0','user0')`)
+	const id = "aaaaaaaa-0000-4000-8000-000000000021"
+	exec(`INSERT INTO contests(id,owner_id,title,description,starts_at,ends_at) VALUES ($1,'user0','c','',clock_timestamp()-interval '40 minutes',clock_timestamp()+interval '3 days')`, id)
+	exec(`INSERT INTO contest_capacity_plans(contest_id,max_hosts,min_hosts) VALUES ($1,5,2)`, id)
+	exec(`ALTER TABLE judge_load_samples RENAME TO judge_load_samples_gone`)
+	logs := captureLogs(t)
+	d, err := loadDemand(ctx, db, 10, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Planned) != 1 || d.Planned[0].Target != 5 || d.Peak != -1 {
+		t.Fatalf("planned %+v, peak %d", d.Planned, d.Peak)
+	}
+	if !strings.Contains(logs.String(), "capacity_load_unavailable") {
+		t.Fatalf("no capacity_load_unavailable in %s", logs)
+	}
+	// Plans that cannot be read are an error: an empty list would release every planned host.
+	exec(`ALTER TABLE contest_capacity_plans RENAME TO contest_capacity_plans_gone`)
+	if _, err := loadDemand(ctx, db, 10, 3); err == nil {
+		t.Fatal("unreadable plans must be an error")
+	}
+}
+
+func TestCapacityAutomaticRuleStartsBursts(t *testing.T) {
+	ctx := context.Background()
+	db := migratedDB(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO user_profiles(owner_id,handle) SELECT 'user'||n,'user'||n FROM generate_series(0,10) n`)
+	const id = "aaaaaaaa-0000-4000-8000-000000000031"
+	exec(`INSERT INTO contests(id,owner_id,title,description,starts_at,ends_at) VALUES ($1,'user0','c','',clock_timestamp()+interval '10 minutes',clock_timestamp()+interval '2 hours')`, id)
+	exec(`INSERT INTO contest_participants(contest_id,owner_id) SELECT $1,'user'||n FROM generate_series(1,10) n`, id)
+	var end time.Time
+	if err := db.QueryRow(ctx, `SELECT ends_at+interval '15 minutes' FROM contests WHERE id=$1`, id).Scan(&end); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing is queued, so the backlog fallback wants no host: the automatic rule alone starts the bursts.
+	fleet := &fakeFleet{hosts: poolHosts(host{State: "stopped"}, host{State: "stopped"})}
+	c := &capacity{fleet: fleet, minParticipants: 10, defaultHosts: 3}
+	if err := c.apply(ctx, db, poolDigest); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"hosts", "hold i-burst2,i-burst3 " + end.Format(time.RFC3339), "start i-burst2", "start i-burst3"}
+	if !slices.Equal(fleet.calls, want) {
+		t.Fatalf("calls %v, want %v", fleet.calls, want)
 	}
 }
