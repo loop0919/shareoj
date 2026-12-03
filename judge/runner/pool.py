@@ -58,14 +58,29 @@ def parse_hold(value):
     return moment.timestamp()
 
 
+def boot_time(path='/proc/stat'):
+    """The wall-clock time the OS booted, from the btime line, or None when it cannot be read."""
+    try:
+        with open(path) as stat:
+            for line in stat:
+                if line.startswith('btime '):
+                    return float(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 class IdleStop:
-    def __init__(self, read_tags, monotonic=time.monotonic, wall=time.time):
+    def __init__(self, read_tags, monotonic=time.monotonic, wall=time.time, booted=boot_time):
         self.read_tags = read_tags
         self.monotonic = monotonic
         self.wall = wall
         self.idle_since = monotonic()
-        # A mark older than this worker is left over from a previous run of the host.
-        self.started = wall()
+        # A mark older than this boot is left over from the host's previous run: the bridge clears it when it starts
+        # the host again, but tags reach IMDS late. A mark written while the host booted, or before the worker
+        # restarted, still counts, as the bridge does not write it again.
+        boot = booted()
+        self.booted = wall() if boot is None else boot
         self.reason = 'idle_stop'
         self.next_check = 0.0
         self.next_failure_report = 0.0
@@ -100,7 +115,7 @@ class IdleStop:
                 telemetry.emit('failure', category='platform', reason='pool_hold_unavailable')
             return False
         wall = self.wall()
-        if release >= self.started and wall >= parse_hold(tags.get('JudgeMaintenanceHoldUntil')):
+        if release >= self.booted and wall >= parse_hold(tags.get('JudgeMaintenanceHoldUntil')):
             self.reason = 'release_stop'
             return True
         if now - self.idle_since >= IDLE_SECONDS and wall >= hold + GRACE_SECONDS:

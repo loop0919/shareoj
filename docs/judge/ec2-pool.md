@@ -97,11 +97,11 @@ burstは自分で電源を切る。
 
 | 記録 | 条件 |
 | --- | --- |
-| `release_stop` | `JudgeRelease`の時刻がワーカーの起動より後で、`JudgeMaintenanceHoldUntil`を過ぎている。暇になるのは待たない |
+| `release_stop` | `JudgeRelease`の時刻が台（OS）の起動以降で、`JudgeMaintenanceHoldUntil`を過ぎている。暇になるのは待たない |
 | `idle_stop` | 10分以上提出を受け取らず、`JudgeHoldUntil`と`JudgeMaintenanceHoldUntil`の遅いほうを60秒以上過ぎている |
 
 - 採点中の提出は最後まで採点する。受け取りの長いポーリング（最長20秒）の最中に受け取った提出も、採点してから止まる。
-- ワーカーの起動より前に付いた`JudgeRelease`は無視する。手放して止まった台を、あとで配布ツールや手で起動しても、`idle_stop`の規則でだけ止まる。
+- 台（OS）の起動より前に付いた`JudgeRelease`は無視する。手放して止まった台を、あとで配布ツールや手で起動しても、`idle_stop`の規則でだけ止まる。台の起動中やワーカーの再起動の前に付いた印は無視しない。起動の時刻は`/proc/stat`の`btime`で、読めなければワーカーの起動の時刻を使う。
 - 配布ツールの保持期限の間は、`JudgeRelease`があっても止まらない。
 - タグをIMDSから読めない場合や値が不正な場合は停止せず、1時間に1回`pool_hold_unavailable`を記録する。
 - `JudgeRelease`を読まない旧ワーカーも、`JudgeHoldUntil`が今の時刻になるので、`idle_stop`の規則で止まる。

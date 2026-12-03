@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -47,8 +48,13 @@ class IdleStopTests(unittest.TestCase):
             raise self.tags
         return dict(self.tags)
 
-    def stopper(self):
-        return pool.IdleStop(self.read, monotonic=lambda: self.clock.monotonic, wall=lambda: self.clock.wall)
+    def stopper(self, booted=None):
+        # The host booted ten minutes before the worker started, unless a test says otherwise.
+        if booted is None:
+            boot = self.clock.wall - 600
+            booted = lambda: boot
+        return pool.IdleStop(self.read, monotonic=lambda: self.clock.monotonic, wall=lambda: self.clock.wall,
+                             booted=booted)
 
     def test_role_selects_behaviour(self):
         for role in ('', 'primary'):
@@ -92,11 +98,41 @@ class IdleStopTests(unittest.TestCase):
         self.assertTrue(stopper.due())
         self.assertEqual(stopper.reason, 'release_stop')
 
-    def test_release_before_the_worker_started_is_ignored(self):
+    def test_release_after_boot_but_before_the_worker_started_stops(self):
+        # Written while the host booted, or before the worker restarted: the bridge will not write it again.
         stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=iso(self.clock.wall), JudgeMaintenanceHoldUntil=None,
+                         JudgeRelease=iso(self.clock.wall - 60))
+        self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'release_stop')
+
+    def test_release_before_boot_is_ignored(self):
+        stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=iso(self.clock.wall + 3600), JudgeMaintenanceHoldUntil=None,
+                         JudgeRelease=iso(self.clock.wall - 601))
+        self.assertFalse(stopper.due())
+
+    def test_unknown_boot_time_falls_back_to_the_worker_start(self):
+        stopper = self.stopper(booted=lambda: None)
         self.tags = dict(JudgeHoldUntil=iso(self.clock.wall + 3600), JudgeMaintenanceHoldUntil=None,
                          JudgeRelease=iso(self.clock.wall - 60))
         self.assertFalse(stopper.due())
+        self.clock.advance(pool.CHECK_SECONDS)
+        self.tags['JudgeRelease'] = iso(self.clock.wall)
+        self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'release_stop')
+
+    def test_boot_time_reads_btime(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        stat = Path(directory.name) / 'stat'
+        stat.write_text('cpu  1 2 3 4\nintr 5\nbtime 1799999400\nprocesses 7\n')
+        self.assertEqual(pool.boot_time(str(stat)), 1799999400.0)
+        for content in ('cpu  1 2 3 4\n', 'btime soon\n', 'btime\n'):
+            with self.subTest(content=content):
+                stat.write_text(content)
+                self.assertIsNone(pool.boot_time(str(stat)))
+        self.assertIsNone(pool.boot_time(str(Path(directory.name) / 'missing')))
 
     def test_empty_release_keeps_the_host_quietly(self):
         stopper = self.stopper()
