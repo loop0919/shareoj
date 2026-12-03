@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,70 +45,135 @@ func TestPlanCapacity(t *testing.T) {
 	stopped, running := host{State: "stopped"}, host{State: "running"}
 	contest := poolNow.Add(3 * time.Hour)
 	fallback := poolNow.Add(fallbackHold)
+	u := poolNow.Add(72 * time.Hour) // the end of a planned contest's window
+	// A burst already held for a planned contest ending at u.
+	held := host{State: "running", Hold: u, PlanHold: u}
+	stoppedPrimary := host{ID: "i-primary", Role: "primary", State: "stopped", Digest: poolDigest}
+	at := func(until time.Time, ids ...string) map[string]time.Time {
+		holds := map[string]time.Time{}
+		for _, id := range ids {
+			holds[id] = until
+		}
+		return holds
+	}
 	for _, tc := range []struct {
 		name  string
 		d     demand
 		hosts []host
 		want  plan
 	}{
-		{"idle pool stays stopped", demand{}, poolHosts(stopped, stopped), plan{}},
+		{"idle pool stays stopped", demand{}, poolHosts(stopped, stopped), plan{Target: 1}},
 		{
-			"contest starts every burst host",
-			demand{Contest: contest},
-			poolHosts(stopped, stopped),
-			plan{Holds: map[string]time.Time{"i-burst2": contest, "i-burst3": contest}, Starts: []string{"i-burst2", "i-burst3"}},
+			"automatic contest starts bursts up to three hosts",
+			demand{Contest: contest, AutoHosts: 3},
+			poolHosts(stopped, stopped, stopped, stopped),
+			plan{Target: 3, Holds: at(contest, "i-burst2", "i-burst3"), Starts: []string{"i-burst2", "i-burst3"}},
 		},
 		{
 			"holds are never shortened",
-			demand{Contest: contest},
+			demand{Contest: contest, AutoHosts: 3},
 			poolHosts(host{State: "running", Hold: contest.Add(time.Hour)}, host{State: "running", Hold: poolNow.Add(time.Hour)}),
-			plan{Holds: map[string]time.Time{"i-burst3": contest}},
+			plan{Target: 3, Holds: map[string]time.Time{"i-burst3": contest}},
 		},
-		{"expired contest adds nothing", demand{Contest: poolNow}, poolHosts(stopped, stopped), plan{}},
+		{"expired contest adds nothing", demand{Contest: poolNow, AutoHosts: 3}, poolHosts(stopped, stopped), plan{Target: 1}},
 		{
 			"stopped primary with queued work starts a burst host",
 			demand{Queued: 1},
-			append([]host{{ID: "i-primary", Role: "primary", State: "stopped", Digest: poolDigest}}, poolHosts(stopped, stopped)[1:]...),
-			plan{Holds: map[string]time.Time{"i-burst2": fallback}, Starts: []string{"i-primary", "i-burst2"}},
+			append([]host{stoppedPrimary}, poolHosts(stopped, stopped)[1:]...),
+			plan{Target: 1, Holds: map[string]time.Time{"i-burst2": fallback}, Starts: []string{"i-primary", "i-burst2"}},
 		},
 		{
 			"stopped primary without work only restarts itself",
 			demand{},
-			append([]host{{ID: "i-primary", Role: "primary", State: "stopped", Digest: poolDigest}}, poolHosts(stopped, stopped)[1:]...),
-			plan{Starts: []string{"i-primary"}},
+			append([]host{stoppedPrimary}, poolHosts(stopped, stopped)[1:]...),
+			plan{Target: 1, Starts: []string{"i-primary"}},
 		},
 		{
 			"backlog adds one more host",
 			demand{Waiting: backlogAge},
 			poolHosts(stopped, running),
-			plan{Holds: map[string]time.Time{"i-burst3": fallback, "i-burst2": fallback}, Starts: []string{"i-burst2"}},
+			plan{Target: 1, Holds: map[string]time.Time{"i-burst3": fallback, "i-burst2": fallback}, Starts: []string{"i-burst2"}},
 		},
-		{"short wait adds nothing", demand{Waiting: backlogAge - time.Second, Queued: 3}, poolHosts(stopped, stopped), plan{}},
+		{"short wait adds nothing", demand{Waiting: backlogAge - time.Second, Queued: 3}, poolHosts(stopped, stopped), plan{Target: 1}},
 		{
 			"stale host is skipped for a current one",
-			demand{Contest: contest},
+			demand{Contest: contest, AutoHosts: 3},
 			poolHosts(host{State: "stopped", Digest: "sha256:old"}, stopped),
-			plan{Holds: map[string]time.Time{"i-burst3": contest}, Starts: []string{"i-burst3"}, Stale: []string{"i-burst2"}},
+			plan{Target: 3, Holds: map[string]time.Time{"i-burst3": contest}, Starts: []string{"i-burst3"}, Stale: []string{"i-burst2"}},
 		},
 		{
 			"stopping host waits for the next tick",
-			demand{Contest: contest},
+			demand{Contest: contest, AutoHosts: 3},
 			poolHosts(host{State: "stopping"}, stopped),
-			plan{Holds: map[string]time.Time{"i-burst3": contest}, Starts: []string{"i-burst3"}},
+			plan{Target: 3, Holds: map[string]time.Time{"i-burst3": contest}, Starts: []string{"i-burst3"}},
 		},
 		{
 			"slow start is reported",
-			demand{Contest: contest},
+			demand{Contest: contest, AutoHosts: 3},
 			poolHosts(host{State: "pending", Launched: poolNow.Add(-startTimeout - time.Second)}, host{State: "pending", Launched: poolNow}),
-			plan{Holds: map[string]time.Time{"i-burst2": contest, "i-burst3": contest}, Slow: []string{"i-burst2"}},
+			plan{Target: 3, Holds: map[string]time.Time{"i-burst2": contest, "i-burst3": contest}, Slow: []string{"i-burst2"}},
 		},
-		{"unrelated hosts are ignored", demand{Contest: contest}, append(poolHosts(), host{ID: "i-other", State: "stopped"}), plan{}},
+		{"unrelated hosts are ignored", demand{Contest: contest, AutoHosts: 3}, append(poolHosts(), host{ID: "i-other", State: "stopped"}), plan{Target: 3}},
+		{
+			"planned contest holds and marks its bursts",
+			demand{Planned: []planned{{Target: 5, Until: u}}},
+			poolHosts(stopped, stopped, stopped, stopped),
+			plan{
+				Target: 5, Holds: at(u, "i-burst2", "i-burst3", "i-burst4", "i-burst5"), PlanHolds: at(u, "i-burst2", "i-burst3", "i-burst4", "i-burst5"),
+				Starts: []string{"i-burst2", "i-burst3", "i-burst4", "i-burst5"},
+			},
+		},
+		{
+			// burst2 is still wanted and already held until u.
+			"lower planned target releases only the last burst",
+			demand{Planned: []planned{{Target: 2, Until: u}}},
+			poolHosts(held, held, held, held),
+			plan{Target: 2, Release: "i-burst5"},
+		},
+		{"cleared plan releases planned hosts", demand{}, poolHosts(held, held), plan{Target: 1, Release: "i-burst3"}},
+		{
+			// burst2 is still wanted; its plan hold is not shortened, so it is released once the window closes.
+			"shortened contest releases its planned host",
+			demand{Planned: []planned{{Target: 2, Until: poolNow.Add(time.Hour)}}},
+			poolHosts(held, held),
+			plan{Target: 2, Release: "i-burst3"},
+		},
+		{"plan ending on time releases nothing", demand{}, poolHosts(host{State: "running", Hold: poolNow, PlanHold: poolNow}), plan{Target: 1}},
+		{"fallback host is never released", demand{}, poolHosts(host{State: "running", Hold: poolNow.Add(20 * time.Minute)}), plan{Target: 1}},
+		{"backlog keeps a planned host", demand{Waiting: backlogAge}, poolHosts(held), plan{Target: 1}},
+		{
+			"wanted host loses its release mark",
+			demand{Planned: []planned{{Target: 2, Until: u}}},
+			poolHosts(host{State: "running", Hold: poolNow, Release: poolNow.Add(-time.Minute)}),
+			plan{Target: 2, Holds: at(u, "i-burst2"), PlanHolds: at(u, "i-burst2"), Keeps: []string{"i-burst2"}},
+		},
+		{
+			"stopped primary is covered by bursts",
+			demand{Planned: []planned{{Target: 3, Until: u}}},
+			append([]host{stoppedPrimary}, poolHosts(stopped, stopped, stopped, stopped)[1:]...),
+			plan{
+				Target: 3, Holds: at(u, "i-burst2", "i-burst3", "i-burst4"), PlanHolds: at(u, "i-burst2", "i-burst3", "i-burst4"),
+				Starts: []string{"i-primary", "i-burst2", "i-burst3", "i-burst4"},
+			},
+		},
+		{
+			"overlapping rules take the larger target and the later hold",
+			demand{Contest: contest, AutoHosts: 3, Planned: []planned{{Target: 2, Until: u}}},
+			poolHosts(stopped, stopped, stopped, stopped),
+			plan{
+				Target: 3, Holds: map[string]time.Time{"i-burst2": u, "i-burst3": contest}, PlanHolds: at(u, "i-burst2"),
+				Starts: []string{"i-burst2", "i-burst3"},
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.d.Now = poolNow
 			got := planCapacity(tc.d, tc.hosts, poolDigest)
 			if tc.want.Holds == nil {
 				tc.want.Holds = map[string]time.Time{}
+			}
+			if tc.want.PlanHolds == nil {
+				tc.want.PlanHolds = map[string]time.Time{}
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
@@ -168,6 +235,15 @@ func (f *fakeFleet) Hold(_ context.Context, ids []string, until time.Time) error
 	return nil
 }
 
+func (f *fakeFleet) Tag(_ context.Context, ids []string, tags map[string]string) error {
+	var pairs []string
+	for _, key := range slices.Sorted(maps.Keys(tags)) {
+		pairs = append(pairs, key+"="+tags[key])
+	}
+	f.calls = append(f.calls, "tag "+strings.Join(ids, ",")+" "+strings.Join(pairs, ","))
+	return nil
+}
+
 func (f *fakeFleet) Start(_ context.Context, id string) error {
 	f.calls = append(f.calls, "start "+id)
 	return f.start[id]
@@ -201,25 +277,43 @@ func TestExecuteTagsBeforeStartingAndRetriesStateChanges(t *testing.T) {
 	fleet := &fakeFleet{start: map[string]error{"i-b": errRetry}}
 	c := capacity{fleet: fleet}
 	until := poolNow.Add(time.Hour)
-	p := plan{Holds: map[string]time.Time{"i-b": until, "i-a": until}, Starts: []string{"i-a", "i-b"}, Stale: []string{"i-c"}, Slow: []string{"i-d"}}
-	if err := c.execute(context.Background(), p); err != nil {
+	p := plan{
+		Holds: map[string]time.Time{"i-b": until, "i-a": until}, PlanHolds: map[string]time.Time{"i-b": until, "i-a": until},
+		Keeps: []string{"i-a"}, Starts: []string{"i-a", "i-b"}, Release: "i-e", Stale: []string{"i-c"}, Slow: []string{"i-d"},
+	}
+	if err := c.execute(context.Background(), p, poolNow); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"hold i-a,i-b " + until.Format(time.RFC3339), "start i-a", "start i-b"}
+	now := poolNow.Format(time.RFC3339)
+	want := []string{
+		"tag i-a JudgeRelease=",
+		"hold i-a,i-b " + until.Format(time.RFC3339),
+		"tag i-a,i-b JudgePlanHoldUntil=" + until.Format(time.RFC3339),
+		"start i-a", "start i-b",
+		"tag i-e JudgeHoldUntil=" + now + ",JudgePlanHoldUntil=,JudgeRelease=" + now,
+	}
 	if !reflect.DeepEqual(fleet.calls, want) {
 		t.Fatalf("calls %v, want %v", fleet.calls, want)
 	}
 	var reasons []any
 	for _, event := range logEvents(t, out) {
 		reasons = append(reasons, event["event"], event["reason"])
+		if event["event"] == "capacity_release" && event["instanceId"] != "i-e" {
+			t.Fatalf("release event %v", event)
+		}
 	}
-	wantEvents := []any{"capacity_start", nil, "failure", "capacity_stale_instance", "failure", "capacity_start_timeout"}
+	wantEvents := []any{"capacity_start", nil, "failure", "capacity_stale_instance", "failure", "capacity_start_timeout", "capacity_release", nil}
 	if !reflect.DeepEqual(reasons, wantEvents) {
 		t.Fatalf("events %v, want %v", reasons, wantEvents)
 	}
+	fleet.calls = nil
 	fleet.start["i-a"] = errors.New("InsufficientInstanceCapacity")
-	if err := c.execute(context.Background(), plan{Starts: []string{"i-a"}}); err == nil {
+	if err := c.execute(context.Background(), plan{Starts: []string{"i-a"}, Release: "i-e"}, poolNow); err == nil {
 		t.Fatal("a failed start must be reported")
+	}
+	// A tick that failed to bring hosts up releases none.
+	if !reflect.DeepEqual(fleet.calls, []string{"start i-a"}) {
+		t.Fatalf("calls after a failed start %v", fleet.calls)
 	}
 }
 
@@ -235,7 +329,8 @@ func TestEC2FleetReadsTagsAndMapsStateErrors(t *testing.T) {
 			_, _ = fmt.Fprint(w, `<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>r</requestId><reservationSet><item><reservationId>r-1</reservationId><instancesSet><item>
 <instanceId>i-0123456789abcdef0</instanceId><instanceState><code>80</code><name>stopped</name></instanceState><launchTime>2026-10-01T11:00:00.000Z</launchTime>
 <tagSet><item><key>Name</key><value>judge-dev-judge-worker-2</value></item><item><key>JudgeRole</key><value>burst</value></item>
-<item><key>JudgeInstalledDigest</key><value>sha256:current</value></item><item><key>JudgeHoldUntil</key><value>2026-10-01T15:00:00Z</value></item></tagSet>
+<item><key>JudgeInstalledDigest</key><value>sha256:current</value></item><item><key>JudgeHoldUntil</key><value>2026-10-01T15:00:00Z</value></item>
+<item><key>JudgePlanHoldUntil</key><value>2026-10-01T18:00:00Z</value></item><item><key>JudgeRelease</key><value></value></item></tagSet>
 </item></instancesSet></item></reservationSet></DescribeInstancesResponse>`)
 		case "CreateTags":
 			_, _ = fmt.Fprint(w, `<CreateTagsResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>r</requestId><return>true</return></CreateTagsResponse>`)
@@ -257,7 +352,8 @@ func TestEC2FleetReadsTagsAndMapsStateErrors(t *testing.T) {
 	}
 	want := []host{{
 		ID: "i-0123456789abcdef0", Name: "judge-dev-judge-worker-2", Role: "burst", State: "stopped", Digest: "sha256:current",
-		Hold: time.Date(2026, 10, 1, 15, 0, 0, 0, time.UTC), Launched: time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC),
+		Hold: time.Date(2026, 10, 1, 15, 0, 0, 0, time.UTC), PlanHold: time.Date(2026, 10, 1, 18, 0, 0, 0, time.UTC),
+		Launched: time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC),
 	}}
 	if !reflect.DeepEqual(hosts, want) {
 		t.Fatalf("hosts %+v", hosts)
@@ -270,6 +366,14 @@ func TestEC2FleetReadsTagsAndMapsStateErrors(t *testing.T) {
 	}
 	if forms[1].Get("Tag.1.Key") != holdTag || forms[1].Get("Tag.1.Value") != "2026-10-01T12:00:00Z" {
 		t.Fatalf("hold tag %v", forms[1])
+	}
+	// Several tags go in one call, so a release never leaves a host half marked.
+	if err := f.Tag(ctx, []string{"i-0123456789abcdef0"}, map[string]string{releaseTag: "", planHoldTag: "2026-10-01T18:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(forms) != 3 || forms[2].Get("Tag.1.Key") != planHoldTag || forms[2].Get("Tag.1.Value") != "2026-10-01T18:00:00Z" ||
+		forms[2].Get("Tag.2.Key") != releaseTag || !forms[2].Has("Tag.2.Value") || forms[2].Get("Tag.2.Value") != "" {
+		t.Fatalf("tags %v", forms[2:])
 	}
 	if err := f.Start(ctx, "i-0123456789abcdef0"); !errors.Is(err, errRetry) {
 		t.Fatalf("state change must be retried later: %v", err)
