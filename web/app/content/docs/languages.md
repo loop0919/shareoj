@@ -58,7 +58,8 @@ Gooseは`fn main()`を含めてください。 標準入力は`import os;`で使
 Kizuは`fn main()`を含めてください。
 次の例のように、標準入力は`std::io::read_stdin`でまとめて読み、`std::io::scanner`で整数を取り出せます。
 出力は`std::io::stdout_writer()`に書き、`flush`で書き出します。
-インタラクティブ問題では`print`を使わず、出力のたびに`flush`を呼んでください。
+インタラクティブ問題では、`std::io::read_stdin`は入力の終わりまで待つので、`std::io::stdin_reader()`の`read_line`で1行ずつ読んでください。
+`print`は使わず、出力のたびに`flush`を呼んでください。
 
 ```kizu
 import std;
@@ -83,6 +84,7 @@ fn main() -> std::io::Error!void {
 ```
 
 使っていない`import`やローカル変数があると:CE:になります。
+整数の桁あふれは検査せずに折り返します。
 コンパイルでは最適化（`--opt`）を有効にしています。
 
 Common Lispはソースのトップレベルのフォームを上から順に実行します。
