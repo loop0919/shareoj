@@ -14,6 +14,7 @@ import haskell from 'highlight.js/lib/languages/haskell'
 import javascript from 'highlight.js/lib/languages/javascript'
 import typescript from 'highlight.js/lib/languages/typescript'
 import ruby from 'highlight.js/lib/languages/ruby'
+import { kizuHighlight } from './kizu-mode'
 import { katexStrictness, renderMathText } from './math-text'
 
 hljs.registerLanguage('c', c)
@@ -28,6 +29,7 @@ hljs.registerLanguage('haskell', haskell)
 hljs.registerLanguage('javascript', javascript)
 hljs.registerLanguage('typescript', typescript)
 hljs.registerLanguage('ruby', ruby)
+hljs.registerLanguage('kizu', kizuHighlight)
 
 const codeLanguages = new Map([
   ['c', 'c'], ['cpp', 'cpp'], ['c++', 'cpp'],
@@ -39,6 +41,7 @@ const codeLanguages = new Map([
   ['javascript', 'javascript'], ['js', 'javascript'],
   ['typescript', 'typescript'], ['ts', 'typescript'],
   ['ruby', 'ruby'], ['rb', 'ruby'],
+  ['kizu', 'kizu'],
 ])
 
 const markdown = new MarkdownIt({ html: false, linkify: false, typographer: false })

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { docPages, legacyDocPaths } from '../shared/docs'
 
-for (const [slug, codeBlocks, tables] of [['generator', 3, 1], ['checkers', 7, 5], ['languages', 0, 15]] as const) {
+for (const [slug, codeBlocks, tables] of [['generator', 3, 1], ['checkers', 7, 5], ['languages', 1, 15]] as const) {
   test(`${slug} renders Markdown, highlighted code and stable section links`, async ({ page, request }, testInfo) => {
     const path = `/docs/${slug}`
     const response = await request.get(path)
@@ -11,9 +11,10 @@ for (const [slug, codeBlocks, tables] of [['generator', 3, 1], ['checkers', 7, 5
     const body = page.locator('article .markdown-body')
     await expect(body.locator('pre.highlighted-code')).toHaveCount(codeBlocks)
     await expect(body.locator('table')).toHaveCount(tables)
-    // The run-twice examples on the checkers page are in Python; every other example is C++.
+    // The run-twice examples on the checkers page are in Python, the languages page has one Kizu example, and every other
+    // example is C++.
     for (const code of await body.locator('pre code').all()) {
-      await expect(code).toHaveClass(/^language-(cpp|python)$/)
+      await expect(code).toHaveClass(/^language-(cpp|python|kizu)$/)
       expect(await code.locator('[class^="hljs-"]').count()).toBeGreaterThan(0)
       await expect(code).toContainText((await code.getAttribute('class')) === 'language-cpp' ? '#include' : 'import')
     }
