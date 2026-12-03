@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	capacityplan "judge/api/internal/capacity"
 	"judge/api/internal/submissions"
 )
 
@@ -25,8 +26,6 @@ const (
 	fallbackHold       = 30 * time.Minute
 	backlogAge         = 2 * time.Minute
 	startTimeout       = 5 * time.Minute
-	// Anyone can create contests, so admitted windows are capped per 24 hours.
-	windowBudget = 8 * time.Hour
 )
 
 var errRetry = errors.New("instance state is changing")
@@ -47,7 +46,7 @@ type capacity struct {
 	minParticipants int
 }
 
-type window struct{ Opens, Closes time.Time }
+type window = capacityplan.Window
 
 type demand struct {
 	Now     time.Time
@@ -272,24 +271,15 @@ func loadDemand(ctx context.Context, db *pgxpool.Pool, minParticipants int) (dem
 	return d, nil
 }
 
-// admitWindows returns the latest end of the admitted windows open at now. Windows are
-// admitted in opening order while the admitted total within 24 hours fits windowBudget.
+// admitWindows returns the latest end of the admitted windows open at now. Anyone can create contests, so windows are
+// admitted in opening order while the admitted total within 24 hours fits the budget.
 func admitWindows(windows []window, now time.Time) (until time.Time, capped bool) {
-	var admitted []window
-	for _, w := range windows {
-		used := w.Closes.Sub(w.Opens)
-		for _, a := range admitted {
-			if a.Closes.After(w.Opens.Add(-24 * time.Hour)) {
-				used += a.Closes.Sub(a.Opens)
-			}
-		}
-		open := !w.Opens.After(now) && w.Closes.After(now)
-		if used > windowBudget {
-			capped = capped || open
-			continue
-		}
-		admitted = append(admitted, w)
-		if open {
+	for i, ok := range capacityplan.Admit(windows) {
+		w := windows[i]
+		switch {
+		case !ok:
+			capped = capped || w.Open(now)
+		case w.Open(now):
 			until = maxTime(until, w.Closes)
 		}
 	}
