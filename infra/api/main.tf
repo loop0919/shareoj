@@ -63,8 +63,9 @@ resource "aws_iam_role_policy" "logs" {
   })
 }
 
-# One process serves one request and opens at most DATABASE_MAX_CONNS connections: the reserved concurrency of 70 x 2,
-# the bridge's 5 x 4 and the migration's 4 make 164, under the database's max_connections (infra/README.md).
+# One process serves one request and opens at most DATABASE_MAX_CONNS connections: the reserved concurrency of 68 x 2,
+# the bridge's 5 x 4 and the migration's 4 make 160, under nine tenths of the database's max_connections of 181
+# (infra/README.md).
 resource "aws_lambda_function" "api" {
   function_name                  = "${local.name}-api"
   description                    = "HTTP API for ${var.project_name}"
@@ -79,7 +80,7 @@ resource "aws_lambda_function" "api" {
   s3_object_version              = aws_s3_object.api_package.version_id
   source_code_hash               = filebase64sha256(local.lambda_package_path)
   depends_on                     = [aws_iam_role_policy.logs, aws_iam_role_policy.database, aws_iam_role_policy.test_data, aws_iam_role_policy.judge_dispatch, aws_iam_role_policy.cognito_users, aws_iam_role_policy.vpc, aws_route_table_association.private]
-  reserved_concurrent_executions = 70
+  reserved_concurrent_executions = 68
 
   vpc_config {
     ipv6_allowed_for_dual_stack = true

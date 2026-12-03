@@ -183,7 +183,7 @@ run "database_contract" {
       aws_lambda_function.migration.vpc_config[0].ipv6_allowed_for_dual_stack &&
       aws_vpc_security_group_egress_rule.https.cidr_ipv6 == "::/0" &&
       alltrue([for route in aws_route_table.private.route : route.ipv6_cidr_block == "::/0" && route.egress_only_gateway_id == aws_egress_only_internet_gateway.application.id]) &&
-      aws_lambda_function.api.reserved_concurrent_executions == 70 &&
+      aws_lambda_function.api.reserved_concurrent_executions == 68 &&
       aws_lambda_function.api.environment[0].variables.DATABASE_MAX_CONNS == "2" &&
       !contains(keys(aws_lambda_function.migration.environment[0].variables), "DATABASE_MAX_CONNS") &&
       aws_lambda_function.migration.reserved_concurrent_executions == 1 &&
