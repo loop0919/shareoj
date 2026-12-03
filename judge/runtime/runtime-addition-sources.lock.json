@@ -76,6 +76,13 @@
       "url": "https://github.com/aardappel/goose/releases/download/v2026.3/goose-v2026.3-linux-x64.tar.gz",
       "version": "v2026.3"
     },
+    "kizu.tar.gz": {
+      "license": "MIT",
+      "note": "The SHA-256 matches the release asset digest.",
+      "sha256": "acfc23dd4533fc7d49374e91014bc07abb05b70393b1ecc313693470f7afe9d8",
+      "url": "https://github.com/kizu-lang/kizu/releases/download/v0.20.0/kizu-v0.20.0-linux-amd64.tar.gz",
+      "version": "v0.20.0"
+    },
     "memoize.tar.gz": {
       "license": "BSD-3-Clause",
       "sha256": "342d3a4066af455e910ab996039ccede32c79fc294ec729d5dd1e03f1bdfa16a",

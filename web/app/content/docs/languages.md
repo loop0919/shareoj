@@ -25,6 +25,7 @@
 | Nim 2.2 | Nim 2.2.10 / GCC 16.2.0 | `nim22` |
 | Go 1.27 | Go 1.27.1 | `go127` |
 | Goose 2026.3 | Goose v2026.3 / GCC 16.2.0 | `goose20263` |
+| Kizu 0.20.0 | Kizu v0.20.0 | `kizu020` |
 | Haskell (GHC 9.10 LTS) | GHC 9.10.3 / Stackage LTS 24系列 | `haskell-ghc910` |
 | Common Lisp (SBCL 2.6) | SBCL 2.6.10 | `commonlisp-sbcl26` |
 | F# 10 (.NET 10) | .NET 10.0.12 / SDK 10.0.401 | `fsharp10` |
@@ -53,6 +54,36 @@ CとC++のコンパイルでは`ONLINE_JUDGE`マクロを定義します。 手�
 Javaは`Main`クラスの`public static void main(String[] args)`から実行します。 C#は`static void Main()`またはトップレベルステートメント、Goは`package main`と`func main()`、Haskellは`main :: IO ()`を含めてください。 C#のusingはソースに記述してください。プロジェクトファイルやモジュール定義の提出は不要です。
 
 Gooseは`fn main()`を含めてください。 標準入力は`import os;`で使える`read_stdin`や`read_line`で読み、インタラクティブ問題では`flush_stdout()`でフラッシュしてください。 整数の桁あふれは検査せずに折り返します。 使えるのは標準ライブラリだけで、gitから取得するパッケージには対応していません。
+
+Kizuは`fn main()`を含めてください。
+次の例のように、標準入力は`std::io::read_stdin`でまとめて読み、`std::io::scanner`で整数を取り出せます。
+出力は`std::io::stdout_writer()`に書き、`flush`で書き出します。
+インタラクティブ問題では`print`を使わず、出力のたびに`flush`を呼んでください。
+
+```kizu
+import std;
+
+fn main() -> std::io::Error!void {
+    let io = std::io::blocking();
+    let allocator = std::mem::page_allocator();
+    let text = try std::io::read_stdin(io, allocator, std::mem::Limit::Unlimited);
+    defer text.deinit(allocator);
+    let bytes = text.as_bytes();
+    var scan = std::io::scanner(bytes);
+    var sum: i64 = 0;
+    while scan.next_i64() |v| {
+        sum = sum + v;
+    }
+    var out = std::io::stdout_writer();
+    try out.write_i64(io, sum);
+    try out.write_byte(io, '\n');
+    try out.flush(io);
+    return;
+}
+```
+
+使っていない`import`やローカル変数があると:CE:になります。
+コンパイルでは最適化（`--opt`）を有効にしています。
 
 Common Lispはソースのトップレベルのフォームを上から順に実行します。
 インタラクティブ問題では出力のたびに`(finish-output)`でフラッシュしてください。
@@ -139,6 +170,9 @@ output only問題の答えの提出に使います。
   - 実行: `./main`
 - Goose 2026.3
   - コンパイル: `goose build --standalone -O2 main.goose -o main`
+  - 実行: `./main`
+- Kizu 0.20.0
+  - コンパイル: `kizu build --target native --opt main.kizu -o main`
   - 実行: `./main`
 - Haskell (GHC 9.10 LTS)
   - コンパイル: `ghc -O2 -threaded -rtsopts Main.hs -o main`
@@ -236,6 +270,9 @@ output only問題の答えの提出に使います。
   - 実行: `/box/main`
 - Goose 2026.3
   - コンパイル: `/opt/judge-runtimes/goose/goose build --standalone --cc /opt/judge-runtimes/gcc/bin/gcc -O2 /box/main.goose -o /box/main`
+  - 実行: `/box/main`
+- Kizu 0.20.0
+  - コンパイル: `/opt/judge-runtimes/kizu/bin/kizu build --target native --opt /box/main.kizu -o /box/main`
   - 実行: `/box/main`
 - Haskell (GHC 9.10 LTS)
   - コンパイル: `/opt/judge-runtimes/ghc/bin/ghc -O2 -threaded -rtsopts -j1 -L/opt/judge-runtimes/addition-native/lib @/opt/judge-runtimes/haskell-deps/compile.args /box/Main.hs -o /box/main`
