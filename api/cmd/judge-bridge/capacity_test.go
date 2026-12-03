@@ -223,6 +223,7 @@ type fakeFleet struct {
 	hosts []host
 	calls []string
 	start map[string]error
+	tag   map[string]error // by tag key: a call writing that key fails
 }
 
 func (f *fakeFleet) Hosts(context.Context) ([]host, error) {
@@ -241,6 +242,11 @@ func (f *fakeFleet) Tag(_ context.Context, ids []string, tags map[string]string)
 		pairs = append(pairs, key+"="+tags[key])
 	}
 	f.calls = append(f.calls, "tag "+strings.Join(ids, ",")+" "+strings.Join(pairs, ","))
+	for key := range tags {
+		if err := f.tag[key]; err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -272,7 +278,7 @@ func logEvents(t *testing.T, out *bytes.Buffer) []map[string]any {
 	return events
 }
 
-func TestExecuteTagsBeforeStartingAndRetriesStateChanges(t *testing.T) {
+func TestExecuteHoldsBeforeStartingAndRetriesStateChanges(t *testing.T) {
 	out := captureLogs(t)
 	fleet := &fakeFleet{start: map[string]error{"i-b": errRetry}}
 	c := capacity{fleet: fleet}
@@ -286,10 +292,10 @@ func TestExecuteTagsBeforeStartingAndRetriesStateChanges(t *testing.T) {
 	}
 	now := poolNow.Format(time.RFC3339)
 	want := []string{
-		"tag i-a JudgeRelease=",
 		"hold i-a,i-b " + until.Format(time.RFC3339),
-		"tag i-a,i-b JudgePlanHoldUntil=" + until.Format(time.RFC3339),
 		"start i-a", "start i-b",
+		"tag i-a JudgeRelease=",
+		"tag i-a,i-b JudgePlanHoldUntil=" + until.Format(time.RFC3339),
 		"tag i-e JudgeHoldUntil=" + now + ",JudgePlanHoldUntil=,JudgeRelease=" + now,
 	}
 	if !reflect.DeepEqual(fleet.calls, want) {
@@ -314,6 +320,29 @@ func TestExecuteTagsBeforeStartingAndRetriesStateChanges(t *testing.T) {
 	// A tick that failed to bring hosts up releases none.
 	if !reflect.DeepEqual(fleet.calls, []string{"start i-a"}) {
 		t.Fatalf("calls after a failed start %v", fleet.calls)
+	}
+}
+
+func TestExecuteStartsHostsWhenTheNewTagsFail(t *testing.T) {
+	// The keys added with plans may not be writable yet, as when IAM lags the first apply.
+	until := poolNow.Add(time.Hour)
+	p := plan{
+		Holds: map[string]time.Time{"i-a": until, "i-b": until}, PlanHolds: map[string]time.Time{"i-a": until, "i-b": until},
+		Keeps: []string{"i-b"}, Starts: []string{"i-a", "i-b"}, Release: "i-e",
+	}
+	planHolds := "tag i-a,i-b JudgePlanHoldUntil=" + until.Format(time.RFC3339)
+	for _, key := range []string{releaseTag, planHoldTag} {
+		t.Run(key, func(t *testing.T) {
+			fleet := &fakeFleet{tag: map[string]error{key: errors.New("UnauthorizedOperation")}}
+			c := capacity{fleet: fleet}
+			if err := c.execute(context.Background(), p, poolNow); err == nil {
+				t.Fatal("a failed tag must be reported")
+			}
+			want := []string{"hold i-a,i-b " + until.Format(time.RFC3339), "start i-a", "start i-b", "tag i-b JudgeRelease=", planHolds}
+			if !reflect.DeepEqual(fleet.calls, want) {
+				t.Fatalf("calls %v, want %v", fleet.calls, want)
+			}
+		})
 	}
 }
 

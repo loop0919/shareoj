@@ -157,20 +157,9 @@ func judgingHosts(hosts []host, digest string) int {
 }
 
 func (c *capacity) execute(ctx context.Context, p plan, now time.Time) error {
-	// A wanted host loses its release mark first, so a worker about to stop goes on judging.
-	if len(p.Keeps) > 0 {
-		if err := c.fleet.Tag(ctx, p.Keeps, map[string]string{releaseTag: ""}); err != nil {
-			return err
-		}
-	}
-	// Tag before starting, so a booting worker already sees its hold.
+	// Hold before starting, so a booting worker already sees its hold.
 	if err := eachTime(p.Holds, func(ids []string, until time.Time) error {
 		return c.fleet.Hold(ctx, ids, until)
-	}); err != nil {
-		return err
-	}
-	if err := eachTime(p.PlanHolds, func(ids []string, until time.Time) error {
-		return c.fleet.Tag(ctx, ids, map[string]string{planHoldTag: stamp(until)})
 	}); err != nil {
 		return err
 	}
@@ -184,6 +173,16 @@ func (c *capacity) execute(ctx context.Context, p plan, now time.Time) error {
 		}
 		observe("capacity_start", "", "", "", "", "instanceId", id)
 	}
+	// The tags that came with plans follow the starts, so a key the bridge cannot write yet (IAM lagging the first
+	// infra/judge apply, for example) keeps no host from starting. A started host ignores a mark older than its boot,
+	// and a running one reads its mark once a minute, so clearing the mark of a wanted host can wait for the starts.
+	var tagErr error
+	if len(p.Keeps) > 0 {
+		tagErr = c.fleet.Tag(ctx, p.Keeps, map[string]string{releaseTag: ""})
+	}
+	tagErr = errors.Join(tagErr, eachTime(p.PlanHolds, func(ids []string, until time.Time) error {
+		return c.fleet.Tag(ctx, ids, map[string]string{planHoldTag: stamp(until)})
+	}))
 	// A stale host would judge every request as JE; only a rollout may bring it back.
 	for _, id := range p.Stale {
 		observe("failure", "platform", "capacity_stale_instance", "", "", "instanceId", id)
@@ -191,7 +190,10 @@ func (c *capacity) execute(ctx context.Context, p plan, now time.Time) error {
 	for _, id := range p.Slow {
 		observe("failure", "platform", "capacity_start_timeout", "", "", "instanceId", id)
 	}
-	// Release last, so a tick that failed to bring hosts up takes none away. The expired hold stops a worker that
+	if tagErr != nil {
+		return tagErr
+	}
+	// Release last, so a tick that failed to bring hosts up or to tag them takes none away. The expired hold stops a worker that
 	// does not read the release mark once it is idle; clearing the plan hold keeps the host from being released again.
 	if p.Release != "" {
 		at := stamp(now)

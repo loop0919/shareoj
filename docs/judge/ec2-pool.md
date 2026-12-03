@@ -86,7 +86,7 @@ bridgeが保持期限を縮めるのは、台を手放すときだけである�
 - 手放すのは、動いていて、`JudgePlanHoldUntil`が今より後の台だけである。1分に1台まで、名前の最後のburstから手放す。
 - bridgeは1回のタグ付けで、`JudgeHoldUntil`と`JudgeRelease`を今の時刻にし、`JudgePlanHoldUntil`を空にする。`capacity_release`を記録する。
 - 手放すのは毎分の処理の最後である。その前の起動やタグ付けに失敗した回は、手放さない。
-- 再び要る台になったら、`JudgeRelease`を空にしてから保持期限を延ばし、止まっていれば起動する。
+- 再び要る台になったら、保持期限を延ばし、止まっていれば起動してから、`JudgeRelease`を空にする。`JudgeRelease`と`JudgePlanHoldUntil`を書けなくても、台は起動する。
 - 設定どおりに期間が終わったコンテストの台は、手放さない。`JudgePlanHoldUntil`と`JudgeHoldUntil`が期間の終わりで切れ、`idle_stop`の規則で止まる。
 - 自動の規則と予備の起動で動いた台も、手放さない。
 
