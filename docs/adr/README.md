@@ -21,7 +21,7 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0009](0009-support-interactive-judge.md) | Accepted | 提出と同じ言語群で対話用ジャッジを実行する |
 | [0010](0010-extend-judge-languages-and-libraries.md) | Accepted（testlibの部分点の扱いは0025で一部変更） | testlib形式の判定とC#、Java 25、Nim、Goを追加する |
 | [0011](0011-schedule-featured-problems.md) | Accepted（応募条件は0013、応募一覧は0020、順位表の正解は0025、順位表の順位と表示は0033で一部変更。出題時刻は2026-10-25に22時へ変更） | 月曜と木曜に難易度別の問題を出す |
-| [0012](0012-run-judge-on-ec2-pool.md) | Accepted（配布は0014、採点時間の見積もりは0025、ディスクの大きさと費用は0050、台数と必要台数の見積もりは0051で一部変更） | EC2の常時稼働1台とコンテスト時の増設で採点する |
+| [0012](0012-run-judge-on-ec2-pool.md) | Accepted（配布は0014、採点時間の見積もりは0025、ディスクの大きさと費用は0050、台数と必要台数の見積もりは0051、台数の制御は0052で一部変更） | EC2の常時稼働1台とコンテスト時の増設で採点する |
 | [0013](0013-assess-problem-readiness.md) | Accepted（内容の条件は0021で統一） | 問題の準備状況をサーバーで判定し、公開とコンテストにも難易度を求める |
 | [0014](0014-roll-out-os-updates-without-stopping-judging.md) | Accepted（未実装。切り替えの手順と使う場面は0039で一部変更） | 採点を止めずにOS更新を配布する |
 | [0015](0015-save-contests-as-drafts.md) | Accepted（下書きを作った人だけが扱う決定は0022で一部変更） | コンテストを下書きとして保存し、公開時に検証する |
@@ -60,3 +60,4 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0049](0049-suspend-accounts-from-discord.md) | Accepted（公開後の本番での動作は未確認） | 運営者がDiscordからアカウントを停止し、公開の急増を通知する |
 | [0050](0050-keep-one-runtime-tree-and-reimage-hosts.md) | Accepted（2026-12-01に移行済み） | 採点台に旧ランタイムを残さず、ルートボリュームを差し替えて34 GiBにする |
 | [0051](0051-size-pool-and-api-for-150-people.md) | Accepted（2026-12-03に5台へ移行。負荷試験は100人が合格、150人は不合格） | 150人までのコンテストに備えて、採点台を5台にし、APIの上限を上げる |
+| [0052](0052-choose-contest-capacity-from-discord.md) | Accepted（実装済み、未配布） | 運営者がDiscordからコンテストごとの採点台の台数を決める |
