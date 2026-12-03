@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"judge/api/internal/capacity"
 	"judge/api/internal/moderation"
 )
 
@@ -49,13 +50,13 @@ func (d discordTest) with(t *testing.T) discordTest {
 	return d
 }
 
-func newDiscordTest(t *testing.T, store *moderation.Store) discordTest {
+func newDiscordTest(t *testing.T, store *moderation.Store, plans *capacity.Store) discordTest {
 	t.Helper()
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return discordTest{t: t, key: private, h: newHandler(AuthConfig{}, handlerDependencies{Moderation: store, DiscordPublicKey: public, DiscordGuild: discordGuild, DiscordUser: discordUser})}
+	return discordTest{t: t, key: private, h: newHandler(AuthConfig{}, handlerDependencies{Moderation: store, Capacity: plans, DiscordPublicKey: public, DiscordGuild: discordGuild, DiscordUser: discordUser})}
 }
 
 // newDiscordFixture seeds, besides newFeaturedTest's accounts, mallory with the work above, 3 submissions and a
@@ -74,7 +75,7 @@ func newDiscordFixture(t *testing.T) (featuredTest, discordTest) {
 	for range 3 {
 		f.exec(`INSERT INTO submissions(id,owner_id,problem_id,problem_version,problem_title,runtime,source,job) VALUES($1,'mallory',$2,1,'Discord','cpp17','x','{}')`, newSubmissionID(), malloryProblem)
 	}
-	return f, newDiscordTest(t, &moderation.Store{Pool: f.store.Pool(), Operators: map[string]bool{"op": true}})
+	return f, newDiscordTest(t, &moderation.Store{Pool: f.store.Pool(), Operators: map[string]bool{"op": true}}, &capacity.Store{Pool: f.store.Pool()})
 }
 
 // post sends the body with the headers as given; an empty signature leaves its header out.
@@ -256,7 +257,7 @@ func latestSuspension(f featuredTest, owner string) int64 {
 
 func TestDiscordPing(t *testing.T) {
 	// Without a pool, any use of the database panics: a ping is answered before it.
-	d := newDiscordTest(t, &moderation.Store{})
+	d := newDiscordTest(t, &moderation.Store{}, nil)
 	w := d.send([]byte(`{"type":1}`))
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" || strings.TrimSpace(w.Body.String()) != `{"type":1}` {
 		t.Fatalf("%d %q %s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
@@ -264,7 +265,7 @@ func TestDiscordPing(t *testing.T) {
 }
 
 func TestDiscordBadSignature(t *testing.T) {
-	d := newDiscordTest(t, &moderation.Store{})
+	d := newDiscordTest(t, &moderation.Store{}, nil)
 	_, other, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -526,7 +527,7 @@ func TestDiscordFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool.Close()
-	d := newDiscordTest(t, &moderation.Store{Pool: pool, Operators: map[string]bool{}})
+	d := newDiscordTest(t, &moderation.Store{Pool: pool, Operators: map[string]bool{}}, nil)
 	d.say(banCommand("mallory"), 4, failedReply)
 	d.say(buttonPress("suspend:mallory"), 7, failedReply)
 	d.say(unbanCommand(1), 4, failedReply)

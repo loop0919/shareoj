@@ -12,14 +12,17 @@ import (
 	"strings"
 	"time"
 
+	"judge/api/internal/capacity"
 	"judge/api/internal/moderation"
 )
 
-// discordHandler answers the interactions Discord sends for the operator's /ban and /unban commands, which
-// scripts/discord-commands.mjs registers, and for the buttons of the /ban confirmation.
+// discordHandler answers the interactions Discord sends for the operator's /ban, /unban and /capacity commands,
+// which scripts/discord-commands.mjs registers, and for the buttons of the /ban confirmation.
 type discordHandler struct {
 	Moderation *moderation.Store
-	Key        ed25519.PublicKey
+	// Capacity is the store of /capacity; without it the command is unknown.
+	Capacity *capacity.Store
+	Key      ed25519.PublicKey
 	// Guild and User are the operator's server and Discord account, the only ones whose interactions run. So a
 	// confirmation's buttons work only for the operator, who asked for it.
 	Guild, User string
@@ -51,13 +54,18 @@ type discordInteraction struct {
 		} `json:"user"`
 	} `json:"member"`
 	Data struct {
-		Name     string `json:"name"`
-		CustomID string `json:"custom_id"`
-		Options  []struct {
-			Name  string          `json:"name"`
-			Value json.RawMessage `json:"value"`
-		} `json:"options"`
+		Name     string          `json:"name"`
+		CustomID string          `json:"custom_id"`
+		Options  []discordOption `json:"options"`
 	} `json:"data"`
+}
+
+// discordOption is an option of a command, or a subcommand (type 1) with the options of its own.
+type discordOption struct {
+	Name    string          `json:"name"`
+	Type    int             `json:"type"`
+	Value   json.RawMessage `json:"value"`
+	Options []discordOption `json:"options"`
 }
 
 type discordResponse struct {
@@ -137,6 +145,12 @@ func (h discordHandler) dispatch(ctx context.Context, in discordInteraction) dis
 			if in.option("number", &number) && number > 0 {
 				return h.unban(ctx, number)
 			}
+		case "capacity":
+			if h.Capacity != nil && len(in.Data.Options) > 0 && in.Data.Options[0].Type == 1 {
+				if answer, ok := h.capacityCommand(ctx, in.Data.Options[0]); ok {
+					return answer
+				}
+			}
 		}
 	case discordComponent:
 		if in.Data.CustomID == "cancel" {
@@ -151,7 +165,12 @@ func (h discordHandler) dispatch(ctx context.Context, in discordInteraction) dis
 
 // option decodes the command's option of the name into value, and reports whether it is there with value's type.
 func (in discordInteraction) option(name string, value any) bool {
-	for _, o := range in.Data.Options {
+	return readOption(in.Data.Options, name, value)
+}
+
+// readOption decodes the option of the name among options, like discordInteraction.option does.
+func readOption(options []discordOption, name string, value any) bool {
+	for _, o := range options {
 		if o.Name == name {
 			return json.Unmarshal(o.Value, value) == nil
 		}

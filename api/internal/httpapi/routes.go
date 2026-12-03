@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"judge/api/internal/accounts"
+	"judge/api/internal/capacity"
 	"judge/api/internal/contests"
 	"judge/api/internal/folders"
 	"judge/api/internal/images"
@@ -45,6 +46,7 @@ type handlerDependencies struct {
 	Tags                 *tags.Store
 	Operators            map[string]bool
 	Moderation           *moderation.Store
+	Capacity             *capacity.Store
 	Store                *problems.Store
 	Profiles             *profiles.Store
 	Verifier             TokenVerifier
@@ -299,7 +301,7 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 	}
 	// The operator's Discord commands, which the public documentation leaves out. The handler sets its own deadline.
 	if d.Moderation != nil && len(d.DiscordPublicKey) == ed25519.PublicKeySize && d.DiscordGuild != "" && d.DiscordUser != "" {
-		discord := discordHandler{Moderation: d.Moderation, Key: d.DiscordPublicKey, Guild: d.DiscordGuild, User: d.DiscordUser}
+		discord := discordHandler{Moderation: d.Moderation, Capacity: d.Capacity, Key: d.DiscordPublicKey, Guild: d.DiscordGuild, User: d.DiscordUser}
 		mux.HandleFunc("POST /discord/interactions", discord.interactions)
 	}
 	registerDocumentation(mux, docs)

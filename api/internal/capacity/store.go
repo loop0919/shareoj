@@ -318,6 +318,12 @@ func (s *Store) Clear(ctx context.Context, contestID string) (c Contest, previou
 	return c, previous, nil
 }
 
+// Status reads what the judge bridge last recorded about the pool.
+func (s *Store) Status(ctx context.Context) (PoolStatus, error) {
+	status, _, err := poolStatus(ctx, s.Pool)
+	return status, err
+}
+
 // List returns the unfinished contests in start order, at most ten, and how many more there are. Contests without a
 // plan appear only within 30 days of their start.
 func (s *Store) List(ctx context.Context) (contests []Contest, more int, status PoolStatus, err error) {

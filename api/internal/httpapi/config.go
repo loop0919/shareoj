@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"judge/api/internal/accounts"
+	"judge/api/internal/capacity"
 	"judge/api/internal/contests"
 	"judge/api/internal/database"
 	"judge/api/internal/folders"
@@ -122,6 +123,7 @@ func configuredStorage(getenv func(string) string, auth AuthConfig, region strin
 		private.Tags = &tags.Store{Pool: pool}
 		private.Submissions = &submissions.Store{Pool: pool}
 		private.Moderation = &moderation.Store{Pool: pool, Operators: private.Operators}
+		private.Capacity = &capacity.Store{Pool: pool}
 		auth.Registrations = database.RegistrationQuota{Pool: pool}
 		private.JudgeImage = getenv("JUDGE_CPP_IMAGE")
 		private.JudgeRuntime = getenv("JUDGE_RUNTIME")
