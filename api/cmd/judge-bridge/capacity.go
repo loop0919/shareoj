@@ -163,13 +163,16 @@ func (c *capacity) execute(ctx context.Context, p plan, now time.Time) error {
 	}); err != nil {
 		return err
 	}
+	// A host that cannot start keeps none of the others from starting.
+	var startErr error
 	for _, id := range p.Starts {
 		err := c.fleet.Start(ctx, id)
 		if errors.Is(err, errRetry) {
 			continue
 		}
 		if err != nil {
-			return err
+			startErr = errors.Join(startErr, err)
+			continue
 		}
 		observe("capacity_start", "", "", "", "", "instanceId", id)
 	}
@@ -190,11 +193,12 @@ func (c *capacity) execute(ctx context.Context, p plan, now time.Time) error {
 	for _, id := range p.Slow {
 		observe("failure", "platform", "capacity_start_timeout", "", "", "instanceId", id)
 	}
-	if tagErr != nil {
-		return tagErr
+	if err := errors.Join(startErr, tagErr); err != nil {
+		return err
 	}
-	// Release last, so a tick that failed to bring hosts up or to tag them takes none away. The expired hold stops a worker that
-	// does not read the release mark once it is idle; clearing the plan hold keeps the host from being released again.
+	// Release last, so a tick that failed to bring hosts up or to tag them takes none away. The expired hold stops a
+	// worker that does not read the release mark once it is idle; clearing the plan hold keeps the host from being
+	// released again.
 	if p.Release != "" {
 		at := stamp(now)
 		if err := c.fleet.Tag(ctx, []string{p.Release}, map[string]string{holdTag: at, planHoldTag: "", releaseTag: at}); err != nil {

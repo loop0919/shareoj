@@ -323,6 +323,22 @@ func TestExecuteHoldsBeforeStartingAndRetriesStateChanges(t *testing.T) {
 	}
 }
 
+func TestExecuteGoesOnPastAFailedStart(t *testing.T) {
+	fleet := &fakeFleet{start: map[string]error{"i-a": errors.New("InsufficientInstanceCapacity"), "i-c": errors.New("Unsupported")}}
+	c := capacity{fleet: fleet}
+	until := poolNow.Add(time.Hour)
+	p := plan{PlanHolds: map[string]time.Time{"i-b": until}, Keeps: []string{"i-b"}, Starts: []string{"i-a", "i-b", "i-c"}, Release: "i-e"}
+	err := c.execute(context.Background(), p, poolNow)
+	if err == nil || !strings.Contains(err.Error(), "InsufficientInstanceCapacity") || !strings.Contains(err.Error(), "Unsupported") {
+		t.Fatalf("every failed start must be reported: %v", err)
+	}
+	// The other hosts start and get their tags; a tick that failed to bring a host up releases none.
+	want := []string{"start i-a", "start i-b", "start i-c", "tag i-b JudgeRelease=", "tag i-b JudgePlanHoldUntil=" + until.Format(time.RFC3339)}
+	if !reflect.DeepEqual(fleet.calls, want) {
+		t.Fatalf("calls %v, want %v", fleet.calls, want)
+	}
+}
+
 func TestExecuteStartsHostsWhenTheNewTagsFail(t *testing.T) {
 	// The keys added with plans may not be writable yet, as when IAM lags the first apply.
 	until := poolNow.Add(time.Hour)
