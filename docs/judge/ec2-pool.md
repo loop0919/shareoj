@@ -97,7 +97,7 @@ burstは自分で電源を切る。
 
 | 記録 | 条件 |
 | --- | --- |
-| `release_stop` | `JudgeRelease`の時刻が台（OS）の起動以降で、`JudgeMaintenanceHoldUntil`を過ぎている。暇になるのは待たない |
+| `release_stop` | `JudgeRelease`の時刻が台（OS）の起動以降で、`JudgeMaintenanceHoldUntil`を60秒以上過ぎている。暇になるのは待たない |
 | `idle_stop` | 10分以上提出を受け取らず、`JudgeHoldUntil`と`JudgeMaintenanceHoldUntil`の遅いほうを60秒以上過ぎている |
 
 - 採点中の提出は最後まで採点する。受け取りの長いポーリング（最長20秒）の最中に受け取った提出も、採点してから止まる。

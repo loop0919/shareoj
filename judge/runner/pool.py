@@ -105,7 +105,8 @@ class IdleStop:
         self.next_check = now + CHECK_SECONDS
         try:
             tags = self.read_tags()
-            hold = max(parse_hold(tags.get(key)) for key in HOLD_TAGS)
+            holds = {key: parse_hold(tags.get(key)) for key in HOLD_TAGS}
+            hold = max(holds.values())
             # An empty mark means the bridge wants the host again.
             release = parse_hold(tags.get(RELEASE_TAG) or None)
         except Exception:
@@ -115,7 +116,7 @@ class IdleStop:
                 telemetry.emit('failure', category='platform', reason='pool_hold_unavailable')
             return False
         wall = self.wall()
-        if release >= self.booted and wall >= parse_hold(tags.get('JudgeMaintenanceHoldUntil')):
+        if release >= self.booted and wall >= holds['JudgeMaintenanceHoldUntil'] + GRACE_SECONDS:
             self.reason = 'release_stop'
             return True
         if now - self.idle_since >= IDLE_SECONDS and wall >= hold + GRACE_SECONDS:

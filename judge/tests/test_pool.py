@@ -98,6 +98,17 @@ class IdleStopTests(unittest.TestCase):
         self.assertTrue(stopper.due())
         self.assertEqual(stopper.reason, 'release_stop')
 
+    def test_release_waits_a_minute_past_the_maintenance_hold(self):
+        # A maintenance hold extended just before it lapsed may take a moment to reach instance metadata.
+        stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=None, JudgeMaintenanceHoldUntil=iso(self.clock.wall - 30),
+                         JudgeRelease=iso(self.clock.wall))
+        self.assertFalse(stopper.due())
+        self.clock.advance(pool.CHECK_SECONDS)
+        self.tags['JudgeMaintenanceHoldUntil'] = iso(self.clock.wall - 90)
+        self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'release_stop')
+
     def test_release_after_boot_but_before_the_worker_started_stops(self):
         # Written while the host booted, or before the worker restarted: the bridge will not write it again.
         stopper = self.stopper()
