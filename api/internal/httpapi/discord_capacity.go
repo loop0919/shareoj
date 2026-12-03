@@ -117,6 +117,8 @@ func (h discordHandler) capacityClear(ctx context.Context, raw string) string {
 		return reply + fmt.Sprintf("参加登録 %d人なので、自動で最初の3時間を%d台にします。", c.Participants, status.DefaultHosts)
 	case capacity.AutoFew:
 		return reply + fmt.Sprintf("参加登録が%d人未満なので、台を増やしません。", status.MinParticipants)
+	case capacity.AutoOver:
+		return reply + "最初の3時間を過ぎているので、自動では台を増やしません。"
 	}
 	return reply + "8時間の制限に当たるので、台を増やしません。"
 }
@@ -167,6 +169,8 @@ func capacityLine(c capacity.Contest, status capacity.PoolStatus) string {
 		setting = fmt.Sprintf("設定なし（自動：%d台、最初の3時間）", status.DefaultHosts)
 	case c.Auto == capacity.AutoFew:
 		setting = fmt.Sprintf("設定なし（参加登録が%d人未満なので増やさない）", status.MinParticipants)
+	case c.Auto == capacity.AutoOver:
+		setting = "設定なし（最初の3時間を過ぎたので増やさない）"
 	default:
 		setting = "設定なし（8時間の制限で増やさない）"
 	}

@@ -114,6 +114,22 @@ func TestCapacityClearSaysTheAutomaticRule(t *testing.T) {
 	d.say(capacityClear(newYearContest), 4, "`年越し` の設定を消しました（前は「4台で一定」）。参加登録 6人なので、自動で最初の3時間を3台にします。")
 }
 
+func TestCapacityClearAndListAfterTheFirstThreeHours(t *testing.T) {
+	f, d := capacityFixture(t, 0)
+	start := time.Now().Add(-4 * time.Hour).Truncate(time.Minute)
+	end := start.Add(4 * 24 * time.Hour)
+	addCapacityContest(f, secondContest, "二日目", start.Format(time.RFC3339), end.Format(time.RFC3339), 6)
+	addCapacityContest(f, endedContest, "終了", "2000-01-01T00:00:00Z", "2000-01-02T00:00:00Z", 6)
+	f.exec(`INSERT INTO contest_capacity_plans(contest_id,max_hosts) VALUES ($1,4),($2,3)`, secondContest, endedContest)
+	d.say(capacityClear(secondContest), 4, "`二日目` の設定を消しました（前は「4台で一定」）。最初の3時間を過ぎているので、自動では台を増やしません。")
+	d.say(capacityClear(endedContest), 4, "`終了` の設定を消しました（前は「3台で一定」）。最初の3時間を過ぎているので、自動では台を増やしません。")
+	want := strings.Join([]string{
+		fmt.Sprintf("- `二日目` %s〜%s　参加登録 6人　設定なし（最初の3時間を過ぎたので増やさない）", discordWhen(start), discordWhen(end)),
+		"いま採点できる台: 3台 / 全5台（目標 3台）",
+	}, "\n")
+	d.say(capacityCommand("list"), 4, want)
+}
+
 func TestCapacityListReplies(t *testing.T) {
 	f, d := capacityFixture(t, 2)
 	now := time.Now().Truncate(time.Minute)

@@ -200,6 +200,12 @@ func TestClearReturnsToTheAutomaticRule(t *testing.T) {
 	if err != nil || previous != nil || c.Auto != AutoFew {
 		t.Fatalf("clear small: %+v, %v, %v", c, previous, err)
 	}
+	// An ended contest starts nothing, whatever its participants.
+	s.exec(`INSERT INTO contest_capacity_plans(contest_id,max_hosts) VALUES ($1,2)`, ended)
+	c, previous, err = s.store.Clear(s.ctx, ended)
+	if err != nil || previous == nil || c.Auto != AutoOver || c.Target != 0 {
+		t.Fatalf("clear ended: %+v, %v, %v", c, previous, err)
+	}
 }
 
 func TestListShowsUnfinishedContestsInStartOrder(t *testing.T) {
@@ -243,12 +249,45 @@ func TestListShowsRunningContestsThatStartedLongAgo(t *testing.T) {
 	for _, c := range list {
 		got[c.Title] = c
 	}
-	if o, ok := got["Old"]; !ok || o.Plan != nil || o.Auto != AutoOn || o.Target != 0 {
+	// It started more than 48 hours ago, so the automatic rule no longer reads it: its first 3 hours are long over.
+	if o, ok := got["Old"]; !ok || o.Plan != nil || o.Auto != AutoOver || o.Target != 0 {
 		t.Fatalf("old %+v, %v", o, ok)
 	}
 	if o, ok := got["Old few"]; !ok || o.Auto != AutoFew || o.Target != 0 {
 		t.Fatalf("old few %+v, %v", o, ok)
 	}
+}
+
+func TestListSaysWhenTheAutomaticWindowHasClosed(t *testing.T) {
+	s := newStoreTest(t)
+	s.contest("00000000-0000-4000-8000-000000000401", "Day two", "-4 hours", "2 days", 8)
+	s.contest("00000000-0000-4000-8000-000000000402", "Just over", "-3 hours -16 minutes", "2 days", 8)
+	got := s.listed()
+	for _, title := range []string{"Day two", "Just over"} {
+		if c, ok := got[title]; !ok || c.Auto != AutoOver || c.Target != 0 {
+			t.Errorf("%s %+v, %v", title, c, ok)
+		}
+	}
+	// The window closes 15 minutes after the first 3 hours. A store of its own, as the two above use up the budget.
+	s = newStoreTest(t)
+	s.contest("00000000-0000-4000-8000-000000000403", "Last minute", "-3 hours -14 minutes", "2 days", 8)
+	if c, ok := s.listed()["Last minute"]; !ok || c.Auto != AutoOn || c.Target != 3 {
+		t.Errorf("last minute %+v, %v", c, ok)
+	}
+}
+
+// listed is the list by title.
+func (s storeTest) listed() map[string]Contest {
+	s.t.Helper()
+	list, _, _, err := s.store.List(s.ctx)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	got := map[string]Contest{}
+	for _, c := range list {
+		got[c.Title] = c
+	}
+	return got
 }
 
 func TestListCapsAtTen(t *testing.T) {

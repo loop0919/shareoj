@@ -32,6 +32,7 @@ const (
 	AutoOn     Auto = iota // hosts are wanted around the start
 	AutoFew                // too few participants
 	AutoCapped             // the daily budget is used up
+	AutoOver               // the automatic window has closed
 )
 
 const (
@@ -176,6 +177,7 @@ func view(ctx context.Context, q queryer, st PoolStatus, extra string) ([]Contes
 	}
 	for i := range contests {
 		c := &contests[i]
+		auto := AutoWindow(c.StartsAt, c.EndsAt)
 		switch {
 		case c.Plan != nil:
 			if PlanWindow(c.StartsAt, c.EndsAt).Open(now) {
@@ -183,10 +185,13 @@ func view(ctx context.Context, q queryer, st PoolStatus, extra string) ([]Contes
 			}
 		case c.Participants < st.MinParticipants:
 			c.Auto = AutoFew
+		case !now.Before(auto.Closes):
+			// Past its first hours, or ended; this also covers contests that started too long ago to be candidates.
+			c.Auto = AutoOver
 		case capped[i]:
 			c.Auto = AutoCapped
 		default:
-			if AutoWindow(c.StartsAt, c.EndsAt).Open(now) {
+			if auto.Open(now) {
 				c.Target = st.DefaultHosts
 			}
 		}
