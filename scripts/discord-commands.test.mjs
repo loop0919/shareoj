@@ -12,7 +12,7 @@ function output() {
   return { lines, log: { log: line => lines.push(String(line)), error: line => lines.push(String(line)) } }
 }
 
-test('puts the two commands in the server', async () => {
+test('puts the commands in the server', async () => {
   const calls = []
   const fetch = async (url, init) => {
     calls.push({ url, init })
@@ -30,8 +30,16 @@ test('puts the two commands in the server', async () => {
       { type: 3, name: 'target', description: 'ユーザーIDか、公開物のURL', required: true }] },
     { name: 'unban', description: '停止を取り消す', options: [
       { type: 4, name: 'number', description: '停止の番号', required: true, min_value: 1 }] },
+    { name: 'capacity', description: '採点台の台数を決める', options: [
+      { type: 1, name: 'set', description: 'コンテストの台数を設定する', options: [
+        { type: 3, name: 'contest', description: 'コンテストのURLかID', required: true },
+        { type: 4, name: 'max', description: '台数。min があれば始めの台数', required: true, min_value: 1, max_value: 7 },
+        { type: 4, name: 'min', description: '負荷が下がったときの最小の台数', required: false, min_value: 1, max_value: 7 }] },
+      { type: 1, name: 'clear', description: '設定を消して自動に戻す', options: [
+        { type: 3, name: 'contest', description: 'コンテストのURLかID', required: true }] },
+      { type: 1, name: 'list', description: '終わっていないコンテストの設定を見る' }] },
   ])
-  assert.deepEqual(lines, ['Registered /ban, /unban'])
+  assert.deepEqual(lines, ['Registered /ban, /unban, /capacity'])
 })
 
 for (const name of Object.keys(env)) {

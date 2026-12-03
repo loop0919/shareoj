@@ -267,7 +267,7 @@ func (b Burst) Message(siteURL string) string {
 		if i >= maxItems {
 			break
 		}
-		fmt.Fprintf(&out, "\n- %s <%s>", quoteTitle(it.Title), itemURL(siteURL, it))
+		fmt.Fprintf(&out, "\n- %s <%s>", QuoteTitle(it.Title), itemURL(siteURL, it))
 	}
 	// The command names the newest item, which finds its owner under any later handle, and is code to copy as it is.
 	if len(b.Items) > 0 {
@@ -289,9 +289,9 @@ func itemURL(siteURL string, it Published) string {
 	return siteURL + itemPaths[it.Kind] + it.ID
 }
 
-// quoteTitle makes a user's title safe to show: inside an inline code span Discord renders no mention, link or
+// QuoteTitle makes a user's title safe to show: inside an inline code span Discord renders no mention, link or
 // markdown, so the title must not contain a backtick or a line break to end the span early.
-func quoteTitle(title string) string {
+func QuoteTitle(title string) string {
 	runes := []rune(strings.Map(func(r rune) rune {
 		switch {
 		case r == '`':

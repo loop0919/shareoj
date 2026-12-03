@@ -27,34 +27,92 @@ EC2の台は`infra/judge/ec2.tf`で作る。
 | --- | --- | --- |
 | `JudgePool` | Terraform | bridgeと配布ツールが対象にする台の目印 |
 | `JudgeRole` | Terraform | `primary`または`burst` |
-| `JudgeHoldUntil` | bridge | コンテストや滞留のために台を動かしておく期限 |
+| `JudgeHoldUntil` | bridge | コンテストや滞留のために台を動かしておく期限。台を手放すときは今の時刻にする |
+| `JudgePlanHoldUntil` | bridge | 設定のあるコンテストのために台を動かしておく期限。これが今より後の台だけを手放す。手放すときに空にする |
+| `JudgeRelease` | bridge | 手放しの印。値は付けた時刻。再び要る台になると空にする |
 | `JudgeMaintenanceHoldUntil` | `judge/rollout.py` | 配布中に台を動かしておく期限。`rolling`では6時間 |
 | `JudgeInstalledDigest` | `judge/rollout.py` | 検証を通って導入されたruntime digest。`rolling`では起動した台から順に付け替える。`rolling-revert`は準備したburstから外し、その台を止める。`reimage`のある`rolling`は、最初のburstのタグが公開中のdigestでなければ差し替えを拒み、差し替えの直前にそのタグを外す。`reimage-restore`と`rolling-revert`は元のボリュームへ戻した後に旧digestを付ける |
 
-Terraformは最後の3つを`ignore_tags`で無視し、applyで消さない。
+Terraformは`JudgeHoldUntil`から下の5つを`ignore_tags`で無視し、applyで消さない。
 採点台と専用VPCには`Component=judge-worker`タグも付き、GitHubの配布ロールはこれらを参照しかできない。
 
 ## 台数制御の動き
 
 bridgeは毎分のEventBridge実行のたびに、あるべき稼働状態を計算する。
 提出ごとの即時dispatchと`deployment-status`の呼び出しでは、EC2を操作しない。
+判断の経緯は[ADR 0052](../adr/0052-choose-contest-capacity-from-discord.md)にある。
+
+### 目標の台数
+
+台数は、採点できる台（primaryを含む）の数で数える。
+毎分、コンテストごとに目標を決め、その最大を全体の目標にする。
+どのコンテストの期間にも入っていなければ、目標はprimaryの1台である。
+
+| コンテスト | 期間 | 目標 |
+| --- | --- | --- |
+| 設定なし、参加登録が`burst_min_participants`人（既定5人）以上、隠していない | 開始30分前から`min(終了, 開始+3時間)+15分`まで | `contest_default_hosts`（既定3台） |
+| 「x台で一定」 | 開始30分前から終了の15分後まで | x |
+| 「x台から始めて最小y台」 | 開始30分前から開始30分後まで | x |
+| 同上 | 開始30分後から終了の15分後まで | `clamp(直近30分の負荷の最大 + 1, y, x)` |
+
+- 設定は、運営者がDiscordの`/capacity`で決める（[手順](../moderation.md#採点台の台数)）。設定のあるコンテストは、参加登録の人数を見ない。隠したコンテストは、設定があっても台を増やさない。
+- 設定のないコンテストの期間は、合計で24時間に8時間までとし、超えた分は`capacity_capped`を記録して起動しない。設定のあるコンテストは、この計算に入れない。
+- 負荷は、isolateのランタイムで終わっていない、新しい提出（リジャッジと作問中の実行を除く）とコード実行の数である。送り出し前、SQS、採点中を含む。bridgeが毎分`judge_load_samples`に1件記録し、1日より古い記録を消す。
+- 負荷を記録できなかった回は、`capacity_load_unavailable`を記録し、設定のあるコンテストをxにする。
+- 設定を読めなかった回は、`capacity_failed`になり、台を操作しない。「設定なし」として扱うと、設定のために動いている台をすべて手放すからである。
+- 全体の目標が変わると、`capacity_target`を記録する。
+
+### 起動
+
 burstを起動するのは次の場合である。
 
-- **コンテスト**：参加登録が`burst_min_participants`人（既定5人）以上のコンテストについて、開始30分前から`min(終了, 開始+3時間)+15分`まで、全burstを動かす。対象期間の合計は24時間で8時間までとし、超えた分は`capacity_capped`を記録して起動しない。
+- **目標**：目標からprimaryの1台を引いた数のburstを動かす。primaryが止まっていれば、その分もburstで埋める。足りない分はまとめて起動する。
 - **primaryの停止**：primaryが止まっていて採点待ちがあれば、burstを1台、30分の保持期限で起動する。
 - **採点待ちの滞留**：SQSへ送った提出が2分以上受け取られていなければ、burstをもう1台、30分の保持期限で起動する。
 
-bridgeは保持期限を延ばすだけで、短くすることはない。
+動かすburstは、動いている台、止まっていてdigestの合う台の順に、それぞれ名前の順で選ぶ。
+目標のために動かす台の`JudgeHoldUntil`は、そのコンテストの期間の終わりまで延ばす。
+設定のあるコンテストのための台は、`JudgePlanHoldUntil`にも同じ期限を書く。
+bridgeが保持期限を縮めるのは、台を手放すときだけである。
 起動するのは`JudgeInstalledDigest`がbridgeの`JUDGE_RUNTIME_DIGEST`と一致する台に限る。
 一致しない台を起動すると受け取った提出をすべてJEにしてしまうので、`capacity_stale_instance`を記録して起動しない。
 停止処理中の台は、次の実行で起動し直す。
 
+### 手放す
+
+設定のあるコンテストのために動いている台が要らなくなると、bridgeはその台を手放す。
+目標が下がったとき、設定を消したとき、コンテストが隠されたとき、終了が早まって期間が縮んだときである。
+
+- 手放すのは、動いていて、`JudgePlanHoldUntil`が今より後の台だけである。1分に1台まで、名前の最後のburstから手放す。
+- bridgeは1回のタグ付けで、`JudgeHoldUntil`と`JudgeRelease`を今の時刻にし、`JudgePlanHoldUntil`を空にする。`capacity_release`を記録する。
+- 手放すのは毎分の処理の最後である。その前の起動やタグ付けに失敗した回は、手放さない。
+- 再び要る台になったら、保持期限を延ばし、止まっていれば起動してから、`JudgeRelease`を空にする。`JudgeRelease`と`JudgePlanHoldUntil`を書けなくても、台は起動する。
+- 設定どおりに期間が終わったコンテストの台は、手放さない。`JudgePlanHoldUntil`と`JudgeHoldUntil`が期間の終わりで切れ、`idle_stop`の規則で止まる。
+- 自動の規則と予備の起動で動いた台も、手放さない。
+
+### burstの停止
+
 burstは自分で電源を切る。
-10分以上提出を受け取らず、`JudgeHoldUntil`と`JudgeMaintenanceHoldUntil`の遅いほうを60秒以上過ぎたら、採点と採点の間で`idle_stop`を記録して停止する。
-タグをIMDSから読めない場合や値が不正な場合は停止せず、1時間に1回`pool_hold_unavailable`を記録する。
+ワーカーは60秒ごとに、IMDSから`JudgeHoldUntil`、`JudgeMaintenanceHoldUntil`、`JudgeRelease`を読み、次のどちらかに当たれば、採点と採点の間で記録を残して停止する。
+
+| 記録 | 条件 |
+| --- | --- |
+| `release_stop` | `JudgeRelease`の時刻が台（OS）の起動以降で、`JudgeMaintenanceHoldUntil`を60秒以上過ぎている。暇になるのは待たない |
+| `idle_stop` | 10分以上提出を受け取らず、`JudgeHoldUntil`と`JudgeMaintenanceHoldUntil`の遅いほうを60秒以上過ぎている |
+
+- 採点中の提出は最後まで採点する。受け取りの長いポーリング（最長20秒）の最中に受け取った提出も、採点してから止まる。
+- 台（OS）の起動より前に付いた`JudgeRelease`は無視する。手放して止まった台を、あとで配布ツールや手で起動しても、`idle_stop`の規則でだけ止まる。台の起動中やワーカーの再起動の前に付いた印は無視しない。起動の時刻は`/proc/stat`の`btime`で、読めなければワーカーの起動の時刻を使う。
+- 配布ツールの保持期限の間は、`JudgeRelease`があっても止まらない。
+- タグをIMDSから読めない場合や値が不正な場合は停止せず、1時間に1回`pool_hold_unavailable`を記録する。
+- `JudgeRelease`を読まない旧ワーカーも、`JudgeHoldUntil`が今の時刻になるので、`idle_stop`の規則で止まる。
+
 primaryは自分では停止しない。
 
+### 採点できる台の数
+
 毎分の実行は、採点できる台の数（`running`で、`JudgeInstalledDigest`がbridgeのdigestと一致する台）をDBの`judge_pool_status`にも保存する。
+同じ行に、プールの台数、全体の目標、`burst_min_participants`、`contest_default_hosts`も保存する。
+APIはこれを読んで、`/capacity`の返事を作る。
 送り出しは、新しい提出でない採点（コード実行、作問中の実行、リジャッジ）を、送り出し済みで終わっていない採点が`max(2, 採点できる台数 − 1)`件より少ないときだけ送る。
 3台までは2件、5台では4件である。
 提出でない採点だけで全台を埋めないので、新しい提出が来たとき、少なくとも1台はそれらを抱えていない。
@@ -273,9 +331,22 @@ burstは停止中に何も送らないのが正常なので、欠測を正常と
 | `capacity_failed` | bridgeがEC2の操作またはDBの読み取りに失敗した | bridgeのログ、EC2 APIのエラー、容量不足 |
 | `capacity_stale_instance` | 起動したい台の導入済みdigestが古い | その台を含めた配布のやり直し。ルートボリュームの差し替えで台を止めている間は[想定どおり](deployment-checks.md#想定どおりの通知)である |
 | `capacity_start_timeout` | 起動を指示した台が5分たっても`running`にならない | EC2コンソールの状態遷移理由 |
+| `capacity_load_unavailable` | bridgeが負荷を記録できなかった。設定のあるコンテストは、その回は始めの台数（x）になる | bridgeのログ、DBのマイグレーション（055）が入っているか |
 | `pool_hold_unavailable` | burstが保持期限のタグを読めない | IMDSの設定、nftables、タグの値 |
 | `request_release_failed` | 停止時に処理中の提出をキューへ戻せなかった | SQSへの接続。提出は35分後に再配信される |
 | `pool_status_unavailable` | 送り出しが、採点できる台数（`judge_pool_status`）を読めなかった。新しい提出でない採点の枠は2件に戻る | DBのマイグレーション（054）が入っているか、bridgeのDB接続 |
+
+台数の動きは、次の`event`で追える。
+どれも`category`を持たず、アラームは鳴らない。
+
+| `event` | 出すもの | 意味 |
+| --- | --- | --- |
+| `capacity_target` | bridge | 全体の目標が変わった。`target`（目標の台数）、`peak`（直近30分の負荷の最大。読めなければ`-1`）、`contestIds`（期間に入っている設定のあるコンテスト）を持つ。新しいbridgeの最初の回にも出る |
+| `capacity_start` | bridge | burstを起動した（`instanceId`） |
+| `capacity_release` | bridge | burstを手放した（`instanceId`） |
+| `capacity_capped` | bridge | 8時間の制限で、自動の規則の期間を起動しなかった。その期間の間は毎分出る |
+| `release_stop` | burstのワーカー | 手放しの印で停止する |
+| `idle_stop` | burstのワーカー | 暇になり、保持期限を過ぎたので停止する |
 
 ## ディスクを広げる
 
@@ -316,9 +387,11 @@ EBSは台を動かしたまま広げられるが、小さくはできない。
 
 ## 費用
 
-月額はAWSの公開料金（東京）で約33 USDと見込む。
-primaryのSavings Plans約12.5 USD、ディスク（gp3で34 GiB × 5台）約16.3 USD、burst 4台の稼働（毎週4時間）約4.0 USD、burstのアラーム2つ約0.2 USDの合計である。
+月額はAWSの公開料金（東京）で約31 USDと見込む。
+primaryのSavings Plans約12.5 USD、ディスク（gp3で34 GiB × 5台）約16.3 USD、burst 2台の稼働（設定のないコンテストで毎週4時間）約2.0 USD、burstのアラーム2つ約0.2 USDの合計である。
+`/capacity`で台数を設定したコンテストの稼働は、これとは別にかかる。目安は[ADR 0052](../adr/0052-choose-contest-capacity-from-discord.md#費用)にある。
 停止中の台もディスク代はかかる。
+設定のないコンテストで起動するburstは、ADR 0052で4台から2台に減らした。それまでは、burstの稼働が約4.0 USDで、合計約33 USDだった。
 台は2026-12-03に3台から5台へ増やした（[ADR 0051](../adr/0051-size-pool-and-api-for-150-people.md)）。
 それまでは、ディスクが34 GiB × 3台で約9.8 USD、合計約24 USDだった。
 ディスクは2026-12-01に、`reimage`を付けた`rolling`で60 GiBから34 GiBへ移した（[ADR 0050](../adr/0050-keep-one-runtime-tree-and-reimage-hosts.md)）。

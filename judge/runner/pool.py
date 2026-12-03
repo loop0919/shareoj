@@ -10,6 +10,9 @@ import telemetry
 
 # The bridge extends JudgeHoldUntil for contests; rollout owns the maintenance hold.
 HOLD_TAGS = ('JudgeHoldUntil', 'JudgeMaintenanceHoldUntil')
+# The bridge sets JudgeRelease to a time when it no longer wants this burst, and to '' to take it back.
+RELEASE_TAG = 'JudgeRelease'
+TAGS = HOLD_TAGS + (RELEASE_TAG,)
 IDLE_SECONDS = 600
 # A hold extended just before it lapsed may take a moment to reach instance metadata.
 GRACE_SECONDS = 60
@@ -55,12 +58,30 @@ def parse_hold(value):
     return moment.timestamp()
 
 
+def boot_time(path='/proc/stat'):
+    """The wall-clock time the OS booted, from the btime line, or None when it cannot be read."""
+    try:
+        with open(path) as stat:
+            for line in stat:
+                if line.startswith('btime '):
+                    return float(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 class IdleStop:
-    def __init__(self, read_tags, monotonic=time.monotonic, wall=time.time):
+    def __init__(self, read_tags, monotonic=time.monotonic, wall=time.time, booted=boot_time):
         self.read_tags = read_tags
         self.monotonic = monotonic
         self.wall = wall
         self.idle_since = monotonic()
+        # A mark older than this boot is left over from the host's previous run: the bridge clears it when it starts
+        # the host again, but tags reach IMDS late. A mark written while the host booted, or before the worker
+        # restarted, still counts, as the bridge does not write it again.
+        boot = booted()
+        self.booted = wall() if boot is None else boot
+        self.reason = 'idle_stop'
         self.next_check = 0.0
         self.next_failure_report = 0.0
 
@@ -72,28 +93,39 @@ class IdleStop:
         if role != 'burst':
             raise ValueError('unknown pool role')
         endpoint = metadata_endpoint()
-        return cls(lambda: instance_tags(endpoint, HOLD_TAGS))
+        return cls(lambda: instance_tags(endpoint, TAGS))
 
     def touch(self):
         self.idle_since = self.monotonic()
 
     def due(self):
         now = self.monotonic()
-        if now - self.idle_since < IDLE_SECONDS or now < self.next_check:
+        if now < self.next_check:
             return False
         self.next_check = now + CHECK_SECONDS
         try:
-            hold = max(parse_hold(value) for value in self.read_tags().values())
+            tags = self.read_tags()
+            holds = {key: parse_hold(tags.get(key)) for key in HOLD_TAGS}
+            hold = max(holds.values())
+            # An empty mark means the bridge wants the host again.
+            release = parse_hold(tags.get(RELEASE_TAG) or None)
         except Exception:
             # Unknown holds keep the host running; a stuck host costs less than a missed contest.
             if now >= self.next_failure_report:
                 self.next_failure_report = now + FAILURE_REPORT_SECONDS
                 telemetry.emit('failure', category='platform', reason='pool_hold_unavailable')
             return False
-        return self.wall() >= hold + GRACE_SECONDS
+        wall = self.wall()
+        if release >= self.booted and wall >= holds['JudgeMaintenanceHoldUntil'] + GRACE_SECONDS:
+            self.reason = 'release_stop'
+            return True
+        if now - self.idle_since >= IDLE_SECONDS and wall >= hold + GRACE_SECONDS:
+            self.reason = 'idle_stop'
+            return True
+        return False
 
     def stop(self):
-        telemetry.emit('idle_stop')
+        telemetry.emit(self.reason)
         # Let the log agent ship the final events before the host goes away.
         time.sleep(10)
         subprocess.run(['systemctl', 'poweroff', '--no-block'], check=True)

@@ -21,12 +21,12 @@ resource "aws_iam_role_policy" "bridge" {
       { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = [aws_sqs_queue.queue["requests"].arn, aws_sqs_queue.queue["requests-b"].arn] },
       { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.queue["results"].arn },
       { Effect = "Allow", Action = ["ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses"], Resource = "*" },
-      # Capacity: start pool hosts and extend their contest hold; never stop, terminate or relabel them.
+      # Capacity: start pool hosts and set hold deadlines and release marks; never stop, terminate or rename them.
       { Effect = "Allow", Action = ["ec2:DescribeInstances"], Resource = "*" },
       { Effect = "Allow", Action = ["ec2:StartInstances"], Resource = "arn:aws:ec2:${var.aws_region}:*:instance/*", Condition = { StringEquals = { "aws:ResourceTag/JudgePool" = local.name } } },
       {
         Effect    = "Allow", Action = ["ec2:CreateTags"], Resource = "arn:aws:ec2:${var.aws_region}:*:instance/*",
-        Condition = { StringEquals = { "aws:ResourceTag/JudgePool" = local.name }, "ForAllValues:StringEquals" = { "aws:TagKeys" = ["JudgeHoldUntil"] } }
+        Condition = { StringEquals = { "aws:ResourceTag/JudgePool" = local.name }, "ForAllValues:StringEquals" = { "aws:TagKeys" = ["JudgeHoldUntil", "JudgePlanHoldUntil", "JudgeRelease"] } }
       }
     ]
   })
@@ -73,6 +73,7 @@ resource "aws_lambda_function" "bridge" {
       JUDGE_CAPACITY_ENABLED        = tostring(var.capacity_enabled)
       JUDGE_POOL                    = local.name
       JUDGE_BURST_MIN_PARTICIPANTS  = tostring(var.burst_min_participants)
+      JUDGE_CONTEST_DEFAULT_HOSTS   = tostring(var.contest_default_hosts)
 
       PUBLICATION_ALERT_FUNCTION        = aws_lambda_function.notify.function_name
       PUBLICATION_ALERT_ACCOUNT_COUNT   = tostring(var.publication_alert_account_count)
@@ -83,6 +84,10 @@ resource "aws_lambda_function" "bridge" {
     }
   }
   lifecycle {
+    precondition {
+      condition     = var.contest_default_hosts <= var.burst_worker_count + 1
+      error_message = "contest_default_hosts cannot exceed the pool (burst_worker_count + 1 primary)."
+    }
     precondition {
       condition     = !var.enabled || var.runtime_digest != ""
       error_message = "Install and smoke-test the runtime before enabling dispatch."

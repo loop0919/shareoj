@@ -17,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
+	capacityplan "judge/api/internal/capacity"
 	"judge/api/internal/database"
 	"judge/api/internal/moderation"
 )
@@ -39,7 +40,11 @@ func main() {
 		if err != nil || minimum < 1 || os.Getenv("JUDGE_POOL") == "" {
 			panic("capacity configuration invalid")
 		}
-		b.capacity = &capacity{fleet: ec2Fleet{client: ec2.NewFromConfig(sdk), pool: os.Getenv("JUDGE_POOL")}, minParticipants: minimum}
+		defaultHosts, ok := contestDefaultHosts(os.Getenv("JUDGE_CONTEST_DEFAULT_HOSTS"))
+		if !ok {
+			panic("capacity configuration invalid")
+		}
+		b.capacity = &capacity{fleet: ec2Fleet{client: ec2.NewFromConfig(sdk), pool: os.Getenv("JUDGE_POOL")}, minParticipants: minimum, defaultHosts: defaultHosts}
 	}
 	if function := os.Getenv("PUBLICATION_ALERT_FUNCTION"); function != "" {
 		minutes := func(name string) time.Duration { return time.Duration(envCount(name)) * time.Minute }
@@ -49,4 +54,14 @@ func main() {
 		b.siteURL = strings.TrimRight(os.Getenv("PUBLIC_SITE_URL"), "/")
 	}
 	lambda.Start(b.handle)
+}
+
+// contestDefaultHosts reads how many hosts the automatic rule wants. Unset, it is the default of infra/judge, so a
+// bridge configured before the setting existed still starts hosts; set, it must be a count the pool can hold.
+func contestDefaultHosts(raw string) (int, bool) {
+	if raw == "" {
+		return capacityplan.DefaultHosts, true
+	}
+	n, err := strconv.Atoi(raw)
+	return n, err == nil && n >= 1 && n <= capacityplan.MaxHosts
 }

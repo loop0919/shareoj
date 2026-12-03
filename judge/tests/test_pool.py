@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -35,7 +36,7 @@ class IdleStopTests(unittest.TestCase):
         telemetry.logger.handlers = [logging.StreamHandler(self.output)]
         telemetry.logger.setLevel(logging.INFO)
         self.clock = Clock()
-        self.tags = dict.fromkeys(pool.HOLD_TAGS)
+        self.tags = dict.fromkeys(pool.TAGS)
         self.reads = 0
 
     def tearDown(self):
@@ -47,8 +48,13 @@ class IdleStopTests(unittest.TestCase):
             raise self.tags
         return dict(self.tags)
 
-    def stopper(self):
-        return pool.IdleStop(self.read, monotonic=lambda: self.clock.monotonic, wall=lambda: self.clock.wall)
+    def stopper(self, booted=None):
+        # The host booted ten minutes before the worker started, unless a test says otherwise.
+        if booted is None:
+            boot = self.clock.wall - 600
+            booted = lambda: boot
+        return pool.IdleStop(self.read, monotonic=lambda: self.clock.monotonic, wall=lambda: self.clock.wall,
+                             booted=booted)
 
     def test_role_selects_behaviour(self):
         for role in ('', 'primary'):
@@ -67,20 +73,89 @@ class IdleStopTests(unittest.TestCase):
         with patch.dict('os.environ', {'AWS_EC2_METADATA_SERVICE_ENDPOINT': 'http://[::1]:8080/'}, clear=True):
             self.assertEqual(pool.metadata_endpoint(), 'http://[::1]:8080')
 
-    def test_recent_work_keeps_the_host_without_reading_metadata(self):
+    def test_metadata_is_read_once_a_minute_while_busy(self):
         stopper = self.stopper()
         self.clock.advance(pool.IDLE_SECONDS - 1)
         self.assertFalse(stopper.due())
-        self.clock.advance(1)
-        stopper.touch()
-        self.clock.advance(pool.IDLE_SECONDS - 1)
+        self.assertEqual(self.reads, 1)
+        self.clock.advance(pool.CHECK_SECONDS - 1)
         self.assertFalse(stopper.due())
-        self.assertEqual(self.reads, 0)
+        self.assertEqual(self.reads, 1)
+
+    def test_release_stops_a_busy_host(self):
+        stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=iso(self.clock.wall + 3600), JudgeMaintenanceHoldUntil=None,
+                         JudgeRelease=iso(self.clock.wall + 5))
+        self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'release_stop')
+
+    def test_release_waits_for_the_maintenance_hold(self):
+        stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=None, JudgeMaintenanceHoldUntil=iso(self.clock.wall + 120),
+                         JudgeRelease=iso(self.clock.wall + 5))
+        self.assertFalse(stopper.due())
+        self.clock.advance(120 + pool.CHECK_SECONDS)
+        self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'release_stop')
+
+    def test_release_waits_a_minute_past_the_maintenance_hold(self):
+        # A maintenance hold extended just before it lapsed may take a moment to reach instance metadata.
+        stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=None, JudgeMaintenanceHoldUntil=iso(self.clock.wall - 30),
+                         JudgeRelease=iso(self.clock.wall))
+        self.assertFalse(stopper.due())
+        self.clock.advance(pool.CHECK_SECONDS)
+        self.tags['JudgeMaintenanceHoldUntil'] = iso(self.clock.wall - 90)
+        self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'release_stop')
+
+    def test_release_after_boot_but_before_the_worker_started_stops(self):
+        # Written while the host booted, or before the worker restarted: the bridge will not write it again.
+        stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=iso(self.clock.wall), JudgeMaintenanceHoldUntil=None,
+                         JudgeRelease=iso(self.clock.wall - 60))
+        self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'release_stop')
+
+    def test_release_before_boot_is_ignored(self):
+        stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=iso(self.clock.wall + 3600), JudgeMaintenanceHoldUntil=None,
+                         JudgeRelease=iso(self.clock.wall - 601))
+        self.assertFalse(stopper.due())
+
+    def test_unknown_boot_time_falls_back_to_the_worker_start(self):
+        stopper = self.stopper(booted=lambda: None)
+        self.tags = dict(JudgeHoldUntil=iso(self.clock.wall + 3600), JudgeMaintenanceHoldUntil=None,
+                         JudgeRelease=iso(self.clock.wall - 60))
+        self.assertFalse(stopper.due())
+        self.clock.advance(pool.CHECK_SECONDS)
+        self.tags['JudgeRelease'] = iso(self.clock.wall)
+        self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'release_stop')
+
+    def test_boot_time_reads_btime(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        stat = Path(directory.name) / 'stat'
+        stat.write_text('cpu  1 2 3 4\nintr 5\nbtime 1799999400\nprocesses 7\n')
+        self.assertEqual(pool.boot_time(str(stat)), 1799999400.0)
+        for content in ('cpu  1 2 3 4\n', 'btime soon\n', 'btime\n'):
+            with self.subTest(content=content):
+                stat.write_text(content)
+                self.assertIsNone(pool.boot_time(str(stat)))
+        self.assertIsNone(pool.boot_time(str(Path(directory.name) / 'missing')))
+
+    def test_empty_release_keeps_the_host_quietly(self):
+        stopper = self.stopper()
+        self.tags = dict(JudgeHoldUntil=None, JudgeMaintenanceHoldUntil=None, JudgeRelease='')
+        self.assertFalse(stopper.due())
+        self.assertEqual(self.output.getvalue(), '')
 
     def test_idle_host_without_holds_stops(self):
         stopper = self.stopper()
         self.clock.advance(pool.IDLE_SECONDS)
         self.assertTrue(stopper.due())
+        self.assertEqual(stopper.reason, 'idle_stop')
 
     def test_later_hold_wins_and_needs_grace(self):
         stopper = self.stopper()
@@ -120,6 +195,16 @@ class IdleStopTests(unittest.TestCase):
             self.stopper().stop()
         run.assert_called_once_with(['systemctl', 'poweroff', '--no-block'], check=True)
         self.assertEqual(json.loads(self.output.getvalue())['event'], 'idle_stop')
+
+    def test_stop_logs_the_reason(self):
+        for reason in ('release_stop', 'idle_stop'):
+            with self.subTest(reason=reason), patch.object(pool.time, 'sleep'), patch.object(pool.subprocess, 'run'):
+                self.output.truncate(0)
+                self.output.seek(0)
+                stopper = self.stopper()
+                stopper.reason = reason
+                stopper.stop()
+                self.assertEqual(json.loads(self.output.getvalue())['event'], reason)
 
 
 class MetadataTests(unittest.TestCase):

@@ -73,6 +73,15 @@ variable "burst_min_participants" {
     error_message = "burst_min_participants must be a positive integer."
   }
 }
+variable "contest_default_hosts" {
+  description = "Hosts (primary included) a contest gets from the automatic rule."
+  type        = number
+  default     = 3
+  validation {
+    condition     = var.contest_default_hosts >= 1 && var.contest_default_hosts <= 7 && floor(var.contest_default_hosts) == var.contest_default_hosts
+    error_message = "contest_default_hosts must be an integer from 1 to 7."
+  }
+}
 variable "enabled_runtimes" {
   description = "Published runtime IDs, kept in sync by judge/rollout.py. Required so an apply never resets the bridge."
   type        = list(string)
