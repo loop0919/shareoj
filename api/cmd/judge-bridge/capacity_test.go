@@ -632,3 +632,23 @@ func TestCapacityAutomaticRuleStartsBursts(t *testing.T) {
 		t.Fatalf("calls %v, want %v", fleet.calls, want)
 	}
 }
+
+func TestContestDefaultHosts(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int
+		ok   bool
+	}{
+		{"", 3, true}, // unset: the default of infra/judge
+		{"1", 1, true},
+		{"7", 7, true},
+		{"0", 0, false},
+		{"8", 0, false},
+		{"three", 0, false},
+	} {
+		got, ok := contestDefaultHosts(tc.raw)
+		if ok != tc.ok || (ok && got != tc.want) {
+			t.Errorf("%q: %d, %v", tc.raw, got, ok)
+		}
+	}
+}
