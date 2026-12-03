@@ -18,6 +18,7 @@ Browser -> Frontend HTTP API -> Nuxt Lambda -> API HTTP API -> Go Lambda
 採点用のEC2とLightsail、SQS、配送用S3、配送と結果反映用Lambdaは`judge/`で管理する。
 EC2の台の構成と切り替えは[EC2の採点台の運用と切り替え](../docs/judge/ec2-pool.md)に記載する。
 配送と結果反映を行うbridge Lambdaは予約同時実行5とし、コンテスト時の一斉提出でDB接続が急増しないようにする。
+2026-12-03の負荷試験で、150人ぶんの負荷ではこの上限に届いてスロットルが出ると分かった。同時実行を10に上げて試すと、送り出しがDBに集中し、DBの空きメモリが113 MiBまで減ってAPIがスロットルしたので、5のままにしている（[ADR 0051](../docs/adr/0051-size-pool-and-api-for-150-people.md)）。
 [ジャッジ構築手順](../judge/README.md)に従って手動で構築し、IPv6通信と2 GB実機でのisolateの制限と計測を確認してから提出受付を有効にする。
 本番テストセットの取り込みとバンドル展開は未実装である。
 請求アラート、リージョン制限、GuardDuty、IAM Access Analyzer、CloudTrailのtrailはAWSアカウント全体の設定であり、このリポジトリの管理対象外である。
