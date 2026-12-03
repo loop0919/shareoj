@@ -297,7 +297,7 @@ run "pool_hosts" {
         try(s.Condition.StringEquals["aws:ResourceTag/JudgePool"], "") == "judge-dev"
       ]) &&
       alltrue([for s in jsondecode(aws_iam_role_policy.bridge.policy).Statement :
-        !contains(s.Action, "ec2:CreateTags") || try(s.Condition["ForAllValues:StringEquals"]["aws:TagKeys"], []) == ["JudgeHoldUntil"]
+        !contains(s.Action, "ec2:CreateTags") || try(s.Condition["ForAllValues:StringEquals"]["aws:TagKeys"], []) == ["JudgeHoldUntil", "JudgePlanHoldUntil", "JudgeRelease"]
       ]) &&
       !strcontains(aws_iam_role_policy.bridge.policy, "StopInstances") && !strcontains(aws_iam_role_policy.bridge.policy, "TerminateInstances")
     )
@@ -308,6 +308,7 @@ run "pool_hosts" {
       aws_lambda_function.bridge.environment[0].variables.JUDGE_CAPACITY_ENABLED == "false" &&
       aws_lambda_function.bridge.environment[0].variables.JUDGE_POOL == "judge-dev" &&
       aws_lambda_function.bridge.environment[0].variables.JUDGE_BURST_MIN_PARTICIPANTS == "5" &&
+      aws_lambda_function.bridge.environment[0].variables.JUDGE_CONTEST_DEFAULT_HOSTS == "3" &&
       aws_lambda_function.bridge.environment[0].variables.JUDGE_ENABLED_RUNTIMES == "cpp17,python314"
     )
     error_message = "Capacity control is opt-in, and the published runtimes survive a Terraform apply."
@@ -328,7 +329,10 @@ run "pool_hosts" {
 
 run "no_burst_hosts" {
   command = plan
-  variables { burst_worker_count = 0 }
+  variables {
+    burst_worker_count    = 0
+    contest_default_hosts = 1
+  }
   assert {
     condition     = keys(aws_instance.pool) == ["judge-dev-judge-primary"]
     error_message = "The primary host exists without burst hosts."
@@ -353,6 +357,21 @@ run "reject_seven_burst_hosts" {
   command = plan
   variables { burst_worker_count = 7 }
   expect_failures = [var.burst_worker_count]
+}
+
+run "reject_zero_contest_default_hosts" {
+  command = plan
+  variables { contest_default_hosts = 0 }
+  expect_failures = [var.contest_default_hosts]
+}
+
+run "reject_contest_default_hosts_above_the_pool" {
+  command = plan
+  variables {
+    burst_worker_count    = 2
+    contest_default_hosts = 4
+  }
+  expect_failures = [aws_lambda_function.bridge]
 }
 
 run "reject_fractional_publication_alert_count" {

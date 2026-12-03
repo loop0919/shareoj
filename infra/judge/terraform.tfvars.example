@@ -27,6 +27,7 @@ worker_volume_size        = 34
 pool_alerts_enabled       = false # enable after the pool serves traffic
 capacity_enabled          = false # enable after the pool serves traffic
 burst_min_participants    = 5
+contest_default_hosts     = 3
 
 # Optional Discord alerts: store the webhook outside Terraform.
 discord_webhook_secret_arn = ""
