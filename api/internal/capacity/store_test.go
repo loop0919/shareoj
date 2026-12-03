@@ -351,3 +351,20 @@ func TestRecordLoadKeepsADayAndReturnsTheThirtyMinutePeak(t *testing.T) {
 		t.Fatalf("Peak %d, %v", p, err)
 	}
 }
+
+func TestPlannedTargetIsMaxWhileTheLoadIsUnknown(t *testing.T) {
+	s := newStoreTest(t)
+	// Nothing recorded in the last 30 minutes: the bridge keeps a plan at its maximum, and the view says so.
+	s.exec(`INSERT INTO judge_load_samples(observed_at,load) VALUES (now()-interval '40 minutes',1)`)
+	if p, err := Peak(s.ctx, s.pool); err != nil || p != -1 {
+		t.Fatalf("peak without samples %d, %v", p, err)
+	}
+	c, _, _, err := s.store.Set(s.ctx, running, Plan{5, 2})
+	if err != nil || c.Target != 5 {
+		t.Fatalf("unknown load: %+v, %v", c, err)
+	}
+	s.exec(`INSERT INTO judge_load_samples(observed_at,load) VALUES (now()-interval '10 minutes',2)`)
+	if r, ok := s.listed()["Running"]; !ok || r.Target != 3 {
+		t.Fatalf("load 2: %+v, %v", r, ok)
+	}
+}

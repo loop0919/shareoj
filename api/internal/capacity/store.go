@@ -370,11 +370,12 @@ func RecordLoad(ctx context.Context, q Querier) (peak int, err error) {
 	return Peak(ctx, q)
 }
 
-// Peak is the largest load recorded in the last Lookback, or 0 when nothing was.
+// Peak is the largest load recorded in the last Lookback, or -1 when nothing was: the load is unknown, so a plan stays
+// at its maximum, as the bridge runs it. RecordLoad adds a sample before reading, so the bridge always has one.
 func Peak(ctx context.Context, q interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }) (int, error) {
 	var peak int
-	err := q.QueryRow(ctx, `SELECT COALESCE(max(load),0) FROM judge_load_samples WHERE observed_at > clock_timestamp() - $1::interval`, Lookback.String()).Scan(&peak)
+	err := q.QueryRow(ctx, `SELECT COALESCE(max(load),-1) FROM judge_load_samples WHERE observed_at > clock_timestamp() - $1::interval`, Lookback.String()).Scan(&peak)
 	return peak, err
 }
