@@ -596,6 +596,99 @@ sha256sum judge/.build/runtime-functional.tar.gz
 - コンパイルだけの時間、Gleamの起動のCPU時間、F#のDLLの複製の時間は、実機では分けて測っていない。
   「使える言語」のページの約0.15秒（Gleamの起動）は、ローカルの値のままである。
 
+## Kizuの追加
+
+`kizu020`は[Kizu](https://github.com/kizu-lang/kizu)のv0.20.0である。
+公式のLinux x64配布物をSHA-256で固定し、`/opt/judge-runtimes/kizu`へ展開する。
+残すのはコンパイラの`bin/kizu`と標準ライブラリの`lib/kizu/std`である。
+ブラウザ向けのモジュール読み込み（`lib/kizu/browser`）と、配布物のコンパイラ自身のビルド記録（`bin/kizu.kizu-build.json`）は、ネイティブのビルドで使わないので展開後に削除する。
+`bin/kizu`が動的にリンクするのはlibcとlibmだけである。
+
+コンパイルは`kizu build --target native --opt /box/main.kizu -o /box/main`で行う。
+kizuはオブジェクトファイルまでを自分で作り、リンクだけをホストの`/usr/bin/ld`に任せる。
+リンクには`build-essential`のcrtファイル（`Scrt1.o`、`crti.o`、GCC 13の`crtbeginS.o`など）、`libgcc.a`、libcを使う。
+RustがホストのGCCでリンクするのと同じ形で、workerは`install.sh`で`build-essential`を入れているため、ボックスのPATH（`/usr/bin:/bin`）のままで足りる。
+`ld`が見つからないと、「Linux linking requires ld.lld or ld in PATH」でCEになる。
+ビルドのキャッシュは`KIZU_CACHE_DIR=/box/kizu-cache`、中間のオブジェクトは`TMPDIR=/box`に置くので、ボックスの外に書かない。
+キャッシュはファイルの置き換え（rename）で更新し、ファイルロックを使わない。
+isolateが拒む`flock`やロック用の`fcntl`を使わないため、Goのような`--syscalls`の例外は要らない。
+
+`print`はC stdioのバッファを通して書き、標準入力を読む前にもフラッシュしない。
+ユーザーのコードから`print`のバッファをフラッシュする関数もない。
+インタラクティブ問題では`std::io::stdout_writer()`に書いて`flush`を呼ぶ必要があり、smokeの`interactive`と`response`もこの書き方にした。
+`print`で書いた出力は、異常終了（`std::testing::fail`、範囲外アクセス）のときに失われる。
+使っていない`import`とローカル変数はコンパイルエラーになる。
+
+### Kizuを加える手順
+
+基にするのは、配布中の`runtime-functional.tar.gz`（SHA-256 `41680b3e5b5399146859969d8913ff0045611b70404fec277d8f59b8c1c172fd`）である。
+既存の処理系はビルドし直さない。
+`kizu`ステップは、ダウンロードしたコンパイラで小さなプログラムを作って動かす。
+そのため、aptでパッケージを入れたイメージを先に作り、ステップはネットワークなし（`--network=none`）で動かす。
+
+```sh
+set -e
+python3 judge/runtime/prepare-runtime-inputs.py --additions
+runtime_stage=$(mktemp -d)
+tar -xzf judge/.build/runtime-functional.tar.gz -C "$runtime_stage"
+test ! -e "$runtime_stage/judge-runtimes/kizu"
+printf '%s\n' 'FROM ubuntu:24.04@sha256:224a1869083a311ef3f13648a154ba79832fbef6364d31493642ca03082da254' \
+  'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 build-essential' |
+  docker build -t kizu-runtime-builder:local -
+docker run --rm --network=none -e OWNER="$(id -u):$(id -g)" -v "$runtime_stage:/opt" \
+  -v "$PWD/judge/.build/addition-inputs:/inputs/additions:ro" \
+  -v "$PWD/judge/runtime/deps/additions:/build/deps:ro" \
+  -v "$PWD/judge/runtime/build-runtime-additions.py:/build/build-runtime-additions.py:ro" \
+  kizu-runtime-builder:local sh -c \
+  'python3 /build/build-runtime-additions.py kizu; s=$?; chown -R "$OWNER" /opt/judge-runtimes/kizu /opt/judge-runtimes/build-manifest; exit $s'
+tar -C "$runtime_stage" -I 'gzip -1' -cf judge/.build/runtime-kizu.tar.gz judge-runtimes
+rm -rf "$runtime_stage"
+sha256sum judge/.build/runtime-kizu.tar.gz
+```
+
+- `kizu`ステップは、配布物のSHA-256をロックと照らし合わせてから展開する。
+  `build-manifest/additions/sources.json`にKizuの固定値を書き足す。
+- 最後に、提出と同じPATHとコマンドで`print(3);`のプログラムをコンパイルして実行し、`ld`やcrtファイルがないと止まる。
+- `content-sha256.json`には、次に`finish`まで通したときにkizuが加わる。
+  このステップだけでは書き換えない。
+- `prepare-runtime-inputs.py --additions`は、240 MBの`dotnet.tar.gz`も取得する。
+  `judge/.build/extension-inputs/dotnet.tar.gz`を先に`judge/.build/addition-inputs/`へ複製すれば、取得を省ける。
+
+2026年12月4日にこの手順で作った`runtime-kizu.tar.gz`のSHA-256は`7a5868227edca720c4d578a3181d412c82100ce8d99d67bb4af57e27a7fc3f6b`である。
+元のツリーとの差は、`kizu/`と`build-manifest/additions/sources.json`（Kizuの1件）だけだった（`diff -rq --no-dereference`）。
+workerの配布物は、ほかの変更と合わせてmainから`RUNTIME_ARCHIVE=.build/runtime-kizu.tar.gz bash judge/build-assets.sh`で作る。
+配布は[統合コマンドの手順](deployment-checks.md#通常は統合コマンドを使う)で行い、`rollout.json`の`publish_runtimes`に`kizu020`を加える。
+全言語の実機smokeに合格してから公開する。
+
+### Kizuのローカル検証
+
+2026年12月4日に、上の手順で作ったツリーを`/opt`に読み取り専用で置き、Ubuntu 24.04と`build-essential`のコンテナで提出と同じコマンドと環境変数を確かめた。
+
+- コンテナは`--network=none --cpus=1 --pids-limit=64`で、開けるファイル数、ファイルサイズ、プロセス数の上限は`run_args`の値に合わせた。
+  メモリはコンパイルで1 GiB、実行で512 MiB、interactorで256 MiBである。
+- isolateと同じシステムコールの制限（`flock`、ロック用の`fcntl`、`keyctl`、`io_uring_setup`、`AF_VSOCK`のソケットを拒む）を付けた。
+- 11個のfixtureがすべて期待どおりになった。
+  各fixtureを新しいボックスで2回コンパイルし、それぞれ新しいボックスで2回ずつ実行した。
+  REは`main`が返したエラーによる終了コード1、TLEはCPU時間の上限、OLEは`SIGXFSZ`、MLEはcgroupのOOM killで止まった。
+- checker（`stdin`のfixture）、拒否するchecker（`failure_program`）、生成、interactor（正しい解とC++の誤答に対して）、パイプ越しの提出（`response`）、256 MiBでのinteractorも期待どおりになった。
+- コンパイルと実行は`/box`の外に何も書かなかった（`docker diff`）。
+  コンパイル後のボックスには、`main`、`main.kizu-build.json`と約300 KiBの`kizu-cache/`が残る。
+
+| 項目 | CPU時間 | ピーク |
+| --- | --- | --- |
+| Hello Worldのコンパイル | 1.12〜1.14秒 | 44 MiB |
+| fixtureのコンパイル | 0.86秒（CE）〜1.21秒 | 12〜52 MiB |
+| Hello Worldの実行 | 1 ms未満 | 1.5〜1.7 MiB |
+| $10^6$段の再帰 | 31〜34 ms | 32 MiB |
+| $2 \times 10^5$行の整数の和（`stdin`のfixture） | 6.6 ms | 3.6 MiB |
+
+- ピークは子プロセスの最大RSSである。
+  コンテナのcgroupの`memory.peak`は、Hello Worldのコンパイルで38 MiBだった。
+- Hello Worldと$10^6$段の再帰は、メモリの上限を64 MiBにしても動いた。
+- 再帰は`(depth(n - 1) * 31 + n) % 1000000007`の形で測った。
+  `depth(n - 1) + 1`のような形は、`--opt`でループになり、スタックを使わない。
+- これらは実機のisolate内での判定検証や公開判定を代替しない。
+
 ## 依存の固定
 
 対象一覧は[AtCoder 2025年10月一覧](https://img.atcoder.jp/file/language-update/2025-10/language-list.html)から抽出し、`judge/runtime/deps/additions/catalog.json`に保存する。

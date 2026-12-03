@@ -191,6 +191,7 @@ print(a + b)
 | JavaScript | `javascript` または `js` |
 | TypeScript | `typescript` または `ts` |
 | Ruby | `ruby` または `rb` |
+| Kizu | `kizu` |
 | 色分けなし | `text` または言語名を省略 |
 :::
 

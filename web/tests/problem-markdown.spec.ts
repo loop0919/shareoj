@@ -207,6 +207,7 @@ test('code fences highlight every supported submission language', () => {
     ['javascript', 'const answer = 42;\nconsole.log(answer);'],
     ['typescript', 'const answer: number = 42;\nconsole.log(answer);'],
     ['ruby', 'def answer\n  42\nend'],
+    ['kizu', 'fn main() {\n    print(42);\n}'],
   ]) {
     const html = renderProblemMarkdown(`\`\`\`${language}\n${source}\n\`\`\``)
     const lineNumbers = source.split('\n').map((_, line) => line + 1).join('\n')
