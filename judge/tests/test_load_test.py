@@ -18,13 +18,14 @@ load_test = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(load_test)
 
 PROFILE = json.loads((ROOT / 'load-profile.json').read_text())
+SUSTAINED = json.loads((ROOT / 'load-profile-sustained.json').read_text())
 
 
 def passing():
     """A stage report that meets every condition."""
     return dict(people=150, aborted=None, errors=0,
                 judge=dict(maxWaitSeconds=41.5, codeRunP90Seconds=30.0, unfinished=0, je=0, deadLetters=0, skipped=0, rejected=0,
-                           planned=1000, accepted=1000),
+                           planned=1000, accepted=1000, logJudgeMeanSeconds=3.6, recordedJudgeMeanSeconds=3.7),
                 api=dict(lambdaThrottles=0, gateway5xx=0, refused=0, bridgeErrors=0, unexpected=0, reads=30000, readsPlanned=30000),
                 database=dict(cpuMax=45.0, connectionsMax=88, byteBalanceMin=99.0))
 
@@ -32,13 +33,32 @@ def passing():
 class ScheduleTests(unittest.TestCase):
     def test_the_profile_is_the_first_twenty_minutes_of_a_contest(self):
         self.assertEqual((PROFILE['people'], PROFILE['stepSeconds'], len(PROFILE['sent'])), (53, 10, 120))
-        self.assertTrue(all(type(count) is int and count >= 0 for count in PROFILE['sent']))
+        self.assertEqual((SUSTAINED['people'], SUSTAINED['stepSeconds'], len(SUSTAINED['sent'])), (79, 10, 120))
+        for profile in (PROFILE, SUSTAINED):
+            self.assertTrue(all(type(count) is int and count >= 0 for count in profile['sent']))
+            self.assertEqual(len(profile['judgeSeconds']), 20)
+            self.assertTrue(all(0.1 < seconds < 60 for seconds in profile['judgeSeconds']))
+        # The start of a contest is light; the sustained profile is the heavy stretch of a long one.
+        self.assertAlmostEqual(load_test.recorded_mean(PROFILE), 3.7, delta=0.1)
+        self.assertAlmostEqual(load_test.recorded_mean(SUSTAINED), 6.4, delta=0.1)
+        self.assertAlmostEqual(load_test.recorded_mean(PROFILE, minutes=1), PROFILE['judgeSeconds'][0])
+
+    def test_the_work_of_a_judgement_follows_the_recorded_judging_time(self):
+        self.assertEqual(load_test.work_for(load_test.JUDGE_BASE_SECONDS + load_test.JUDGE_WORK_SECONDS), 1.0)
+        self.assertAlmostEqual(load_test.work_for(6.3), 1.0, delta=0.01)
+        # Lighter than the tool can make a judgement, or absurdly heavy: clamped, never zero or negative.
+        self.assertEqual((load_test.work_for(1.0), load_test.work_for(100)), (0.02, 3.0))
+        flat = dict(PROFILE, judgeSeconds=[load_test.JUDGE_BASE_SECONDS + load_test.JUDGE_WORK_SECONDS] * 10 + [2.9 + 3.4 * 2] * 10)
+        jobs = load_test.schedule(flat, 53, random.Random(1))
+        self.assertEqual({work for t, _, _, work in jobs if t < 600}, {1.0})
+        self.assertEqual({work for t, _, _, work in jobs if t >= 600}, {2.0})
+        self.assertEqual({work for _, _, _, work in load_test.schedule(flat, 53, random.Random(1), work=0.5) if _ is not None} - {0.5, 1.0}, set())
 
     def test_the_recorded_number_of_people_reproduces_the_recorded_counts(self):
         jobs = load_test.schedule(PROFILE, 53, random.Random(1))
         self.assertEqual(len(jobs), sum(PROFILE['sent']))
         for step, count in enumerate(PROFILE['sent']):
-            self.assertEqual(len([t for t, _, _ in jobs if step * 10 <= t < step * 10 + 10]), count)
+            self.assertEqual(len([t for t, _, _, _ in jobs if step * 10 <= t < step * 10 + 10]), count)
         self.assertEqual(jobs, sorted(jobs))
 
     def test_more_people_send_in_proportion(self):
@@ -49,13 +69,13 @@ class ScheduleTests(unittest.TestCase):
             self.assertLess(abs(sum(sizes) / len(sizes) - expected), expected * 0.02)
         # The busiest minute grows with the crowd too.
         jobs = load_test.schedule(PROFILE, 150, random.Random(3))
-        busiest = max(len([t for t, _, _ in jobs if minute * 60 <= t < minute * 60 + 60]) for minute in range(20))
+        busiest = max(len([t for t, _, _, _ in jobs if minute * 60 <= t < minute * 60 + 60]) for minute in range(20))
         self.assertGreater(busiest, 39 * 150 / 53 * 0.9)
 
     def test_minutes_cut_the_schedule(self):
         jobs = load_test.schedule(PROFILE, 53, random.Random(1), minutes=3)
         self.assertEqual(len(jobs), sum(PROFILE['sent'][:18]))
-        self.assertLess(max(t for t, _, _ in jobs), 180)
+        self.assertLess(max(t for t, _, _, _ in jobs), 180)
 
     def test_kinds_and_languages_follow_their_shares(self):
         jobs = load_test.schedule(PROFILE, 530, random.Random(2))
@@ -156,6 +176,7 @@ class VerdictTests(unittest.TestCase):
                 ('judge', 'maxWaitSeconds', 60.5), ('judge', 'codeRunP90Seconds', 61), ('judge', 'unfinished', 1), ('judge', 'je', 1),
                 ('judge', 'deadLetters', 1), ('judge', 'skipped', 3), ('judge', 'rejected', 1), ('api', 'unexpected', 4),
                 ('judge', 'accepted', 949), ('api', 'reads', 28499), ('api', 'lambdaThrottles', 1), ('api', 'gateway5xx', 2),
+                ('judge', 'logJudgeMeanSeconds', 3.2), ('judge', 'logJudgeMeanSeconds', None),
                 ('api', 'refused', 1), ('api', 'bridgeErrors', 1), ('database', 'cpuMax', 70.0), ('database', 'connectionsMax', 150),
                 ('database', 'byteBalanceMin', 89.9)):
             with self.subTest(key=key):
@@ -176,6 +197,7 @@ class VerdictTests(unittest.TestCase):
         report['judge'].update(maxWaitSeconds=60, codeRunP90Seconds=60)
         report['database'].update(cpuMax=69.9, connectionsMax=149, byteBalanceMin=90)
         report['judge']['accepted'], report['api']['reads'] = 950, 28500
+        report['judge']['logJudgeMeanSeconds'] = 3.33
         self.assertEqual(load_test.verdict(report), [])
 
     def test_a_value_that_was_not_measured_is_not_a_pass(self):

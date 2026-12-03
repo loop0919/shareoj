@@ -75,6 +75,8 @@ DB_CONNECTION_LIMIT = 150
 BYTE_BALANCE_LIMIT, BYTE_BALANCE_ABORT = 90, 80
 # A stage must send at least this share of what it planned.
 APPLIED_SHARE = 0.95
+# The mean judging time measured from the logs must be at least this share of the profile's.
+JUDGE_TIME_SHARE = 0.9
 # How often a waiting judgement is read. The site's own pages read theirs every few seconds; faster would add load
 # no contest has.
 POLL_SECONDS, POLL_SECONDS_STOPPED = 2.5, 10
@@ -99,10 +101,22 @@ def pick(table, rng):
     return table[-1][0]
 
 
-def schedule(profile, people, rng, minutes=None):
+# The mean judging time of this tool's mix of judgements is about JUDGE_BASE_SECONDS + JUDGE_WORK_SECONDS x work on a
+# t3.small (2026-12-03: 2.9 s with next to no work in the cases, 6.3 s at work 1 over 854 judgements).
+JUDGE_BASE_SECONDS, JUDGE_WORK_SECONDS = 2.9, 3.4
+
+
+def work_for(seconds):
+    """How much work the cases need for a mean judging time of `seconds`. A contest's first problems are light, its
+    later ones heavy, so the profile gives the time minute by minute."""
+    return min(3.0, max(0.02, (seconds - JUDGE_BASE_SECONDS) / JUDGE_WORK_SECONDS))
+
+
+def schedule(profile, people, rng, minutes=None, work=1.0):
     """When to send each judgement: the recorded counts per step, scaled to `people`, at random moments in each step.
 
-    Returns (seconds from the start, kind, language) in time order.
+    Returns (seconds from the start, kind, language, work) in time order; the work follows the judging time recorded
+    for the minute, times `work`.
     """
     step, factor = profile['stepSeconds'], people / profile['people']
     counts = profile['sent'] if minutes is None else profile['sent'][:math.ceil(minutes * 60 / step)]
@@ -110,9 +124,18 @@ def schedule(profile, people, rng, minutes=None):
     for index, count in enumerate(counts):
         scaled = count * factor
         whole = int(scaled) + (1 if rng.random() < scaled - int(scaled) else 0)
+        seconds = profile['judgeSeconds'][index * step // 60]
         for _ in range(whole):
-            jobs.append((index * step + rng.random() * step, pick(KINDS, rng), pick(LANGUAGES, rng)))
+            jobs.append((index * step + rng.random() * step, pick(KINDS, rng), pick(LANGUAGES, rng), round(work_for(seconds) * work, 2)))
     return sorted(jobs)
+
+
+def recorded_mean(profile, minutes=None):
+    """The mean judging time the profile recorded, weighted by its judgements."""
+    step = profile['stepSeconds']
+    counts = profile['sent'] if minutes is None else profile['sent'][:math.ceil(minutes * 60 / step)]
+    total = sum(counts)
+    return sum(count * profile['judgeSeconds'][index * step // 60] for index, count in enumerate(counts)) / total if total else None
 
 
 class Accounts:
@@ -185,6 +208,12 @@ def verdict(report):
     nonzero(judge.get('deadLetters'), 'messages in dead letter queues')
     nonzero(judge.get('skipped'), 'judgements not sent because every account was at its limit')
     nonzero(judge.get('rejected'), 'judgements the API did not accept')
+    # Judging lighter than the recorded contest would pass a pool that is too small.
+    measured, recorded = judge.get('logJudgeMeanSeconds'), judge.get('recordedJudgeMeanSeconds')
+    if measured is None or recorded is None:
+        reasons.append('mean judging time: not measured')
+    elif measured < recorded * JUDGE_TIME_SHARE:
+        reasons.append('mean judging time ' + str(measured) + ' s is under the recorded ' + str(recorded) + ' s')
     nonzero(report.get('errors'), 'errors inside the load tool')
     nonzero(api.get('unexpected'), 'answers that are neither a success nor an expected 404 (such as 401, 403, 400)')
     # A stage that sent less than it planned measured a smaller crowd.
@@ -348,7 +377,7 @@ class Stage:
         self.accounts, self.jobs, self.lock = Accounts(len(users)), [], threading.Lock()
         self.stop, self.abort_reason, self.reads, self.skipped, self.errors = threading.Event(), None, 0, 0, 0
         self.quit = threading.Event()
-        self.last_submission, self.sources = {}, sources(args.work)
+        self.last_submission, self.sources = {}, {}
 
     def abort(self, reason):
         if not self.stop.is_set():
@@ -368,7 +397,13 @@ class Stage:
                 if self.errors <= 3:
                     print('load tool error: ' + repr(error), flush=True)
 
-    def judge(self, kind, language):
+    def source(self, language, work):
+        with self.lock:
+            if work not in self.sources:
+                self.sources[work] = sources(work)
+            return self.sources[work][language]
+
+    def judge(self, kind, language, work=1.0):
         account = self.accounts.take(kind)
         if account is None:
             with self.lock:
@@ -379,11 +414,11 @@ class Stage:
             self.jobs.append(entry)
         try:
             if kind == 'code-run':
-                status, item = self.client.call('POST', '/my/code-runs', dict(runtime=language, source=self.sources[language], stdin='500000\n'), token)
+                status, item = self.client.call('POST', '/my/code-runs', dict(runtime=language, source=self.source(language, work), stdin='500000\n'), token)
                 path = '/my/code-runs/latest'
             else:
                 status, item = self.client.call('POST', '/my/submissions', dict(
-                    problemId=self.users[account]['problem'], runtime=language, source=self.sources[language], easyTest=kind == 'sample'), token)
+                    problemId=self.users[account]['problem'], runtime=language, source=self.source(language, work), easyTest=kind == 'sample'), token)
                 path = None if not isinstance(item, dict) or 'id' not in item else '/my/submissions/' + item['id']
             if status not in (200, 201, 202) or not isinstance(item, dict) or 'id' not in item:
                 entry.update(rejected=status, finished=True)
@@ -463,10 +498,10 @@ class Stage:
 
     def run(self, people, minutes):
         profile = json.loads(Path(self.args.profile).read_text())
-        jobs = schedule(profile, people, self.rng, minutes)
+        jobs = schedule(profile, people, self.rng, minutes, self.args.work)
         seconds = min(minutes * 60, len(profile['sent']) * profile['stepSeconds'])
         reads = read_events(people, seconds, self.rng)
-        timeline = sorted([(t, 'judge', (kind, language)) for t, kind, language in jobs] + [(t, 'read', (n,)) for t, n in reads])
+        timeline = sorted([(t, 'judge', (kind, language, work)) for t, kind, language, work in jobs] + [(t, 'read', (n,)) for t, n in reads])
         print(f'{people} people for {seconds} s: {len(jobs)} judgements, {sum(n for _, n in reads)} reads', flush=True)
         self.dead_before = dead_letters(self.config)
         started_at, start = datetime.now(timezone.utc), time.monotonic()
@@ -514,7 +549,9 @@ class Stage:
         report = dict(
             people=people, seconds=round(load_ended - start), startedAt=started_at.isoformat(), endedAt=ended_at.isoformat(),
             accounts=len(self.users), aborted=self.abort_reason, schedulerLateSeconds=round(late, 1), errors=self.errors,
+            profile=Path(self.args.profile).name,
             judge=dict(planned=len(jobs), sent=len(jobs_done), accepted=len(accepted), skipped=self.skipped,
+                       recordedJudgeMeanSeconds=round(recorded_mean(profile, minutes) * self.args.work, 1),
                        rejected=len([job for job in jobs_done if job.get('rejected') is not None]),
                        unfinished=len([job for job in accepted if not job.get('finished')]),
                        maxWaitSeconds=max(waits) if waits else None, p99WaitSeconds=percentile(waits, 0.99), p50WaitSeconds=percentile(waits, 0.5),
@@ -631,9 +668,9 @@ def main():
     parser.add_argument('--minutes', type=float, default=20)
     parser.add_argument('--accounts', type=int, help='Accounts to create (default: half the largest stage, at least 10)')
     parser.add_argument('--contest', help='ID of an ended public contest whose standings the tabs read')
-    # With 40 cases and --work 1 the mean judging time is near the 6 to 7 seconds measured in contests.
+    # With 40 cases the work of a judgement can follow the judging time the profile recorded (work_for).
     parser.add_argument('--cases', type=int, default=40, help='Test cases of each private problem')
-    parser.add_argument('--work', type=float, default=1.0, help='Scale the CPU work of each case')
+    parser.add_argument('--work', type=float, default=1.0, help='Scale the CPU work of the cases, 1 following the profile')
     parser.add_argument('--profile', type=Path, default=ROOT / 'load-profile.json')
     parser.add_argument('--threads', type=int, default=400)
     parser.add_argument('--seed', type=int, default=1)

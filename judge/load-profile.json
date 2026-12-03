@@ -1,5 +1,5 @@
 {
- "source": "2026-11-23 21:00-21:20 JST: judgements the bridge sent to the request queue, in 10-second steps",
+ "source": "2026-11-23 21:00-21:20 JST (the first 20 minutes of a 100-minute contest of 53 people): judgements the bridge sent to the request queue in 10-second steps, and the mean seconds from a worker's receipt to the end of judging in each minute",
  "people": 53,
  "stepSeconds": 10,
  "sent": [
@@ -123,5 +123,27 @@
   2,
   3,
   2
+ ],
+ "judgeSeconds": [
+  2.1,
+  3.8,
+  2.7,
+  2.6,
+  4.5,
+  4.8,
+  4.1,
+  2.6,
+  2.6,
+  2.7,
+  1.8,
+  3.2,
+  3.8,
+  4.9,
+  4.1,
+  4.3,
+  4.6,
+  6.3,
+  4.4,
+  7.5
  ]
 }
