@@ -53,7 +53,7 @@ RUNTIMES['goose20263-isolate'] = dict(source='main.goose', artifact='native',
     compile=[ROOT + '/goose/goose', 'build', '--standalone', '--cc', GCC + 'gcc', '-O2', '/box/main.goose', '-o', '/box/main'],
     run=['/box/main'], env=['GOOSE_HOME=/box/goose-home'])
 # kizu links with the host's /usr/bin/ld and build-essential's crt files (as Rust uses /usr/bin/gcc); its cache and objects stay in the box.
-RUNTIMES['kizu020-isolate'] = dict(source='main.kizu', artifact='native',
+RUNTIMES['kizu023-isolate'] = dict(source='main.kizu', artifact='native',
     compile=[ROOT + '/kizu/bin/kizu', 'build', '--target', 'native', '--opt', '/box/main.kizu', '-o', '/box/main'],
     run=['/box/main'], env=['KIZU_CACHE_DIR=/box/kizu-cache', 'TMPDIR=/box'])
 # The image has the libraries loaded; the artifact is a fasl. --script skips init files and the debugger.

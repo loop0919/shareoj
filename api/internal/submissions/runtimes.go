@@ -36,7 +36,7 @@ var Runtimes = []Runtime{
 	{"java25", "Java (Temurin 25)", "java"}, {"csharp14", "C# 14 (.NET 10)", "csharp"},
 	{"nim22", "Nim 2.2", "nim"}, {"go127", "Go 1.27", "go"},
 	{"goose20263", "Goose 2026.3", "goose"},
-	{"kizu020", "Kizu 0.20.0", "kizu"},
+	{"kizu023", "Kizu 0.23.0", "kizu"},
 	{"haskell-ghc910", "Haskell (GHC 9.10 LTS)", "haskell"},
 	{"commonlisp-sbcl26", "Common Lisp (SBCL 2.6)", "commonlisp"},
 	{"fsharp10", "F# 10 (.NET 10)", "fsharp"},

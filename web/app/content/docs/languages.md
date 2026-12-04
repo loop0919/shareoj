@@ -25,7 +25,7 @@
 | Nim 2.2 | Nim 2.2.10 / GCC 16.2.0 | `nim22` |
 | Go 1.27 | Go 1.27.1 | `go127` |
 | Goose 2026.3 | Goose v2026.3 / GCC 16.2.0 | `goose20263` |
-| Kizu 0.20.0 | Kizu v0.20.0 | `kizu020` |
+| Kizu 0.23.0 | Kizu v0.23.0 | `kizu023` |
 | Haskell (GHC 9.10 LTS) | GHC 9.10.3 / Stackage LTS 24系列 | `haskell-ghc910` |
 | Common Lisp (SBCL 2.6) | SBCL 2.6.10 | `commonlisp-sbcl26` |
 | F# 10 (.NET 10) | .NET 10.0.12 / SDK 10.0.401 | `fsharp10` |
@@ -173,7 +173,7 @@ output only問題の答えの提出に使います。
 - Goose 2026.3
   - コンパイル: `goose build --standalone -O2 main.goose -o main`
   - 実行: `./main`
-- Kizu 0.20.0
+- Kizu 0.23.0
   - コンパイル: `kizu build --target native --opt main.kizu -o main`
   - 実行: `./main`
 - Haskell (GHC 9.10 LTS)
@@ -273,7 +273,7 @@ output only問題の答えの提出に使います。
 - Goose 2026.3
   - コンパイル: `/opt/judge-runtimes/goose/goose build --standalone --cc /opt/judge-runtimes/gcc/bin/gcc -O2 /box/main.goose -o /box/main`
   - 実行: `/box/main`
-- Kizu 0.20.0
+- Kizu 0.23.0
   - コンパイル: `/opt/judge-runtimes/kizu/bin/kizu build --target native --opt /box/main.kizu -o /box/main`
   - 実行: `/box/main`
 - Haskell (GHC 9.10 LTS)
