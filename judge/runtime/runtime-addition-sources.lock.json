@@ -79,9 +79,9 @@
     "kizu.tar.gz": {
       "license": "MIT",
       "note": "The SHA-256 matches the release asset digest.",
-      "sha256": "acfc23dd4533fc7d49374e91014bc07abb05b70393b1ecc313693470f7afe9d8",
-      "url": "https://github.com/kizu-lang/kizu/releases/download/v0.20.0/kizu-v0.20.0-linux-amd64.tar.gz",
-      "version": "v0.20.0"
+      "sha256": "96096f18499c010cabd0642f8bc51871e7907ad5b73ffcaa2616f7ae69bc0566",
+      "url": "https://github.com/kizu-lang/kizu/releases/download/v0.23.0/kizu-v0.23.0-linux-amd64.tar.gz",
+      "version": "v0.23.0"
     },
     "memoize.tar.gz": {
       "license": "BSD-3-Clause",
