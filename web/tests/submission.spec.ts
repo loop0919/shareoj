@@ -68,6 +68,14 @@ for (const scope of ['problem', 'contest']) {
   })
 }
 
+// iOS enlarged only the code lines wider than the screen (Text Autosizing, issue #38).
+// Chromium does not autosize a width=device-width page, so check the declaration that stops it.
+test('the page turns off text autosizing for code wider than a phone', async ({ page }) => {
+  await page.goto(`/problems/${shortId(problemId)}/submissions/${shortId(submissionId)}`)
+  await expect(page.getByRole('heading', { name: '提出結果', exact: true })).toBeVisible()
+  await expect(page.locator('html')).toHaveCSS('text-size-adjust', '100%')
+})
+
 test('language selection survives reloads and returning to the problem', async ({ page }) => {
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user: { id: 'alice' } } }))
   await page.goto(`/problems/${problemId}`)

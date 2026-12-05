@@ -21,6 +21,9 @@
 input, textarea, select { color: var(--color-ink); background-color: var(--color-paper); }
 * { box-sizing: border-box; }
 html, body { margin: 0; overflow-x: clip; }
+/* iOS enlarges text in blocks wider than the screen, such as a code line that scrolls sideways,
+   so only those lines grew (issue #38). 100% keeps pinch zoom and the reader's text size setting. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* Set while another tab has changed streaming mode (useStreamingSync, StreamingCover); the cover dialog is outside the app root. */
 html[data-streaming-covered] #__nuxt { visibility: hidden; }
 body { color: var(--color-ink); background: var(--color-paper); font-family: var(--font-body); line-height: 1.85; }
