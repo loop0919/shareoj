@@ -1,3 +1,4 @@
+import { completeAnyWord } from '@codemirror/autocomplete'
 import { cpp } from '@codemirror/lang-cpp'
 import { StreamLanguage } from '@codemirror/language'
 import { c, java, csharp } from '@codemirror/legacy-modes/mode/clike'
@@ -36,5 +37,8 @@ export function codeLanguageSupport(language: string) {
     { key: 'Tab', run: insertTab }, { key: 'Enter', run: insertNewline },
   ]))
   const mode = modes[language as keyof typeof modes]
-  return mode ? StreamLanguage.define(mode) : []
+  if (!mode) return []
+  const support = StreamLanguage.define(mode)
+  // A language that completes keywords also completes the names written in the code (issue #39).
+  return mode.languageData?.autocomplete ? [support, support.data.of({ autocomplete: completeAnyWord })] : support
 }

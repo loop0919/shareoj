@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { basicSetup } from 'codemirror'
 import { codeLanguage, codeLanguageSupport } from '~/utils/code-language'
+import { codeEnter } from '~/utils/code-enter'
 import { Compartment, EditorState } from '@codemirror/state'
 import { indentWithTab } from '@codemirror/commands'
 import { indentUnit, defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
@@ -26,6 +27,7 @@ onMounted(() => {
     parent: container.value,
     doc: source.value,
     extensions: [
+      codeEnter,
       basicSetup,
       themeExtension(),
       languageConfig.of(codeLanguageSupport(language.value)),
