@@ -19,6 +19,23 @@ const enterKeepsLine: StateCommand = ({ state, dispatch }) => {
   return true
 }
 
+// Python's indentation cannot tell where a block ends, and its mode put a blank line after a block
+// into the block (issue #39). On a blank line, Enter keeps the indentation left of the cursor.
+const enterOnBlankLine: StateCommand = ({ state, dispatch }) => {
+  const cursor = state.selection.main
+  if (state.readOnly || state.selection.ranges.length > 1 || !cursor.empty) return false
+  const line = state.doc.lineAt(cursor.head)
+  if (/\S/.test(line.text)) return false
+  const indent = line.text.slice(0, cursor.head - line.from)
+  dispatch(state.update({
+    changes: { from: line.from, to: line.to, insert: state.lineBreak + indent },
+    selection: { anchor: line.from + state.lineBreak.length + indent.length },
+    scrollIntoView: true, userEvent: 'input',
+  }))
+  return true
+}
+export const pythonEnter = Prec.high(keymap.of([{ key: 'Enter', run: enterOnBlankLine }]))
+
 // Enter after a whole name starts a new line instead of picking that same name from the list,
 // which would only swallow the key.
 const enterAfterWholeName: Command = view => {

@@ -30,6 +30,25 @@ test('Enter at the start of a line moves the line down as it is', async ({ page 
   expect(await lines(editor)).toEqual(['ans = 0', 'for i in range(100):', '    ans += i', '    ', '', '#print(ans)'])
 })
 
+// Issue #39: Enter on a blank line after a block indented the new line into the block.
+test('Python Enter on a blank line keeps the indentation left of the cursor', async ({ page }) => {
+  const editor = await openEditor(page, 'python314')
+  await editor.fill('ans = 0\nfor i in range(100):\n    ans += i\n')
+  await editor.press('Control+End')
+  await editor.press('Enter')
+  expect(await lines(editor)).toEqual(['ans = 0', 'for i in range(100):', '    ans += i', '', ''])
+  // Inside the block, Enter keeps the block's indentation until it is deleted.
+  await editor.fill('for i in range(100):\n    ans += i')
+  await editor.press('Control+End')
+  await editor.press('Enter')
+  await editor.press('Enter')
+  expect(await lines(editor)).toEqual(['for i in range(100):', '    ans += i', '', '    '])
+  await editor.press('Backspace')
+  await editor.press('Enter')
+  await page.keyboard.type('#')
+  expect(await lines(editor)).toEqual(['for i in range(100):', '    ans += i', '', '', '#'])
+})
+
 // Issue #39: completion offered only keywords and built-ins, so Enter after `ans += i` gave `ans += id`.
 test('Python completion offers names in the code, and Enter after a whole name starts a new line', async ({ page }) => {
   const editor = await openEditor(page, 'python314')

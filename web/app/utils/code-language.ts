@@ -18,6 +18,7 @@ import { ruby } from '@codemirror/legacy-modes/mode/ruby'
 import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { insertNewline, insertTab } from '@codemirror/commands'
+import { pythonEnter } from './code-enter'
 
 const modes = {
   c, java, csharp, python, rust, nim, goose, kizu, go, haskell, commonlisp: commonLisp, fsharp: fSharp, gleam, fix,
@@ -39,6 +40,10 @@ export function codeLanguageSupport(language: string) {
   const mode = modes[language as keyof typeof modes]
   if (!mode) return []
   const support = StreamLanguage.define(mode)
-  // A language that completes keywords also completes the names written in the code (issue #39).
-  return mode.languageData?.autocomplete ? [support, support.data.of({ autocomplete: completeAnyWord })] : support
+  return [
+    support,
+    // A language that completes keywords also completes the names written in the code (issue #39).
+    mode.languageData?.autocomplete ? support.data.of({ autocomplete: completeAnyWord }) : [],
+    language === 'python' ? pythonEnter : [],
+  ]
 }
