@@ -134,7 +134,7 @@ func TestSuspensionLeavesNoPublicTrace(t *testing.T) {
 	}
 	none := map[string]string{}
 	sweeps := []leakSweep{
-		{"/health", none, ""}, {"/runtimes", none, ""}, {"/tags", none, ""},
+		{"/health", none, ""}, {"/runtimes", none, ""}, {"/tags", none, ""}, {"/stats", none, ""},
 		{"/featured", none, ""}, {"/featured/schedule", none, ""},
 		{"/featured/standings", none, "?at=" + round.Format(time.RFC3339)},
 		{"/users", none, "?handles=mallory,alice,bob"},
