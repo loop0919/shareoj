@@ -227,11 +227,15 @@ test('post editor suggests the tags in use', async ({ page }, testInfo) => {
   expect(saved.at(-1)?.tags).toEqual(['DP', 'セグメント木', 'Rust'])
 })
 
-test('problem editor saves tags with the draft', async ({ page }) => {
-  const loaded = tagsLoaded(page)
+test('problem editor saves tags from problem management', async ({ page }) => {
   await page.goto('/problems/new')
+  await expect(page.locator('#problem-title')).toBeEnabled()
+  // The statement view leaves the room to the title, limits and source.
+  await expect(page.getByRole('combobox', { name: /^タグ/ })).toHaveCount(0)
+  const loaded = tagsLoaded(page)
+  await page.getByRole('button', { name: '問題管理', exact: true }).click()
   await loaded
-  const input = page.getByRole('combobox', { name: /^タグ/ })
+  const input = page.getByRole('region', { name: 'タグ' }).getByRole('combobox', { name: /^タグ/ })
   const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/my/problems/'))
   await input.fill('ぐらふ')
   await page.getByRole('listbox', { name: 'タグの候補' }).getByRole('option', { name: /^グラフ/ }).click()
@@ -240,19 +244,16 @@ test('problem editor saves tags with the draft', async ({ page }) => {
   expect((await saved).postDataJSON().draft.tags).toEqual(['グラフ'])
 })
 
-test('wide editors put the tags beside the title', async ({ page }, testInfo) => {
+test('wide post editors put the tags beside the title', async ({ page }, testInfo) => {
   const top = async (selector: string) => (await page.locator(selector).boundingBox())!.y
-  // The problem editor shares its first row with the limits, so it needs a wider screen than the post editor.
-  for (const [path, title, narrow] of [['/problems/new', '#problem-title', 1024], ['/blog/new', '#post-title', 800]] as const) {
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await page.goto(path)
-    await expect(page.locator(title)).toBeEnabled()
-    const height = async (selector: string) => (await page.locator(selector).boundingBox())!.height
-    expect(Math.abs(await top('.tag-box') - await top(title))).toBeLessThan(2)
-    expect(Math.abs(await height('.tag-box') - await height(title))).toBeLessThan(2)
-    await page.screenshot({ path: testInfo.outputPath(`${path.split('/')[1]}-1440.png`) })
-    // Narrower screens give the tags a row of their own instead of squeezing the title.
-    await page.setViewportSize({ width: narrow, height: 768 })
-    expect(await top('.tag-box')).toBeGreaterThan(await top(title) + 20)
-  }
+  const height = async (selector: string) => (await page.locator(selector).boundingBox())!.height
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/blog/new')
+  await expect(page.locator('#post-title')).toBeEnabled()
+  expect(Math.abs(await top('.tag-box') - await top('#post-title'))).toBeLessThan(2)
+  expect(Math.abs(await height('.tag-box') - await height('#post-title'))).toBeLessThan(2)
+  await page.screenshot({ path: testInfo.outputPath('blog-1440.png') })
+  // Narrower screens give the tags a row of their own instead of squeezing the title.
+  await page.setViewportSize({ width: 800, height: 768 })
+  expect(await top('.tag-box')).toBeGreaterThan(await top('#post-title') + 20)
 })

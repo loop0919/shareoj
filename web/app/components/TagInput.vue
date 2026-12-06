@@ -130,7 +130,7 @@ watch(() => props.disabled, value => { if (value) dismissed.value = true })
 .tag-chips button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 999px; background: none; color: var(--color-muted); cursor: pointer; }
 .tag-chips button:hover:not(:disabled) { color: var(--color-ink); background: var(--color-paper); }
 .tag-chips .editor-icon { width: 12px; height: 12px; }
-.tag-box .tag-text { flex: 1 1 6rem; width: auto; min-width: 6rem; min-height: 0; padding: 6px 4px; border: 0; background: transparent; font-size: .875rem; }
+.tag-box .tag-text { flex: 1 1 6rem; width: auto; min-width: 6rem; min-height: 0; padding: 6px 4px; border: 0; background: transparent; font-family: inherit; font-size: .875rem; }
 .tag-box .tag-text:focus-visible { outline: none; }
 .tag-options { position: absolute; top: calc(100% + 4px); inset-inline: 0; z-index: 30; max-height: min(20rem, 45dvh); overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--color-line); border-radius: 4px; background: var(--color-paper); font-size: .875rem; cursor: default; }
 .tag-options [role="option"] { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 36px; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
