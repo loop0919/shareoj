@@ -138,7 +138,6 @@ test('a failed reload replaces the cached draft with the new-problem defaults', 
   await expect(page.locator('#problem-difficulty')).toHaveText(/未設定/)
   await expect(page.locator('#time-limit')).toHaveAttribute('aria-valuenow', '2000')
   await expect(page.locator('#memory-limit')).toHaveAttribute('aria-valuenow', '512')
-  await expect(page.getByRole('list', { name: 'タグ' })).toHaveCount(0)
   await expect(page.locator('#problem-source')).toContainText('<!-- ここに問題文を記載 -->')
   await expect(page.locator('#problem-source')).not.toContainText('キャッシュの本文')
   expect(await cached()).toBe(false)

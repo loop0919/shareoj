@@ -175,7 +175,7 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
         <input id="problem-title" v-model="draft.title" maxlength="120" placeholder="例：A + B" :disabled="!ready || publishing" :aria-invalid="(showErrors || touched.title) && !!errors.title" aria-describedby="title-error" @blur="touched.title = true">
       </div>
       <button type="button" class="editor-button problem-settings-toggle" aria-label="問題設定" :aria-expanded="problemSettingsExpanded" aria-controls="problem-settings" @click="problemSettingsExpanded = !problemSettingsExpanded">
-        <span>問題設定 <span aria-hidden="true">{{ problemSettingsExpanded ? '▴' : '▾' }}</span></span><span>{{ draft.timeLimitMs }} ms / {{ draft.memoryLimitMb }} MiB<template v-if="draft.tags.length"> / タグ {{ draft.tags.length }}</template></span>
+        <span>問題設定 <span aria-hidden="true">{{ problemSettingsExpanded ? '▴' : '▾' }}</span></span><span>{{ draft.timeLimitMs }} ms / {{ draft.memoryLimitMb }} MiB</span>
       </button>
       <div id="problem-settings" class="problem-settings" :data-expanded="problemSettingsExpanded">
         <div class="field"><div class="field-heading difficulty-heading"><label for="problem-difficulty">難易度（作成者設定）</label><NuxtLink class="source-guide-link" to="/docs/difficulty" target="_blank" rel="noopener noreferrer" aria-label="難易度の目安" title="難易度の目安"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5M12 16h.01" /></svg></NuxtLink></div><DifficultySelect id="problem-difficulty" v-model="draft.difficulty" label="難易度（作成者設定）" :disabled="!ready || publishing" /></div>
@@ -186,10 +186,6 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
         <div>
           <div class="field-heading"><span class="limit-field-label" id="memory-limit-label">メモリ制限 <span>MiB</span></span></div>
           <LimitStepper id="memory-limit" v-model="draft.memoryLimitMb" :options="memoryLimitOptions" :default-value="512" label="メモリ制限" labelledby="memory-limit-label" :disabled="!ready || publishing" />
-        </div>
-        <div class="tag-field">
-          <div class="field-heading"><label for="problem-tags">タグ <span>任意 · {{ maxTags }}個まで</span></label></div>
-          <TagInput id="problem-tags" v-model="draft.tags" label="タグ" :disabled="!ready || publishing" />
         </div>
       </div>
     </div>
@@ -230,6 +226,7 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
         <header><h1 id="management-title">問題管理</h1><p class="manage-problem-title">{{ draft.title.trim() || '無題の問題' }}</p><p class="muted">{{ saveLocation }}</p></header>
         <section class="management-row readiness-row" aria-labelledby="readiness-title"><div><h2 id="readiness-title">状態</h2><ProblemReadiness :problem="statusInput" :saved="!!cloudId" :details="readinessDetails" @jump="jump" /></div></section>
         <section class="management-row"><div><h2>公開設定</h2><p v-if="publishedVersion">「保存」を押すと、問題文・解説・採点設定が公開内容に反映されます。</p><p v-else-if="scheduledAt">{{ new Date(scheduledAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) }} (JST)に公開予約中です。「保存」を押すと、問題文・解説・採点設定が予約の公開内容に反映されます。<template v-if="!testing"><NuxtLink :to="{ path: '/problems/post', query: { problem: cloudId } }">予約を変更・取り消す</NuxtLink></template></p><p v-else-if="testing">公開と公開予約は、作者だけができます。</p><p v-else>画面上部の「公開・応募」から、公開するか定期便に応募できます。</p><p v-if="publicationError" class="editor-error" role="alert">{{ publicationError }}</p><NuxtLink v-if="publishedVersion" :to="`/problems/${shortId(cloudId)}`" target="_blank">公開ページを見る</NuxtLink></div><div v-if="publishedVersion" class="publication-actions"><button class="editor-button" :disabled="saving || publishing || generating" @click="unpublishProblem()">非公開に戻す</button></div></section>
+        <section class="management-row" aria-labelledby="tags-title"><div class="tag-row"><h2 id="tags-title"><label for="problem-tags">タグ</label></h2><p>{{ maxTags }}個まで付けられます。解法の手がかりになるため、閲覧者が「タグを表示」を選んだときだけ表示します。</p><TagInput id="problem-tags" v-model="draft.tags" label="タグ" :disabled="!ready || publishing" /></div></section>
         <section class="management-row"><div class="tester-link-row"><h2>テスターリンク</h2><p>リンクから参加したユーザーは、編集・削除・リジャッジと、自分が作成者のコンテストへの登録ができます。公開と定期便への応募は作者だけができます。</p><p v-if="throughContest">コンテストの作成者として編集している問題では、テスターリンクを発行できません。</p><template v-if="testerLink"><label for="tester-link">招待リンク</label><div class="tester-link-field"><input id="tester-link" :value="testerLink" readonly @focus="($event.target as HTMLInputElement).select()"><button type="button" class="editor-button tester-link-copy" :aria-label="testerLinkCopied ? 'コピーしました' : 'リンクをコピー'" :title="testerLinkCopied ? 'コピーしました' : 'リンクをコピー'" @click="copyTesterLink"><svg v-if="testerLinkCopied" class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L19 8" /></svg><svg v-else class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V4H4v12h4" /></svg></button></div></template><p v-if="testerLinkMessage" role="status">{{ testerLinkMessage }}</p></div><button type="button" class="editor-button" :disabled="!ready || saving || publishing || generating || testerLinkBusy || throughContest" @click="createTesterLink">{{ testerLinkBusy ? '発行中…' : 'リンクを発行' }}</button></section>
         <section v-if="contestEditors" class="management-row" aria-labelledby="contest-editors-title"><div><h2 id="contest-editors-title">コンテストの作成者</h2><p>コンテスト「<NuxtLink :to="`/contests/${shortId(contestEditors.contestId)}`">{{ contestEditors.title.trim() || '無題のコンテスト' }}</NuxtLink>」の作成者（<template v-for="(setter, index) in contestEditors.setters" :key="setter"><span v-if="index">、</span><UserLink :handle="setter" /></template>）は、コンテストの結果が確定するまで、テスターと同じようにこの問題を編集・リジャッジできます。招待したテスターとは別で、テスターリンクは発行できません。</p></div></section>
         <ProblemRejudge v-if="cloudId" :problem-id="cloudId" :saved="saveState === 'saved' || saveState === 'unpublished'" :disabled="saving || publishing || generating" />
@@ -261,7 +258,8 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
 @media (max-width: 22.499rem) { .wordmark-beta { display: none; } }
 /* Sits beside the save state; the publication state stays at the right edge. */
 .manual-save-hint { margin-right: auto; }
-.tester-link-row { flex: 1; min-width: 0; }
+.tester-link-row, .tag-row { flex: 1; min-width: 0; }
+.tag-row .tag-input { margin-top: 12px; }
 .tester-link-row label { display: block; margin-top: 12px; font-size: .75rem; color: var(--color-muted); }
 .tester-link-field { display: flex; gap: 8px; margin-top: 4px; }
 #tester-link { flex: 1; min-width: 0; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--color-line); border-radius: 4px; background: var(--color-paper); color: var(--color-ink); font-family: var(--font-code); font-size: .8125rem; }
@@ -272,7 +270,6 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
 .readiness-row > div { flex: 1; min-width: 0; }
 .difficulty-heading .source-guide-link { width: 18px; height: 18px; flex-shrink: 0; }
 .problem-settings-toggle { display: none; }
-.tag-field { grid-column: 1 / -1; }
 @media (pointer: coarse) {
   .problem-settings { --problem-setting-height: 67px; }
 }
@@ -284,10 +281,5 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
 }
 @media (min-width: 60rem) {
   .editor-main .author-fields { grid-template-columns: minmax(0, 1fr) 160px 140px 140px; }
-}
-/* Wide screens fit the tags beside the title, so the editor below keeps its height. */
-@media (min-width: 75rem) {
-  .editor-main .author-fields { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 160px 140px 140px; }
-  .tag-field { grid-column: 2; grid-row: 1; }
 }
 </style>
