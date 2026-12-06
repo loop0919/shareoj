@@ -10,6 +10,15 @@ const resultSchema = z.object({
   challenge_name: z.string().optional(), challenge_parameters: z.record(z.string(), z.string()).optional(), session: z.string().optional(),
 })
 
+// Registration and password reset, which answer the same to anyone and sign no one in.
+const accountSchemas: Record<string, z.ZodType> = {
+  'signup': z.object({ confirmed: z.boolean() }),
+  'confirm-signup': z.object({ confirmed: z.boolean() }),
+  'resend-confirmation': z.object({ sent: z.literal(true) }),
+  'forgot-password': z.object({ sent: z.literal(true) }),
+  'confirm-forgot-password': z.object({ reset: z.literal(true), signedOut: z.boolean() }),
+}
+
 export default defineEventHandler(async event => {
   privateHeaders(event)
   const action = getRouterParam(event, 'action')
@@ -33,7 +42,7 @@ export default defineEventHandler(async event => {
       return { user: null, suspended: true }
     }
   }
-  if (!['login', 'challenge', 'logout', 'signup', 'confirm-signup', 'resend-confirmation'].includes(action ?? '') || event.method !== 'POST') throw createError({ statusCode: 404 })
+  if (!['login', 'challenge', 'logout', 'signup', 'confirm-signup', 'resend-confirmation', 'forgot-password', 'confirm-forgot-password'].includes(action ?? '') || event.method !== 'POST') throw createError({ statusCode: 404 })
   requireSameOrigin(event)
   if (action === 'logout') {
     clearPrivateSession(event)
@@ -41,9 +50,12 @@ export default defineEventHandler(async event => {
     return logoutUrl ? { user: null, logoutUrl } : { user: null }
   }
   const body = await limitedJSON(event, 16 << 10)
-  if (['signup', 'confirm-signup', 'resend-confirmation'].includes(action ?? '')) {
-    const schema = action === 'resend-confirmation' ? z.object({ sent: z.literal(true) }) : z.object({ confirmed: z.boolean() })
-    return upstream(schema, await privateAPI(event, `/auth/${action}`, { method: 'POST', body, headers: clientIPHeaders(event), streaming: true }))
+  const accountSchema = accountSchemas[action ?? '']
+  if (accountSchema) {
+    const result = upstream(accountSchema, await privateAPI(event, `/auth/${action}`, { method: 'POST', body, headers: clientIPHeaders(event), streaming: true }))
+    // The API has ended every session of the account; the one in this browser goes now instead of at its next refresh.
+    if (action === 'confirm-forgot-password') clearPrivateSession(event)
+    return result
   }
   const result = resultSchema.safeParse(await privateAPI(event, `/auth/${action}`, { method: 'POST', body, streaming: true }))
   if (!result.success) throw createError({ statusCode: 502 })

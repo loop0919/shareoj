@@ -36,7 +36,7 @@ export async function smokeFrontend(siteUrl, { attempts = 12, retryDelayMs = 500
   }
   // The guide exercises server-side math rendering without depending on user data.
   assert.match(await (await get('/docs/markdown')).text(), /katex-html/)
-  for (const path of ['/problems/new', '/blog/new', '/login', '/signup']) {
+  for (const path of ['/problems/new', '/blog/new', '/login', '/signup', '/password-reset']) {
     assert.match(await (await get(path)).text(), /noindex/)
   }
 }

@@ -205,7 +205,7 @@ func TestBrowserFixture(t *testing.T) {
 		}()
 	}
 	handler := http.NewServeMux()
-	handler.Handle("/", newHandler(AuthConfig{Client: cognito, ClientID: "client"}, dependencies))
+	handler.Handle("/", newHandler(AuthConfig{Client: cognito, ClientID: "client", SignOut: cognito.signOut}, dependencies))
 	// Browser tests move a contest's schedule instead of waiting for it. The API decides a contest's
 	// state from these times, so a moved contest goes through the same code as one that waited.
 	handler.HandleFunc("POST /__test/contests/{id}/schedule", func(w http.ResponseWriter, r *http.Request) {
@@ -335,4 +335,40 @@ func (c *browserCognito) ResendConfirmationCode(_ context.Context, in *cognitoid
 		return nil, &types.NotAuthorizedException{}
 	}
 	return &cognitoidentityprovider.ResendConfirmationCodeOutput{}, nil
+}
+
+func (c *browserCognito) ForgotPassword(_ context.Context, in *cognitoidentityprovider.ForgotPasswordInput, _ ...func(*cognitoidentityprovider.Options)) (*cognitoidentityprovider.ForgotPasswordOutput, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	user := c.users[aws.ToString(in.Username)]
+	if user == nil {
+		return nil, &types.UserNotFoundException{}
+	}
+	if !user.confirmed {
+		return nil, &types.InvalidParameterException{}
+	}
+	return &cognitoidentityprovider.ForgotPasswordOutput{}, nil
+}
+
+func (c *browserCognito) ConfirmForgotPassword(_ context.Context, in *cognitoidentityprovider.ConfirmForgotPasswordInput, _ ...func(*cognitoidentityprovider.Options)) (*cognitoidentityprovider.ConfirmForgotPasswordOutput, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	user := c.users[aws.ToString(in.Username)]
+	if user == nil || !user.confirmed {
+		return nil, &types.UserNotFoundException{}
+	}
+	if aws.ToString(in.ConfirmationCode) != "123456" {
+		return nil, &types.CodeMismatchException{}
+	}
+	user.password = aws.ToString(in.Password)
+	return &cognitoidentityprovider.ConfirmForgotPasswordOutput{}, nil
+}
+
+func (c *browserCognito) signOut(_ context.Context, email string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.users[email] == nil {
+		return &types.UserNotFoundException{}
+	}
+	return nil
 }

@@ -245,7 +245,7 @@ AWSの内部エラーメッセージやパスワードは応答やログへ出�
 
 ユーザー未登録、パスワード不一致、登録未確認、パスワードリセット必須は同じ`invalid_credentials`を返す。
 `POST /auth/refresh`は`refresh_token`を受け取り、Cognitoの`GetTokensFromRefreshToken`でトークンを更新する。
-Go APIにはパスワード再設定は含まれない。
+パスワード再設定は[パスワード再設定API](#パスワード再設定api)で扱う。
 ブラウザー向けのCookie管理とログアウトはNuxtの`/api/auth/*`が担当する。
 本番のログイン通信はHTTPSを使う。
 `/auth/me`と`/my/problems`はアクセストークンの署名、有効期限、発行元、`client_id`と`token_use=access`を検証する。
@@ -298,6 +298,28 @@ Nuxt経由では送信元がNuxtのLambdaになるため、Nuxtが`X-ShareOJ-Cli
 Nitroは要求ハンドラーにLambdaのイベントを渡さないため、`web/lambda/index.mjs`がAPI Gatewayの`sourceIp`をヘッダーへ写す。
 同名のヘッダーを利用者が送っても上書きする。
 メール送信など上流サービスの失敗は502、セルフサインアップが無効の場合は503を返す。
+
+## パスワード再設定API
+
+パスワードを忘れた利用者は、登録したメールアドレスへ届く確認コードで新しいパスワードを設定する。
+User Poolの`account_recovery_setting`で、確認済みのメールアドレスを復旧手段にしている。
+再設定画面は`/password-reset`である。
+
+| API | JSON本文 | 成功応答 |
+| --- | --- | --- |
+| `POST /auth/forgot-password` | `email` | `{"sent":true}` |
+| `POST /auth/confirm-forgot-password` | `email`、`code`、`password` | `{"reset":true,"signedOut":true}` |
+
+確認コードの送信は、未登録、メール未確認、Googleだけで登録したアドレスにも同じ応答を返し、登録状況を公開しない。
+送信はサインアップAPIと同じ回数制限を共有し、確認コードの照合は数えない。
+新しいパスワードの条件、入力の上限、誤った確認コードと期限切れへの応答はサインアップAPIと同じである。
+
+再設定できたら、`AdminUserGlobalSignOut`でそのアカウントのリフレッシュトークンをすべて無効にする。
+このため、API LambdaのロールにCognitoの`AdminUserGlobalSignOut`を許可している。
+APIはアクセストークンを手元で検証するので、ほかの端末のログインは発行済みのアクセストークンが切れる60分後までに終わる。
+同じブラウザーのCookieは、Nuxtが再設定の応答でその場で消す。
+終了に失敗しても、パスワードはすでに変わっているため再設定は成功として扱い、`signedOut`を`false`にしてCognitoのエラーコードをログへ出す。
+User Pool IDを設定していない環境では終了を試さず、`signedOut`は`false`になる。
 確認コードが届かない場合や登録要求の応答を受け取れなかった場合も、画面からメールアドレスを入力して確認と再送を再開できる。
 
 ## PostgreSQLへの問題保存

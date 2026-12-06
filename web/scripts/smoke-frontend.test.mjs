@@ -12,7 +12,7 @@ async function site(t, overrides = {}) {
     if (req.url === '/blog') return res.end('ShareOJ: 公開された記事はまだありません。')
     if (req.url === '/api/problems' || req.url === '/api/posts') return res.end(JSON.stringify({ items: [], nextCursor: '' }))
     if (req.url === '/docs/markdown') return res.end('<span class="katex-html">math</span>')
-    if (['/problems/new', '/blog/new', '/login', '/signup'].includes(req.url)) return res.end('<meta name="robots" content="noindex, nofollow">')
+    if (['/problems/new', '/blog/new', '/login', '/signup', '/password-reset'].includes(req.url)) return res.end('<meta name="robots" content="noindex, nofollow">')
     if (req.url === '/app.js' || req.url === '/app.css') return res.end('/* asset */')
     res.writeHead(404).end()
   })

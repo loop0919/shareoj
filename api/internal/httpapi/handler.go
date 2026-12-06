@@ -50,6 +50,8 @@ func newMux(config AuthConfig, private handlerDependencies) *http.ServeMux {
 	mux.HandleFunc("POST /auth/signup", config.registration)
 	mux.HandleFunc("POST /auth/confirm-signup", config.registration)
 	mux.HandleFunc("POST /auth/resend-confirmation", config.registration)
+	mux.HandleFunc("POST /auth/forgot-password", config.passwordReset)
+	mux.HandleFunc("POST /auth/confirm-forgot-password", config.passwordReset)
 	registerRoutes(mux, private)
 
 	return mux

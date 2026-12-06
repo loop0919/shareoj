@@ -38,25 +38,9 @@ func (a AuthConfig) registration(w http.ResponseWriter, r *http.Request) {
 		authError(w, 503, "authentication_unavailable")
 		return
 	}
-	var input struct {
-		Email    string `json:"email"`
-		Password string `json:"password,omitempty"`
-		Code     string `json:"code,omitempty"`
-	}
-	if !readAuthJSON(w, r, &input) {
+	input, email, secretHash, ok := a.readRegistration(w, r)
+	if !ok {
 		return
-	}
-	email := strings.ToLower(strings.TrimSpace(input.Email))
-	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email || len(email) > 128 || !strings.Contains(email, "@") {
-		authError(w, 400, "invalid_request")
-		return
-	}
-	params := map[string]string{}
-	a.addSecretHash(params, email)
-	var secretHash *string
-	if hash := params["SECRET_HASH"]; hash != "" {
-		secretHash = aws.String(hash)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -84,7 +68,7 @@ func (a AuthConfig) registration(w http.ResponseWriter, r *http.Request) {
 		writeAuthJSON(w, 200, map[string]bool{"confirmed": out.UserConfirmed})
 	case "/auth/confirm-signup":
 		code := strings.TrimSpace(input.Code)
-		if input.Password != "" || code == "" || len(code) > 2048 || strings.IndexFunc(code, unicode.IsSpace) >= 0 {
+		if input.Password != "" || !validConfirmationCode(code) {
 			authError(w, 400, "invalid_request")
 			return
 		}
@@ -121,6 +105,37 @@ func (a AuthConfig) registration(w http.ResponseWriter, r *http.Request) {
 		}
 		writeAuthJSON(w, 200, map[string]bool{"sent": true})
 	}
+}
+
+type registrationRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password,omitempty"`
+	Code     string `json:"code,omitempty"`
+}
+
+// readRegistrationは登録とパスワード再設定に共通する本文を読み、正規化したメールアドレスとSECRET_HASHを返す。
+func (a AuthConfig) readRegistration(w http.ResponseWriter, r *http.Request) (registrationRequest, string, *string, bool) {
+	var input registrationRequest
+	if !readAuthJSON(w, r, &input) {
+		return input, "", nil, false
+	}
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email || len(email) > 128 || !strings.Contains(email, "@") {
+		authError(w, 400, "invalid_request")
+		return input, "", nil, false
+	}
+	params := map[string]string{}
+	a.addSecretHash(params, email)
+	var secretHash *string
+	if hash := params["SECRET_HASH"]; hash != "" {
+		secretHash = aws.String(hash)
+	}
+	return input, email, secretHash, true
+}
+
+func validConfirmationCode(code string) bool {
+	return code != "" && len(code) <= 2048 && strings.IndexFunc(code, unicode.IsSpace) < 0
 }
 
 // consumeRegistrationは確認メールを送る操作を数え、上限ならRetry-Afterを付けて429を返す。
@@ -207,7 +222,7 @@ func registrationError(w http.ResponseWriter, err error, action string) {
 			writeAuthJSON(w, 200, map[string]bool{"confirmed": false})
 			return
 		}
-		if action == "resend" && (code == "UserNotFoundException" || code == "NotAuthorizedException" || code == "InvalidParameterException") {
+		if (action == "resend" || action == "forgot") && (code == "UserNotFoundException" || code == "NotAuthorizedException" || code == "InvalidParameterException") {
 			writeAuthJSON(w, 200, map[string]bool{"sent": true})
 			return
 		}
