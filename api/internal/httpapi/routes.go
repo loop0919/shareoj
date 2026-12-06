@@ -132,6 +132,7 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 	notifications := notificationHandler{Store: d.Notifications}
 	tagList := tagHandler{Store: d.Tags}
 	folders := folderHandler{Store: d.Folders}
+	stats := statsHandler{Problems: d.Store, Submissions: d.Submissions, cache: &statsCache{ttl: statsCacheTTL, now: time.Now}}
 	auth := authentication{Verifier: d.Verifier, Profiles: d.Profiles}
 	public := func(pattern string, handler http.HandlerFunc, release bool, doc publicOperation) {
 		documentPublicRoute(docs, pattern, doc)
@@ -184,6 +185,7 @@ func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
 	public("GET /problems/{id}/submissions/{submission}", submissions.publicProblemSubmissions, true, publicOperation{Summary: "公開提出詳細", Description: "ソースコードと公開採点結果。非公開テストの入出力やチェッカー診断は返しません。問題が定期便に出ている間（解説の公開まで）は、ケース別結果（cases）の代わりに結果ごとのケース数（caseVerdicts）を返します。", Response: publicSubmissionResponse{}})
 	public("GET /posts", posts.publicPosts, false, publicOperation{Summary: "公開記事一覧", Description: "公開日時の降順。本文は詳細APIで取得します。", Response: publicPostPage{}, Parameters: catalogueParameters()})
 	public("GET /tags", tagList.list, true, publicOperation{Summary: "使われているタグ", Description: "公開中の問題と記事に付いたタグを、使われている数の多い順に最大1000件返します。定期便の新作のタグは解説の公開まで数えません。", Response: publicTagList{}})
+	public("GET /stats", stats.stats, false, publicOperation{Summary: "問題数と提出数", Description: "公開中の問題の数と提出の数。数え直すのは5分に1回なので、最大5分前の値です。", Response: statsResponse{}})
 	public("GET /posts/{id}", posts.publicPosts, true, publicOperation{Summary: "公開記事詳細", Description: "problemsは記事が解説する問題です。公式解説を誰でも読める問題だけを返します。", Response: publicPostResponse{}})
 	// documented registers a route that needs an account and adds it to the documentation.
 	documented := func(pattern string, handler actorHandler, release bool, doc accountOperation) {
