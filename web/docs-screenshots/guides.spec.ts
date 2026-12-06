@@ -112,7 +112,8 @@ test('problem management', async ({ page }) => {
 })
 
 test('published problem management', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 1100 })
+  // Tall enough that every row fits without scrolling the management pane.
+  await page.setViewportSize({ width: 1200, height: 1300 })
   await page.route('**/api/my/problems/*/rejudge', route => route.fulfill({ json: { pending: 0 } }))
   await page.route('**/api/my/problems/*/tester-invitation', route => route.fulfill({ json: { token: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567' } }))
   await savedProblem(page, { publishedVersion: 3, everPublished: true, readiness: { publish: [], contest: ['published'], featured: ['ever_published'] } })
