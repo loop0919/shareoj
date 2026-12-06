@@ -37,6 +37,7 @@ curl https://api.share-oj.net/problems
 | `/users/{handle}` | 公開プロフィール |
 | `/users?handles=a,b` | 複数ユーザーのアイコン（最大20件） |
 | `/runtimes` | 提出に使える言語 |
+| `/stats` | 公開中の問題の数と提出の数（最大5分前の値） |
 
 チーム戦の順位表には、チームの行と個人参加の行が並びます。
 チームの行は `handle` が空文字なので、`team.id` で区別してください。

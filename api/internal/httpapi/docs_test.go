@@ -60,7 +60,7 @@ func TestPublicDocumentation(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if doc.OpenAPI != "3.1.0" || len(doc.Paths) != 32 {
+		if doc.OpenAPI != "3.1.0" || len(doc.Paths) != 33 {
 			t.Fatalf("unexpected operations: %s %d", doc.OpenAPI, len(doc.Paths))
 		}
 		// The routes that need an access token are documented one by one: submitting, reading one's own submissions and

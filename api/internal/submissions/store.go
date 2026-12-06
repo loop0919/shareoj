@@ -375,8 +375,12 @@ func (s *Store) Get(ctx context.Context, owner, id string) (Submission, error) {
 	return item, err
 }
 
+// sent picks the submissions people sent: sample checks and the jobs that generate or validate tests are not
+// submissions. The list of one's own submissions and the count of GET /stats draw the same line.
+const sent = `NOT COALESCE((job->>'easyTest')::boolean,false) AND NOT COALESCE((job->>'generate')::boolean,false) AND NOT COALESCE((job->>'validate')::boolean,false)`
+
 func (s *Store) List(ctx context.Context, owner string) ([]Submission, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT `+columns+` FROM submissions WHERE owner_id=$1 AND NOT COALESCE((job->>'easyTest')::boolean,false) AND NOT COALESCE((job->>'generate')::boolean,false) AND NOT COALESCE((job->>'validate')::boolean,false) ORDER BY created_at DESC,id DESC LIMIT 50`, owner)
+	rows, err := s.Pool.Query(ctx, `SELECT `+columns+` FROM submissions WHERE owner_id=$1 AND `+sent+` ORDER BY created_at DESC,id DESC LIMIT 50`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -388,6 +392,13 @@ func (s *Store) List(ctx context.Context, owner string) ([]Submission, error) {
 		}
 		return item, err
 	})
+}
+
+// Count counts every submission people sent, to drafts and in running contests too.
+func (s *Store) Count(ctx context.Context) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM submissions WHERE `+sent).Scan(&n)
+	return n, err
 }
 
 func (s *Store) Claim(ctx context.Context) (Submission, Job, error) {
