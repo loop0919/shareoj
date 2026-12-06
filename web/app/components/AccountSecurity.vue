@@ -60,6 +60,7 @@ async function change() {
           <span v-if="done" class="saved-status" role="status">パスワードを変更しました</span>
         </fieldset>
       </form>
+      <p class="hint">現在のパスワードを忘れた場合は、<NuxtLink to="/password-reset">パスワードを再設定</NuxtLink>してください。</p>
     </section>
     <p v-else-if="account" class="provider-note">Google アカウントでログインしているため、ShareOJ のパスワードはありません。パスワードは Google アカウントで管理してください。</p>
   </div>

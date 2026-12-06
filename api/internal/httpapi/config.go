@@ -95,11 +95,17 @@ func configuredStorage(getenv func(string) string, auth AuthConfig, region strin
 		if err != nil {
 			return nil, err
 		}
-		private.CognitoUsers = cognitoidentityprovider.NewFromConfig(sdk, func(o *cognitoidentityprovider.Options) {
+		users := cognitoidentityprovider.NewFromConfig(sdk, func(o *cognitoidentityprovider.Options) {
 			o.HTTPClient = &http.Client{Timeout: 5 * time.Second}
 			o.RetryMaxAttempts = 1
 		})
+		private.CognitoUsers = users
 		private.UserPoolID = poolID
+		// The pool signs in with the email, so the Admin operations accept it as the username.
+		auth.SignOut = func(ctx context.Context, email string) error {
+			_, err := users.AdminUserGlobalSignOut(ctx, &cognitoidentityprovider.AdminUserGlobalSignOutInput{UserPoolId: aws.String(poolID), Username: aws.String(email)})
+			return err
+		}
 	}
 	var pool *pgxpool.Pool
 	if getenv("DATABASE_URL") != "" || getenv("DATABASE_SECRET_ARN") != "" {

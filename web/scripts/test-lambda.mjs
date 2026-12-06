@@ -35,7 +35,7 @@ const api = createServer(async (req, res) => {
     const languages = [{ key: 'cpp', label: 'C++', runtimes: [{ id: 'cpp17', label: 'C++17 (GCC)', language: 'cpp' }] }]
     res.end(JSON.stringify(judgeMaintenance ? { items: [], languages, maintenance: true } : { items: [{ id: 'cpp17', label: 'C++17 (GCC)', language: 'cpp' }], languages })); return
   }
-  if (['/auth/signup', '/auth/confirm-signup', '/auth/resend-confirmation'].includes(req.url)) {
+  if (['/auth/signup', '/auth/confirm-signup', '/auth/resend-confirmation', '/auth/forgot-password', '/auth/confirm-forgot-password'].includes(req.url)) {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const input = JSON.parse(Buffer.concat(chunks).toString())
@@ -45,7 +45,8 @@ const api = createServer(async (req, res) => {
     if (ip !== '203.0.113.50' || req.headers['x-shareoj-client-ip-signature'] !== createHmac('sha256', 'test-secret').update(`shareoj-client-ip:${ip}`).digest('base64')) {
       res.writeHead(400).end('{}'); return
     }
-    const result = req.url === '/auth/resend-confirmation' ? { sent: true } : { confirmed: req.url === '/auth/confirm-signup' }
+    const result = ['/auth/resend-confirmation', '/auth/forgot-password'].includes(req.url) ? { sent: true }
+      : req.url === '/auth/confirm-forgot-password' ? { reset: true, signedOut: true } : { confirmed: req.url === '/auth/confirm-signup' }
     res.end(JSON.stringify({ ...result, access_token: 'must-not-reach-browser' })); return
   }
   if (req.url === '/auth/login') {
@@ -245,6 +246,19 @@ try {
     assert.ok(!result.cookies?.length)
     assert.equal(result.headers['cache-control'], 'no-store')
   }
+  const resetPage = await invoke('/password-reset')
+  assert.equal(resetPage.statusCode, 200)
+  assert.match(resetPage.body, /noindex/)
+  const forgot = await invoke('/api/auth/forgot-password', { method: 'POST', body: { email: 'new@example.test' } })
+  assert.equal(forgot.statusCode, 200, forgot.body)
+  assert.deepEqual(JSON.parse(forgot.body), { sent: true })
+  assert.ok(!forgot.cookies?.length)
+  const reset = await invoke('/api/auth/confirm-forgot-password', { method: 'POST', body: { email: 'new@example.test', code: '123456', password: 'NewPassword123!' } })
+  assert.equal(reset.statusCode, 200, reset.body)
+  assert.deepEqual(JSON.parse(reset.body), { reset: true, signedOut: true })
+  // The reset ends every session, this browser's too, so its only cookies are the ones it removes.
+  assert.ok(reset.cookies?.length && reset.cookies.every(value => /Max-Age=0/i.test(value)), String(reset.cookies))
+  assert.equal(reset.headers['cache-control'], 'no-store')
   const login = await invoke('/api/auth/login', { method: 'POST', body: { username: 'alice@example.test', password: 'test-password' } })
   assert.equal(login.statusCode, 200, login.body)
   assert.deepEqual(JSON.parse(login.body), { user: { id: 'alice' } })
@@ -268,7 +282,7 @@ try {
   assert.equal((await invoke(path, { method: 'PUT', cookies, body: boundaryBody })).statusCode, 200)
   boundaryBody.draft.markdown += 'x'
   assert.equal((await invoke(path, { method: 'PUT', cookies, body: boundaryBody })).statusCode, 413)
-  console.log('Lambda signup, confirmation, resend with signed viewer IP, login, secure cookie, authenticated body forwarding, CSRF protection, SSR, API proxy, canonical URL, JS/CSS, binary fonts, and 404 passed')
+  console.log('Lambda signup, confirmation, resend and password reset with signed viewer IP, login, secure cookie, authenticated body forwarding, CSRF protection, SSR, API proxy, canonical URL, JS/CSS, binary fonts, and 404 passed')
 } finally {
   Date.now = originalNow
   globalThis.fetch = originalFetch

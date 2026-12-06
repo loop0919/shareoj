@@ -72,6 +72,7 @@ async function submit() {
       <p v-if="error" role="alert" class="editor-error">{{ error }}</p>
       <button class="editor-button primary" type="submit" :disabled="busy">{{ busy ? '確認中…' : challenge ? '認証を続ける' : 'ログイン' }}</button>
     </form>
+    <p><NuxtLink to="/password-reset">パスワードを忘れた方</NuxtLink></p>
     <p>アカウントをお持ちでない方は、<NuxtLink to="/signup">アカウントを作成</NuxtLink>してください。</p>
     <p><NuxtLink to="/signup?confirm=1">メールアドレスの確認を続ける</NuxtLink></p>
   </section>
