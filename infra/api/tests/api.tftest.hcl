@@ -76,10 +76,10 @@ run "api_contract" {
   }
   assert {
     condition = (
-      jsondecode(aws_iam_role_policy.cognito_users.policy).Statement[0].Action == ["cognito-idp:AdminGetUser", "cognito-idp:AdminDeleteUser"] &&
+      jsondecode(aws_iam_role_policy.cognito_users.policy).Statement[0].Action == ["cognito-idp:AdminGetUser", "cognito-idp:AdminDeleteUser", "cognito-idp:AdminUserGlobalSignOut"] &&
       jsondecode(aws_iam_role_policy.cognito_users.policy).Statement[0].Resource == aws_cognito_user_pool.users.arn
     )
-    error_message = "Account settings may only read and delete users of this environment's user pool."
+    error_message = "Account settings may only read, delete and sign out users of this environment's user pool."
   }
   assert {
     condition     = !aws_cognito_user_pool_client.api.allowed_oauth_flows_user_pool_client && aws_cognito_user_pool_client.api.default_redirect_uri == "https://disabled.invalid/auth/google/callback" && aws_cognito_user_pool_client.api.callback_urls == toset([aws_cognito_user_pool_client.api.default_redirect_uri]) && length(aws_cognito_user_pool_client.api.logout_urls) == 0
