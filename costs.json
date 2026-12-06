@@ -57,8 +57,41 @@
         }
       ],
       "total": "385.73"
+    },
+    "2026-11": {
+      "rows": [
+        {
+          "amount": "649.00",
+          "group": "prepay"
+        },
+        {
+          "amount": "26.13",
+          "group": "database"
+        },
+        {
+          "amount": "24.22",
+          "group": "judge"
+        },
+        {
+          "amount": "8.91",
+          "group": "site"
+        },
+        {
+          "amount": "10.53",
+          "group": "security"
+        },
+        {
+          "amount": "0.54",
+          "group": "domain"
+        },
+        {
+          "amount": "71.94",
+          "group": "tax"
+        }
+      ],
+      "total": "791.27"
     }
   },
-  "updated": "2026-11-27",
+  "updated": "2026-12-06",
   "version": 1
 }
