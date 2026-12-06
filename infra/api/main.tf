@@ -19,6 +19,7 @@ resource "aws_iam_role_policy" "judge_dispatch" {
 }
 
 # Account settings read the sign-in method and delete the user. Google sign-ins lack the scope for the token-based calls.
+# A password reset ends every session of the user.
 resource "aws_iam_role_policy" "cognito_users" {
   name = "cognito-users"
   role = aws_iam_role.api.id
@@ -26,7 +27,7 @@ resource "aws_iam_role_policy" "cognito_users" {
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
-      Action   = ["cognito-idp:AdminGetUser", "cognito-idp:AdminDeleteUser"]
+      Action   = ["cognito-idp:AdminGetUser", "cognito-idp:AdminDeleteUser", "cognito-idp:AdminUserGlobalSignOut"]
       Resource = aws_cognito_user_pool.users.arn
     }]
   })

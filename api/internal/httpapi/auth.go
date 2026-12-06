@@ -30,6 +30,8 @@ type AuthConfig struct {
 	ClientSecret string
 	// Registrationsがnilなら確認メールの回数を制限しない。DBのない開発環境向け。
 	Registrations RegistrationQuota
+	// SignOutはパスワードを再設定した利用者の全セッションを終了する。nilなら終了しない。
+	SignOut func(ctx context.Context, email string) error
 }
 
 // RegistrationQuotaは確認メールを送る操作を利用者のネットワークとメールアドレスごとに数える。

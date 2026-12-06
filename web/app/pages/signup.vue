@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { meetsPasswordPolicy, passwordPolicyText } from '~~/shared/utils/password-policy'
 const { data: providers } = await useFetch<{ google: boolean }>('/api/auth/providers')
 useSeoMeta({ title: 'アカウントを作成 | ShareOJ', robots: 'noindex, nofollow' })
 const email = ref('')
@@ -33,9 +34,7 @@ async function signup() {
   if (busy.value || cooldown.value) return
   error.value = ''; notice.value = ''
   if (password.value !== repeatedPassword.value) { error.value = 'パスワードが一致しません。'; return }
-  if (password.value.length < 12 || !/[a-z]/.test(password.value) || !/[A-Z]/.test(password.value) || !/[0-9]/.test(password.value) || !/[\p{P}\p{S}]/u.test(password.value) || /\s/.test(password.value)) {
-    error.value = 'パスワードは12文字以上で、英大文字・英小文字・数字・記号を含めてください。空白は使えません。'; return
-  }
+  if (!meetsPasswordPolicy(password.value)) { error.value = `パスワードは${passwordPolicyText}`; return }
   busy.value = true
   try {
     email.value = email.value.trim().toLowerCase()
@@ -80,7 +79,7 @@ async function resend() {
         <input id="signup-email" v-model="email" type="email" maxlength="128" autocomplete="email" required :disabled="busy">
         <label for="signup-password">パスワード</label>
         <input id="signup-password" v-model="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" aria-describedby="password-help" required :disabled="busy">
-        <p id="password-help" class="muted">12文字以上で、英大文字・英小文字・数字・記号を含めてください。空白は使えません。</p>
+        <p id="password-help" class="muted">{{ passwordPolicyText }}</p>
         <label for="signup-repeat">パスワード（確認）</label>
         <input id="signup-repeat" v-model="repeatedPassword" type="password" maxlength="256" autocomplete="new-password" required :disabled="busy">
         <button class="editor-button primary" type="submit" :disabled="busy || cooldown > 0">{{ busy ? '送信中…' : cooldown > 0 ? `${cooldown}秒後に再試行` : '確認コードを送信' }}</button>
