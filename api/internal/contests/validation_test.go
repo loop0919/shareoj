@@ -9,7 +9,7 @@ import (
 func TestContestProblemMemoryLimits(t *testing.T) {
 	policy := JudgePolicy{}
 	for memory, want := range map[string]bool{
-		"63": false, "64": true, "128": true, "256": true, "315": true,
+		"0": false, "1": true, "63": true, "64": true, "128": true, "256": true, "315": true,
 		"512": true, "513": false, "1024": false, "invalid": false,
 	} {
 		t.Run(memory, func(t *testing.T) {
