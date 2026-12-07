@@ -150,6 +150,27 @@ func TestConflictingJudgeModesBecomeJE(t *testing.T) {
 	}
 }
 
+func TestMemoryLimitsOutsideTheRangeBecomeJE(t *testing.T) {
+	for _, tc := range []struct {
+		memory int
+		sent   bool
+	}{{1, true}, {222, true}, {512, true}, {0, false}, {513, false}} {
+		t.Run(fmt.Sprint(tc.memory), func(t *testing.T) {
+			raw, _ := json.Marshal(submissions.Job{Image: testDigest, TimeLimitMS: 5, MemoryLimitMB: tc.memory, Cases: []submissions.Case{{Input: "1", Output: "1"}}})
+			f := newDispatchFixture(t, "", raw)
+			if err := f.b.dispatch(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if tc.sent && len(f.sent) != 1 {
+				t.Fatalf("%d MiB not sent: %s sent=%v", tc.memory, f.state(f.ids[0]), f.sent)
+			}
+			if !tc.sent && (f.state(f.ids[0]) != "DONE/JE/true/false" || len(f.sent) != 0) {
+				t.Fatalf("%d MiB: %s sent=%v", tc.memory, f.state(f.ids[0]), f.sent)
+			}
+		})
+	}
+}
+
 func TestErrorJudgeSettingsReachTheWorker(t *testing.T) {
 	margin := "5"
 	for name, errorJudge := range map[string]*problems.ErrorJudge{
