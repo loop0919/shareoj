@@ -46,6 +46,11 @@ type containerResult struct {
 	err                     error
 }
 
+// dockerMemoryMB is the memory given to Docker for a limit in MiB: Docker refuses less than 6 MiB.
+func dockerMemoryMB(memory int) int {
+	return max(memory, 6)
+}
+
 func container(ctx context.Context, image, dir, input string, memory int, deadline time.Duration, outputLimit int, command ...string) containerResult {
 	var token [12]byte
 	_, _ = rand.Read(token[:])
@@ -61,7 +66,7 @@ func container(ctx context.Context, image, dir, input string, memory int, deadli
 	diag := &boundedOutput{limit: 64 << 10, cancel: cancel}
 	args := []string{"run", "--name", name, "--pull=never", "--network=none", "--read-only",
 		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65534:65534",
-		"--cpus=1", fmt.Sprintf("--memory=%dm", memory), fmt.Sprintf("--memory-swap=%dm", memory),
+		"--cpus=1", fmt.Sprintf("--memory=%dm", dockerMemoryMB(memory)), fmt.Sprintf("--memory-swap=%dm", dockerMemoryMB(memory)),
 		"--pids-limit=64", "--ulimit=nofile=64:64", "--ulimit=fsize=33554432:33554432", "--ulimit=core=0:0",
 		"--log-driver=none", "--tmpfs=/tmp:rw,nosuid,nodev,size=128m,mode=1777", "--workdir=/tmp",
 		"--mount", "type=bind,src=" + dir + ",dst=/submission,readonly", "-i", image}

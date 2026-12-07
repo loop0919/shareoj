@@ -49,7 +49,7 @@ class SmokeReportTests(unittest.TestCase):
 
     def test_failed_language_is_excluded_without_skipping_next_language(self):
         baseline = iter(['AC', 'WA', 'CE', 'TLE', 'TLE', 'MLE', 'MLE', 'AC', 'OLE', 'AC', 'AC', 'AC', 'AC', 'AC', 'AC',
-                         'AC', 'MLE', 'AC', 'MLE', 'AC', 'MLE'])
+                         'AC', 'MLE', 'AC', 'MLE', 'AC', 'MLE', 'MLE', 'TLE'])
         def judge(job, _, save_output=None):
             first = next(baseline, None)
             if first:
@@ -70,7 +70,7 @@ class SmokeReportTests(unittest.TestCase):
         self.assertEqual(report['passedRuntimes'], ['c23-gcc-isolate'])
         self.assertEqual(report['failedRuntimes'], ['cpp23-gcc-isolate'])
         baseline = iter(['AC', 'WA', 'CE', 'TLE', 'TLE', 'MLE', 'MLE', 'AC', 'OLE', 'AC', 'AC', 'AC', 'AC', 'AC', 'AC',
-                         'AC', 'MLE', 'AC', 'MLE', 'AC', 'MLE'])
+                         'AC', 'MLE', 'AC', 'MLE', 'AC', 'MLE', 'MLE', 'TLE'])
         output, error = self.run_smoke(judge, AssertionError('interactor exceeded 256 MiB'))
         self.assertIsInstance(error, SystemExit)
         report = json.loads(output.splitlines()[-1])
@@ -81,7 +81,7 @@ class SmokeReportTests(unittest.TestCase):
         """Runs the whole smoke with python314 as the only language; error judge jobs get the real comparison."""
         seen = []
         baseline = iter(['AC', 'WA', 'CE', 'TLE', 'TLE', 'MLE', 'MLE', 'AC', 'OLE', 'AC', 'AC', 'AC', 'AC', 'AC', 'AC',
-                         'AC', 'MLE', 'AC', 'MLE', 'AC', 'MLE'])
+                         'AC', 'MLE', 'AC', 'MLE', 'AC', 'MLE', 'MLE', 'TLE'])
         def judge(job, _, save_output=None):
             first = next(baseline, None)
             if first:

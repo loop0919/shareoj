@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const props = defineProps<{ id: string, modelValue: string, options: number[], defaultValue: number, step?: number, label: string, labelledby: string, disabled?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+// typing is true while the field holds text that has not been entered yet.
+const emit = defineEmits<{ 'update:modelValue': [value: string], 'typing': [typing: boolean] }>()
 const text = ref(props.modelValue)
 const focused = ref(false)
 const minimum = computed(() => props.options[0]!)
@@ -15,10 +16,12 @@ function update(event: Event) {
   text.value = (event.target as HTMLInputElement).value
   // Keep saves and previews valid while allowing intermediate text during typing.
   emit('update:modelValue', String(normalize(text.value)))
+  emit('typing', true)
 }
 function commit() {
   text.value = String(normalize(text.value))
   emit('update:modelValue', text.value)
+  emit('typing', false)
 }
 function blur() {
   commit()
@@ -32,6 +35,7 @@ function move(direction: number) {
     : [...props.options].reverse().find(value => value < current) ?? minimum.value
   text.value = String(value)
   emit('update:modelValue', text.value)
+  emit('typing', false)
 }
 function onKey(event: KeyboardEvent) {
   if (event.isComposing) return

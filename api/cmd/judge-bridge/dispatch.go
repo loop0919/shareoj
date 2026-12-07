@@ -236,7 +236,7 @@ func (b bridge) sendSubmission(ctx context.Context, tx pgx.Tx, id, attempt, sour
 		job.Image = b.runtime
 		observe("runtime_rebound", "", "", id, attempt)
 	}
-	if job.Image != b.runtime || job.MemoryLimitMB < 64 || job.MemoryLimitMB > 512 {
+	if job.Image != b.runtime || job.MemoryLimitMB < 1 || job.MemoryLimitMB > 512 {
 		stage = "finish_je"
 		return finishAsJE(ctx, tx, "runtime_mismatch", id, attempt)
 	}

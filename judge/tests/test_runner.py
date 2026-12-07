@@ -27,7 +27,7 @@ class RunnerTests(unittest.TestCase):
         from subprocess import CompletedProcess
         job = dict(runtime='cpp23-gcc-isolate', runtimeDigest='sha256:test', source='int main(){}',
                    timeLimitMs=1000, cases=[dict(input='', output='')])
-        for memory in (None, True, '315', 315.5, 512.0, 63, 513):
+        for memory in (None, True, '315', 315.5, 512.0, 0, -1, 513):
             with self.subTest(invalid=memory), patch.object(sandbox, 'invoke') as invoke:
                 job['memoryLimitMb'] = memory
                 with self.assertRaisesRegex(ValueError, 'memory limit'):
@@ -35,7 +35,7 @@ class RunnerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'invalid limits'):
                     sandbox.execute(job)
                 invoke.assert_not_called()
-        for memory in (64, 315, 512):
+        for memory in (1, 2, 63, 64, 222, 315, 512):
             with self.subTest(memory=memory), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root / 'box').mkdir()
@@ -61,25 +61,52 @@ class RunnerTests(unittest.TestCase):
     def test_invalid_time_limits_are_rejected(self):
         job = dict(runtime='cpp23-gcc-isolate', runtimeDigest='sha256:test', source='int main(){}',
                    memoryLimitMb=512, cases=[dict(input='', output='')])
-        for ms in (None, True, '1000', 1000.0, 0, 99, 5001, 5100, 150, 1050):
+        for ms in (None, True, '1000', 1000.0, 0, 4, 7, 99, 5001, 5005, 5100, 1052):
             with self.subTest(invalid=ms):
                 job['timeLimitMs'] = ms
                 with self.assertRaisesRegex(ValueError, 'time limit'):
                     host.validate_job(job, 'sha256:test')
-        for ms in (100, 1000, 5000):
+        for ms in (5, 10, 95, 100, 150, 1050, 1000, 5000):
             with self.subTest(valid=ms):
                 job['timeLimitMs'] = ms
                 host.validate_job(job, 'sha256:test')
+
+    def test_time_limits_reach_isolate(self):
+        import tempfile
+        from subprocess import CompletedProcess
+        with patch.object(sandbox, 'invoke') as invoke:
+            with self.assertRaisesRegex(ValueError, 'invalid limits'):
+                sandbox.execute(dict(runtime='cpp23-gcc-isolate', input='', timeLimitMs=4, memoryLimitMb=512))
+            invoke.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'box').mkdir()
+            artifact, meta = root / 'main', root / 'meta'
+            artifact.write_bytes(b'program')
+            limits = []
+            def invoke(args, **kwargs):
+                if '--run' in args:
+                    limits.extend(arg for arg in args if arg.startswith(('--time=', '--wall-time=')))
+                    meta.write_text('time:0.001\ntime-wall:0.002\ncg-mem:1024')
+                    (root / 'box/stdout').write_bytes(b'')
+                    (root / 'box/stderr').write_bytes(b'')
+                return CompletedProcess(args, 0, stdout=str(root).encode())
+            with patch.object(sandbox, 'invoke', invoke), patch.object(sandbox, 'META', meta):
+                sandbox.execute(dict(runtime='cpp23-gcc-isolate', input='', timeLimitMs=5, memoryLimitMb=1), artifact=artifact)
+            self.assertEqual(limits, ['--time=0.005', '--wall-time=1.015'])
 
     def test_submission_heap_caps_scale_with_the_memory_limit(self):
         import tempfile
         from subprocess import CompletedProcess
         def flags(args, prefix):
             return [arg for arg in args if arg.startswith(prefix)]
-        expected = {64: ('0x1800000', '48MiB', '--vm.Xmx32m', 40, '-Xmx32m'),
-                    256: ('0x6000000', '192MiB', '--vm.Xmx128m', 160, '-Xmx128m'),
-                    315: ('0x7600000', '236MiB', '--vm.Xmx157m', 196, '-Xmx157m'),
-                    512: ('0xc000000', '384MiB', '--vm.Xmx256m', 320, '-Xmx256m')}
+        # Below 64 MiB a cap never falls under 1 MiB, Java's under the 2 MiB the JVM accepts, and -Xms follows -Xmx down.
+        expected = {1: ('0x100000', '1MiB', '--vm.Xmx1m', 1, ['-Xms2m', '-Xmx2m']),
+                    16: ('0x600000', '12MiB', '--vm.Xmx8m', 10, ['-Xms8m', '-Xmx8m']),
+                    64: ('0x1800000', '48MiB', '--vm.Xmx32m', 40, ['-Xms16m', '-Xmx32m']),
+                    256: ('0x6000000', '192MiB', '--vm.Xmx128m', 160, ['-Xms16m', '-Xmx128m']),
+                    315: ('0x7600000', '236MiB', '--vm.Xmx157m', 196, ['-Xms16m', '-Xmx157m']),
+                    512: ('0xc000000', '384MiB', '--vm.Xmx256m', 320, ['-Xms16m', '-Xmx256m'])}
         for memory, (csharp, go, truffle, v8, java) in expected.items():
             environment = {'csharp14-isolate': ('--env=DOTNET_GCHeapHardLimit=', [csharp]),
                            'go127-isolate': ('--env=GOMEMLIMIT=', [go]),
@@ -109,7 +136,7 @@ class RunnerTests(unittest.TestCase):
                         return CompletedProcess(args, 0, stdout=str(root).encode())
                     with patch.object(sandbox, 'invoke', invoke), patch.object(sandbox, 'META', meta):
                         sandbox.execute(dict(runtime=name, input='', timeLimitMs=1000, memoryLimitMb=memory), artifact=artifact)
-                    self.assertEqual([flags(command, '-Xm') for command in commands], [['-Xms16m', java]])
+                    self.assertEqual([flags(command, '-Xm') for command in commands], [java])
 
     def test_compile_heap_caps_stay_fixed(self):
         expected = {'csharp14-isolate': 'DOTNET_GCHeapHardLimit=0x20000000',

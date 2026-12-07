@@ -92,7 +92,7 @@ def execute(request, compile_phase=False, *, artifact=None, checker_files=None, 
     else:
         memory = request.get('memoryLimitMb')
         ms = request.get('timeLimitMs')
-        if type(memory) is not int or not 64 <= memory <= 512 or type(ms) is not int or not 100 <= ms <= 5000 or ms % 100:
+        if type(memory) is not int or not 1 <= memory <= 512 or type(ms) is not int or not 5 <= ms <= 5000 or ms % 5:
             raise ValueError('invalid limits')
         cpu, wall = ms / 1000, 3 * ms / 1000 + 1
     init = invoke(['--init'])
@@ -246,14 +246,17 @@ def run_args(runtime, cpu, wall, memory, *, compile_phase=False, meta=None, inte
 
 def scaled_heap(at_512, memory):
     """A submission heap cap in MiB, scaled from its value at a 512 MiB memory limit."""
-    return at_512 * memory // 512
+    # A cap of 0 would mean no cap, or an invalid flag, under the smallest memory limits.
+    return max(1, at_512 * memory // 512)
 
 
 def java_heap(command, memory, *, interactor=False):
-    """The Java command with its -Xmx256m (the value at 512 MiB) replaced for this run."""
-    # The interactor keeps a fixed cap; a submission's cap scales with its memory limit.
-    heap = '-Xmx128m' if interactor else f'-Xmx{scaled_heap(256, memory)}m'
-    return [heap if arg == '-Xmx256m' else arg for arg in command]
+    """The Java command with its -Xmx256m and -Xms16m (the values at 512 MiB) replaced for this run."""
+    # The interactor keeps a fixed cap; a submission's cap scales with its memory limit. The JVM refuses a maximum
+    # heap below 2 MiB, or an initial heap above the maximum, so a low limit ends in the cgroup's MLE instead.
+    maximum = 128 if interactor else max(2, scaled_heap(256, memory))
+    replaced = {'-Xmx256m': f'-Xmx{maximum}m', '-Xms16m': f'-Xms{min(16, maximum)}m'}
+    return [replaced.get(arg, arg) for arg in command]
 
 
 def prepare_dependencies(box, runtime):

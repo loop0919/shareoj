@@ -438,3 +438,11 @@ func TestCodeRunLocallyRejectsUnknownRuntime(t *testing.T) {
 		}
 	}
 }
+
+func TestDockerMemoryKeepsDockersMinimum(t *testing.T) {
+	for memory, want := range map[int]int{1: 6, 6: 6, 64: 64, 1536: 1536} {
+		if got := dockerMemoryMB(memory); got != want {
+			t.Errorf("dockerMemoryMB(%d) = %d, want %d", memory, got, want)
+		}
+	}
+}

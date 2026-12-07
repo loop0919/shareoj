@@ -73,7 +73,9 @@ func TestSubmitAndRejudgeAgreeOnReadiness(t *testing.T) {
 		isolate, sample, local, localSample bool
 	}{
 		{"plain", `{}`, true, true, true, true},
-		{"memory 63", `{"memoryLimitMb":"63"}`, false, false, false, false},
+		{"memory 0", `{"memoryLimitMb":"0"}`, false, false, false, false},
+		{"memory 1", `{"memoryLimitMb":"1"}`, true, true, true, true},
+		{"memory 63", `{"memoryLimitMb":"63"}`, true, true, true, true},
 		{"memory 64", `{"memoryLimitMb":"64"}`, true, true, true, true},
 		{"memory 512", `{"memoryLimitMb":"512"}`, true, true, true, true},
 		{"memory 513", `{"memoryLimitMb":"513"}`, false, false, false, false},

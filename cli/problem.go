@@ -252,6 +252,9 @@ func readConfig(root *os.Root) (problemConfig, error) {
 	return c, nil
 }
 
+// lowLimitWarning is what check says about limits under which some languages fail just by starting.
+const lowLimitWarning = "time_limit_ms below 100 or memory_limit_mb below 64: some languages exceed these limits just by starting, and a submission's output counts toward memory_limit_mb"
+
 // built is a problem directory read once: the draft to save, the warnings about it, and the test cases and statement
 // text that went into it. cases is nil without [tests].
 type built struct {
@@ -262,8 +265,8 @@ type built struct {
 }
 
 func buildDraft(root *os.Root, c problemConfig) (built, error) {
-	if !validText(c.Title, 120) || c.TimeMS < 100 || c.TimeMS > 5000 || c.TimeMS%100 != 0 || c.MemoryMB < 64 || c.MemoryMB > 512 {
-		return built{}, errors.New("title must be at most 120 characters; time_limit_ms: 100..5000 in steps of 100; memory_limit_mb: 64..512")
+	if !validText(c.Title, 120) || c.TimeMS < 5 || c.TimeMS > 5000 || c.TimeMS%5 != 0 || c.MemoryMB < 1 || c.MemoryMB > 512 {
+		return built{}, errors.New("title must be at most 120 characters; time_limit_ms: 5..5000 in steps of 5; memory_limit_mb: 1..512")
 	}
 	if c.Difficulty != nil && (*c.Difficulty < 1 || *c.Difficulty > 10) {
 		return built{}, errors.New("difficulty must be 1..10")
@@ -357,7 +360,11 @@ func buildDraft(root *os.Root, c problemConfig) (built, error) {
 	} else if c.Tests != nil && len(c.Tests.Groups) > 0 {
 		return built{}, errors.New(`[[tests.groups]] requires [scoring] with mode = "groups" or "aggregate"`)
 	}
-	notes := imageWarnings
+	var notes []string
+	if c.TimeMS < 100 || c.MemoryMB < 64 {
+		notes = append(notes, lowLimitWarning)
+	}
+	notes = append(notes, imageWarnings...)
 	var cases []testCase
 	if c.Tests != nil {
 		var caseNotes []string

@@ -89,10 +89,10 @@ def validate_job(job, runtime):
     source = job.get('source')
     if not isinstance(source, str) or not 0 < len(source.encode()) <= sandbox.SOURCE_LIMIT or '\0' in source:
         raise ValueError('source')
-    if type(job.get('memoryLimitMb')) is not int or not 64 <= job['memoryLimitMb'] <= 512:
+    if type(job.get('memoryLimitMb')) is not int or not 1 <= job['memoryLimitMb'] <= 512:
         raise ValueError('memory limit')
     ms = job.get('timeLimitMs')
-    if type(ms) is not int or not 100 <= ms <= 5000 or ms % 100:
+    if type(ms) is not int or not 5 <= ms <= 5000 or ms % 5:
         raise ValueError('time limit')
     cases = job.get('cases')
     if not isinstance(cases, list) or not 1 <= len(cases) <= 100:

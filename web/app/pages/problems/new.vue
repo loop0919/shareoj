@@ -70,10 +70,15 @@ const activeMarkdown = computed({
   get: () => section.value === 'editorial' ? draft.editorial : draft.markdown,
   set: value => { if (section.value === 'editorial') draft.editorial = value; else draft.markdown = value },
 })
-const timeLimitOptions = Array.from({ length: 50 }, (_, index) => (index + 1) * 100)
-const memoryLimitPresets = [64, 128, 256, 512]
+// Typed limits take any multiple of 5 ms; the buttons move through 5 ms and the multiples of 100 ms.
+const timeLimitOptions = [5, ...Array.from({ length: 50 }, (_, index) => (index + 1) * 100)]
+const memoryLimitPresets = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
 // Keep in-range memory limits from older drafts selectable.
-const memoryLimitOptions = computed(() => [...new Set([...memoryLimitPresets, Number(draft.memoryLimitMb)])].filter(value => value >= 64 && value <= 512).sort((a, b) => a - b))
+const memoryLimitOptions = computed(() => [...new Set([...memoryLimitPresets, Number(draft.memoryLimitMb)])].filter(value => value >= 1 && value <= 512).sort((a, b) => a - b))
+// Below these, some languages exceed the limit just by starting.
+const lowLimits = computed(() => Number(draft.timeLimitMs) < 100 || Number(draft.memoryLimitMb) < 64)
+// Typing 256 passes through 25, so the warning waits until a limit is entered.
+const limitTyping = reactive({ time: false, memory: false })
 const {
   mode, workspace, splitPercent, resizing, setSplit, startResize, moveResize, stopResize, resizeWithKeyboard,
   editor, syncSource, insertSnippet, preview, editorScrolled, previewScrolled,
@@ -181,12 +186,13 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
         <div class="field"><div class="field-heading difficulty-heading"><label for="problem-difficulty">難易度（作成者設定）</label><NuxtLink class="source-guide-link" to="/docs/difficulty" target="_blank" rel="noopener noreferrer" aria-label="難易度の目安" title="難易度の目安"><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5M12 16h.01" /></svg></NuxtLink></div><DifficultySelect id="problem-difficulty" v-model="draft.difficulty" label="難易度（作成者設定）" :disabled="!ready || publishing" /></div>
         <div>
           <div class="field-heading"><span class="limit-field-label" id="time-limit-label">実行時間制限 <span>ms</span></span></div>
-          <LimitStepper id="time-limit" v-model="draft.timeLimitMs" :options="timeLimitOptions" :default-value="2000" :step="100" label="実行時間制限" labelledby="time-limit-label" :disabled="!ready || publishing" />
+          <LimitStepper id="time-limit" v-model="draft.timeLimitMs" :options="timeLimitOptions" :default-value="2000" :step="5" label="実行時間制限" labelledby="time-limit-label" :disabled="!ready || publishing" @typing="limitTyping.time = $event" />
         </div>
         <div>
           <div class="field-heading"><span class="limit-field-label" id="memory-limit-label">メモリ制限 <span>MiB</span></span></div>
-          <LimitStepper id="memory-limit" v-model="draft.memoryLimitMb" :options="memoryLimitOptions" :default-value="512" label="メモリ制限" labelledby="memory-limit-label" :disabled="!ready || publishing" />
+          <LimitStepper id="memory-limit" v-model="draft.memoryLimitMb" :options="memoryLimitOptions" :default-value="512" label="メモリ制限" labelledby="memory-limit-label" :disabled="!ready || publishing" @typing="limitTyping.memory = $event" />
         </div>
+        <p v-if="lowLimits && !limitTyping.time && !limitTyping.memory" id="limit-warning" class="limit-warning" role="status">100 ms未満または64 MiB未満では、起動だけで制限を超える言語があります。提出の出力もメモリ制限に数えます。</p>
       </div>
     </div>
     <div ref="workspace" class="author-workspace" :class="{ 'is-resizing': resizing }" :data-mode="mode" :style="{ '--editor-left': `${splitPercent}fr`, '--editor-right': `${100 - splitPercent}fr` }">
@@ -270,6 +276,7 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
 .readiness-row > div { flex: 1; min-width: 0; }
 .difficulty-heading .source-guide-link { width: 18px; height: 18px; flex-shrink: 0; }
 .problem-settings-toggle { display: none; }
+.limit-warning { grid-column: 1 / -1; margin: 0; color: var(--color-error); font-size: .8125rem; overflow-wrap: anywhere; }
 @media (pointer: coarse) {
   .problem-settings { --problem-setting-height: 67px; }
 }

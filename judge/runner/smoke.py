@@ -141,6 +141,15 @@ with slot():
             result = judge(job, runtime)
             assert result['verdict'] == expected, (memory, expected, result)
             print('memory', memory, expected, 'OK', flush=True)
+    # The smallest limits are enforced. Nothing is asked to pass this close to the startup cost.
+    for label, limit, source, time_limit, memory_limit, expected in (
+            ('memory', 1, allocate.replace('MEMORY', '16'), 1000, 1, 'MLE'),
+            ('time', 5, 'int main(){volatile unsigned long x=0;for(;;)x++;}', 5, 512, 'TLE')):
+        job = dict(runtime='cpp23-gcc-isolate', runtimeDigest=runtime, source=source,
+                   timeLimitMs=time_limit, memoryLimitMb=memory_limit, cases=[dict(input='', output='3')])
+        result = judge(job, runtime)
+        assert result['verdict'] == expected, (label, limit, expected, result)
+        print(label, limit, expected, 'OK', flush=True)
     fixtures = json.loads(Path('/opt/judge/language-smoke.json').read_text())
     requested = os.environ.get('JUDGE_SMOKE_RUNTIMES', ','.join(RUNTIMES)).split(',')
     if not requested or any(name not in RUNTIMES for name in requested):
