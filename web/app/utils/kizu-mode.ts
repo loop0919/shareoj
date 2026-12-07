@@ -1,7 +1,7 @@
 import type { StreamParser } from '@codemirror/language'
 import type { HLJSApi, Language } from 'highlight.js'
 
-// The keywords of Kizu 0.23's lexer (token.kizu); words the parser reads in place, such as region and error, stay plain.
+// The keywords of Kizu 0.25's lexer (token.kizu); words the parser reads in place, such as region and error, stay plain.
 const keywords = new Set('fn import pub let var return defer errdefer if else while for break continue match struct enum union and or unsafe extern export comptime try move orelse catch with'.split(' '))
 const types = new Set('i8 i16 i32 i64 isize u8 u16 u32 u64 usize f32 f64 bool void'.split(' '))
 

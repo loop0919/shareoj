@@ -583,7 +583,7 @@
       "output": "20\n22\n"
     }
   ],
-  "kizu023-isolate": [
+  "kizu025-isolate": [
     {
       "name": "stdin",
       "source": "import std;\n\nfn main() -> std::io::Error!void {\n    let io = std::io::blocking();\n    let allocator = std::mem::page_allocator();\n    let text = try std::io::read_stdin(io, allocator, std::mem::Limit::Unlimited);\n    defer text.deinit(allocator);\n    let bytes = text.as_bytes();\n    var scan = std::io::scanner(bytes);\n    var sum: i64 = 0;\n    while scan.next_i64() |v| {\n        sum = sum + v;\n    }\n    var out = std::io::stdout_writer();\n    try out.write_i64(io, sum);\n    try out.write_byte(io, '\\n');\n    try out.flush(io);\n    return;\n}\n",
