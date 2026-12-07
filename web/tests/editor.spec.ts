@@ -123,6 +123,11 @@ test('limit steppers move by 100 ms and powers of two, and low limits warn', asy
   await memory.press('Tab')
   await expect(page.getByRole('button', { name: 'メモリ制限を増やす', exact: true })).toBeDisabled()
   await expect(warning).toHaveCount(0)
+  // Typing 256 passes through 25; the warning waits until the value is entered.
+  await memory.fill('25')
+  await expect(warning).toHaveCount(0)
+  await memory.press('Tab')
+  await expect(warning).toBeVisible()
   await time.fill('100')
   await memory.fill('64')
   await memory.press('Tab')
