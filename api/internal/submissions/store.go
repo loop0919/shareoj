@@ -250,7 +250,7 @@ func judgeReady(draft, runtime, checkerRuntimes, sampleCheck string) string {
 	unset := func(key string) string {
 		return `COALESCE(` + draft + `->'` + key + `','null'::jsonb) = 'null'::jsonb`
 	}
-	return `(` + draft + `->>'memoryLimitMb')::int BETWEEN 64 AND 512
+	return `(` + draft + `->>'memoryLimitMb')::int BETWEEN 1 AND 512
   AND (` + unset("checker") + ` OR
     (` + unset("errorJudge") + ` AND
      ` + draft + `->'checker'->>'runtime'=ANY(` + checkerRuntimes + `) AND

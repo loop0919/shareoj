@@ -64,7 +64,7 @@ func TestDraftTestCaseLimits(t *testing.T) {
 }
 
 func TestDraftMemoryLimit(t *testing.T) {
-	for memory, valid := range map[string]bool{"63": false, "64": true, "512": true, "513": false, "1024": false, "invalid": false} {
+	for memory, valid := range map[string]bool{"0": false, "1": true, "63": true, "64": true, "512": true, "513": false, "1024": false, "invalid": false} {
 		draft := problems.Draft{TimeLimitMS: "2000", MemoryLimitMB: memory}
 		if actual := validDraft(draft); actual != valid {
 			t.Errorf("memory %s: got valid=%v, want %v", memory, actual, valid)
@@ -395,13 +395,13 @@ func TestSubmissionsPostgres(t *testing.T) {
 	if _, err := store.Pool().Exec(ctx, `UPDATE problem_drafts SET published_draft=jsonb_set(published_draft,'{testCases,0,isSample}','true') WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	for _, memory := range []int{63, 513, 64, 315, 512} {
+	for _, memory := range []int{0, 513, 1, 64, 315, 512} {
 		if _, err := store.Pool().Exec(ctx, `UPDATE problem_drafts SET published_draft=jsonb_set(published_draft,'{memoryLimitMb}',to_jsonb($2::text)) WHERE id=$1`, id, fmt.Sprint(memory)); err != nil {
 			t.Fatal(err)
 		}
 		for _, sample := range []bool{false, true} {
 			input := fmt.Sprintf(`{"problemId":%q,"runtime":"c23-gcc","source":"int main(){}","easyTest":%t}`, id, sample)
-			if memory < 64 || memory > 512 {
+			if memory < 1 || memory > 512 {
 				request("POST", "/my/submissions", "alice", input, 409)
 				continue
 			}

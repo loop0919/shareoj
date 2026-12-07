@@ -98,7 +98,7 @@ func ValidDraft(d Draft, knownRuntimes []string) bool {
 	}
 
 	timeMS, e1 := strconv.Atoi(d.TimeLimitMS)
-	if e1 != nil || timeMS < 100 || timeMS > 5000 || timeMS%100 != 0 || len(d.TestCases) > 100 {
+	if e1 != nil || timeMS < 5 || timeMS > 5000 || timeMS%5 != 0 || len(d.TestCases) > 100 {
 		return false
 	}
 	var total, inline int64
@@ -136,7 +136,7 @@ func ValidDraft(d Draft, knownRuntimes []string) bool {
 	memory, e2 := strconv.Atoi(d.MemoryLimitMB)
 	return utf8.RuneCountInString(d.Title) <= 120 && utf8.RuneCountInString(d.Markdown) <= 100000 && utf8.RuneCountInString(d.Editorial) <= 100000 &&
 		!strings.ContainsRune(d.Title+d.Markdown+d.Editorial, '\x00') && len(d.TimeLimitMS) <= 10 && len(d.MemoryLimitMB) <= 10 &&
-		e2 == nil && memory >= 64 && memory <= 512
+		e2 == nil && memory >= 1 && memory <= 512
 }
 
 // MaxFullScore bounds a problem's full score like a contest's points, and MaxScoringGroups the number of its groups.
