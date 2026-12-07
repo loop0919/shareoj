@@ -73,6 +73,8 @@ with open(sys.argv[1], 'wb', buffering=0) as file:
             return [int(arg.split('=')[2]) >> 20 for arg in args if arg.startswith('--env=SBCL_BYTES_CONSED_BETWEEN_GCS=')]
         self.assertEqual(nursery(512), [51])
         self.assertEqual(nursery(64), [6])
+        self.assertEqual(nursery(8), [1])
+        self.assertEqual(nursery(1), [1])
         self.assertEqual(nursery(1024, compile_phase=True), [51])
         self.assertEqual(nursery(256, interactor=True), [25])
 

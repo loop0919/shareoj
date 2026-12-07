@@ -100,10 +100,13 @@ class RunnerTests(unittest.TestCase):
         from subprocess import CompletedProcess
         def flags(args, prefix):
             return [arg for arg in args if arg.startswith(prefix)]
-        expected = {64: ('0x1800000', '48MiB', '--vm.Xmx32m', 40, '-Xmx32m'),
-                    256: ('0x6000000', '192MiB', '--vm.Xmx128m', 160, '-Xmx128m'),
-                    315: ('0x7600000', '236MiB', '--vm.Xmx157m', 196, '-Xmx157m'),
-                    512: ('0xc000000', '384MiB', '--vm.Xmx256m', 320, '-Xmx256m')}
+        # Below 64 MiB a cap never falls under 1 MiB, Java's under the 2 MiB the JVM accepts, and -Xms follows -Xmx down.
+        expected = {1: ('0x100000', '1MiB', '--vm.Xmx1m', 1, ['-Xms2m', '-Xmx2m']),
+                    16: ('0x600000', '12MiB', '--vm.Xmx8m', 10, ['-Xms8m', '-Xmx8m']),
+                    64: ('0x1800000', '48MiB', '--vm.Xmx32m', 40, ['-Xms16m', '-Xmx32m']),
+                    256: ('0x6000000', '192MiB', '--vm.Xmx128m', 160, ['-Xms16m', '-Xmx128m']),
+                    315: ('0x7600000', '236MiB', '--vm.Xmx157m', 196, ['-Xms16m', '-Xmx157m']),
+                    512: ('0xc000000', '384MiB', '--vm.Xmx256m', 320, ['-Xms16m', '-Xmx256m'])}
         for memory, (csharp, go, truffle, v8, java) in expected.items():
             environment = {'csharp14-isolate': ('--env=DOTNET_GCHeapHardLimit=', [csharp]),
                            'go127-isolate': ('--env=GOMEMLIMIT=', [go]),
@@ -133,7 +136,7 @@ class RunnerTests(unittest.TestCase):
                         return CompletedProcess(args, 0, stdout=str(root).encode())
                     with patch.object(sandbox, 'invoke', invoke), patch.object(sandbox, 'META', meta):
                         sandbox.execute(dict(runtime=name, input='', timeLimitMs=1000, memoryLimitMb=memory), artifact=artifact)
-                    self.assertEqual([flags(command, '-Xm') for command in commands], [['-Xms16m', java]])
+                    self.assertEqual([flags(command, '-Xm') for command in commands], [java])
 
     def test_compile_heap_caps_stay_fixed(self):
         expected = {'csharp14-isolate': 'DOTNET_GCHeapHardLimit=0x20000000',
