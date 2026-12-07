@@ -27,7 +27,7 @@ class RunnerTests(unittest.TestCase):
         from subprocess import CompletedProcess
         job = dict(runtime='cpp23-gcc-isolate', runtimeDigest='sha256:test', source='int main(){}',
                    timeLimitMs=1000, cases=[dict(input='', output='')])
-        for memory in (None, True, '315', 315.5, 512.0, 63, 513):
+        for memory in (None, True, '315', 315.5, 512.0, 0, -1, 513):
             with self.subTest(invalid=memory), patch.object(sandbox, 'invoke') as invoke:
                 job['memoryLimitMb'] = memory
                 with self.assertRaisesRegex(ValueError, 'memory limit'):
@@ -35,7 +35,7 @@ class RunnerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'invalid limits'):
                     sandbox.execute(job)
                 invoke.assert_not_called()
-        for memory in (64, 315, 512):
+        for memory in (1, 2, 63, 64, 222, 315, 512):
             with self.subTest(memory=memory), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root / 'box').mkdir()
@@ -61,15 +61,39 @@ class RunnerTests(unittest.TestCase):
     def test_invalid_time_limits_are_rejected(self):
         job = dict(runtime='cpp23-gcc-isolate', runtimeDigest='sha256:test', source='int main(){}',
                    memoryLimitMb=512, cases=[dict(input='', output='')])
-        for ms in (None, True, '1000', 1000.0, 0, 99, 5001, 5100, 150, 1050):
+        for ms in (None, True, '1000', 1000.0, 0, 4, 7, 99, 5001, 5005, 5100, 1052):
             with self.subTest(invalid=ms):
                 job['timeLimitMs'] = ms
                 with self.assertRaisesRegex(ValueError, 'time limit'):
                     host.validate_job(job, 'sha256:test')
-        for ms in (100, 1000, 5000):
+        for ms in (5, 10, 95, 100, 150, 1050, 1000, 5000):
             with self.subTest(valid=ms):
                 job['timeLimitMs'] = ms
                 host.validate_job(job, 'sha256:test')
+
+    def test_time_limits_reach_isolate(self):
+        import tempfile
+        from subprocess import CompletedProcess
+        with patch.object(sandbox, 'invoke') as invoke:
+            with self.assertRaisesRegex(ValueError, 'invalid limits'):
+                sandbox.execute(dict(runtime='cpp23-gcc-isolate', input='', timeLimitMs=4, memoryLimitMb=512))
+            invoke.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'box').mkdir()
+            artifact, meta = root / 'main', root / 'meta'
+            artifact.write_bytes(b'program')
+            limits = []
+            def invoke(args, **kwargs):
+                if '--run' in args:
+                    limits.extend(arg for arg in args if arg.startswith(('--time=', '--wall-time=')))
+                    meta.write_text('time:0.001\ntime-wall:0.002\ncg-mem:1024')
+                    (root / 'box/stdout').write_bytes(b'')
+                    (root / 'box/stderr').write_bytes(b'')
+                return CompletedProcess(args, 0, stdout=str(root).encode())
+            with patch.object(sandbox, 'invoke', invoke), patch.object(sandbox, 'META', meta):
+                sandbox.execute(dict(runtime='cpp23-gcc-isolate', input='', timeLimitMs=5, memoryLimitMb=1), artifact=artifact)
+            self.assertEqual(limits, ['--time=0.005', '--wall-time=1.015'])
 
     def test_submission_heap_caps_scale_with_the_memory_limit(self):
         import tempfile
