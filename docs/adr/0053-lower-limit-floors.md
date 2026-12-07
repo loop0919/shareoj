@@ -76,6 +76,9 @@ Dockerは6 MiB未満のメモリを受け付けないので、ローカル版は
 workerとbridgeを先に配り、新しい範囲を受け付けるようにしてから、API、Web、CLIを配る。
 APIが先に低い値を受け付けると、bridgeかworkerがその提出をJEにする。
 bridgeはジャッジの配布（`rolling`）で配られる。
+workerのsmokeは、Python、Java、C#を1 MiBで、Javaを20 MiBで動かした判定を`low-limit`の行に記録する。
+smokeはこの判定では止まらない。
+APIを配る前に、どれもJEでないことと、20 MiBのJavaがREでないことをこの記録で確かめる。
 
 ## 結果
 

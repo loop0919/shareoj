@@ -150,6 +150,15 @@ with slot():
         result = judge(job, runtime)
         assert result['verdict'] == expected, (label, limit, expected, result)
         print(label, limit, expected, 'OK', flush=True)
+    # Heap caps meet the smallest limits in these languages. Only recorded: the operator reads that none is JE, and
+    # that Java at 20 MiB is not refused (initial heap above maximum), before the API offers limits below 64 MiB.
+    java = 'public class Main{public static void main(String[] a){System.out.println(3);}}'
+    csharp = 'class Program{static void Main(){System.Console.WriteLine(3);}}'
+    for name, source, memory_limit in (('python314-isolate', 'print(3)', 1), ('java25-isolate', java, 1),
+                                       ('java25-isolate', java, 20), ('csharp14-isolate', csharp, 1)):
+        job = dict(runtime=name, runtimeDigest=runtime, source=source, timeLimitMs=2000, memoryLimitMb=memory_limit,
+                   cases=[dict(input='', output='3')])
+        print('low-limit', name, memory_limit, judge(job, runtime)['verdict'], flush=True)
     fixtures = json.loads(Path('/opt/judge/language-smoke.json').read_text())
     requested = os.environ.get('JUDGE_SMOKE_RUNTIMES', ','.join(RUNTIMES)).split(',')
     if not requested or any(name not in RUNTIMES for name in requested):

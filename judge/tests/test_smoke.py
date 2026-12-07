@@ -77,6 +77,36 @@ class SmokeReportTests(unittest.TestCase):
         self.assertEqual(report['passedRuntimes'], [])
         self.assertEqual(set(report['failedRuntimes']), {'cpp23-gcc-isolate', 'c23-gcc-isolate'})
 
+    def test_low_limits_in_other_languages_are_reported_without_stopping_the_smoke(self):
+        probes = []
+        baseline = iter(['AC', 'WA', 'CE', 'TLE', 'TLE', 'MLE', 'MLE', 'AC', 'OLE', 'AC', 'AC', 'AC', 'AC', 'AC', 'AC',
+                         'AC', 'MLE', 'AC', 'MLE', 'AC', 'MLE', 'MLE', 'TLE'])
+        def judge(job, _, save_output=None):
+            first = next(baseline, None)
+            if first:
+                return {'verdict': first}
+            if job['memoryLimitMb'] < 64:
+                probes.append((job['runtime'], job['memoryLimitMb'], job['timeLimitMs']))
+                return {'verdict': 'JE' if job['runtime'] == 'csharp14-isolate' else 'MLE'}
+            if job.get('errorJudge'):
+                printed = job['source'].removeprefix('print("').removesuffix('")')
+                return {'verdict': 'AC' if REAL_MATCHES(printed.encode(), job['cases'][0]['output'].encode(),
+                                                        job['errorJudge']) else 'WA', 'errorJudge': True}
+            if job.get('checker'):
+                return {'verdict': 'AC' if job['checker']['source'] == 'print(3)' else 'WA'}
+            if job.get('generate'):
+                for _ in job['cases']:
+                    save_output(b'3\n')
+            return {'verdict': 'AC'}
+        fixtures = json.dumps({'python314-isolate': [{'name': 'echo', 'source': 'print(3)', 'verdict': 'AC'}]})
+        output, error = self.run_smoke(judge, runtimes='python314-isolate', fixtures=fixtures)
+        self.assertIsNone(error)
+        self.assertEqual(probes, [('python314-isolate', 1, 2000), ('java25-isolate', 1, 2000),
+                                  ('java25-isolate', 20, 2000), ('csharp14-isolate', 1, 2000)])
+        self.assertIn('low-limit java25-isolate 20 MLE', output)
+        self.assertIn('low-limit csharp14-isolate 1 JE', output)
+        self.assertEqual(json.loads(output.splitlines()[-1])['passedRuntimes'], ['python314-isolate'])
+
     def error_judge_run(self, wrong_for=None):
         """Runs the whole smoke with python314 as the only language; error judge jobs get the real comparison."""
         seen = []
