@@ -61,3 +61,4 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0050](0050-keep-one-runtime-tree-and-reimage-hosts.md) | Accepted（2026-12-01に移行済み） | 採点台に旧ランタイムを残さず、ルートボリュームを差し替えて34 GiBにする |
 | [0051](0051-size-pool-and-api-for-150-people.md) | Accepted（2026-12-03に5台へ移行。負荷試験は100人が合格、150人は不合格） | 150人までのコンテストに備えて、採点台を5台にし、APIの上限を上げる |
 | [0052](0052-choose-contest-capacity-from-discord.md) | Accepted（実装済み、未配布） | 運営者がDiscordからコンテストごとの採点台の台数を決める |
+| [0053](0053-lower-limit-floors.md) | Accepted（実装済み、未配布） | 時間制限を5 msから、メモリ制限を1 MiBから選べるようにする |
