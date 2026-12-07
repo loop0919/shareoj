@@ -598,7 +598,7 @@ sha256sum judge/.build/runtime-functional.tar.gz
 
 ## Kizuの追加
 
-`kizu023`は[Kizu](https://github.com/kizu-lang/kizu)のv0.23.0である。
+`kizu025`は[Kizu](https://github.com/kizu-lang/kizu)のv0.25.0である。
 公式のLinux x64配布物をSHA-256で固定し、`/opt/judge-runtimes/kizu`へ展開する。
 残すのはコンパイラの`bin/kizu`と標準ライブラリの`lib/kizu/std`である。
 ブラウザ向けのモジュール読み込み（`lib/kizu/browser`）と、配布物のコンパイラ自身のビルド記録（`bin/kizu.kizu-build.json`）は、ネイティブのビルドで使わないので展開後に削除する。
@@ -612,6 +612,9 @@ kizuはオブジェクトファイルまでを自分で作り、リンクだけ�
 リンクには`build-essential`のcrtファイル（`Scrt1.o`、`crti.o`、GCC 13の`crtbeginS.o`など）、`libgcc.a`、libcを使う。
 RustがホストのGCCでリンクするのと同じ形で、workerは`install.sh`で`build-essential`を入れているため、ボックスのPATH（`/usr/bin:/bin`）のままで足りる。
 `ld`が見つからないと、「Linux linking requires ld.lld or ld in PATH」でCEになる。
+v0.25.0で加わった`--cpu`は指定せず、既定の`baseline`で生成する。
+`baseline`の出力は、`--cpu`がなかった版と同じ命令を使う。
+ほかの処理系も、ビルドしたホストのCPUに合わせた命令（`-march=native`など）を使っていない。
 ビルドのキャッシュは`KIZU_CACHE_DIR=/box/kizu-cache`、中間のオブジェクトは`TMPDIR=/box`に置くので、ボックスの外に書かない。
 キャッシュはファイルの置き換え（rename）で更新し、ファイルロックを使わない。
 isolateが拒む`flock`やロック用の`fcntl`を使わないため、Goのような`--syscalls`の例外は要らない。
@@ -644,9 +647,9 @@ docker run --rm --network=none -e OWNER="$(id -u):$(id -g)" -v "$runtime_stage:/
   -v "$PWD/judge/runtime/build-runtime-additions.py:/build/build-runtime-additions.py:ro" \
   kizu-runtime-builder:local sh -c \
   'python3 /build/build-runtime-additions.py kizu; s=$?; chown -R "$OWNER" /opt/judge-runtimes/kizu /opt/judge-runtimes/build-manifest; exit $s'
-tar -C "$runtime_stage" -I 'gzip -1' -cf judge/.build/runtime-kizu023.tar.gz judge-runtimes
+tar -C "$runtime_stage" -I 'gzip -1' -cf judge/.build/runtime-kizu025.tar.gz judge-runtimes
 rm -rf "$runtime_stage"
-sha256sum judge/.build/runtime-kizu023.tar.gz
+sha256sum judge/.build/runtime-kizu025.tar.gz
 ```
 
 - `kizu`ステップは、配布物のSHA-256をロックと照らし合わせてから展開する。
@@ -656,16 +659,18 @@ sha256sum judge/.build/runtime-kizu023.tar.gz
   このステップだけでは書き換えない。
 - `prepare-runtime-inputs.py --additions`は、240 MBの`dotnet.tar.gz`も取得する。
   `judge/.build/extension-inputs/dotnet.tar.gz`を先に`judge/.build/addition-inputs/`へ複製すれば、取得を省ける。
+- 前の版の`kizu.tar.gz`が`addition-inputs/`に残っていると、`prepare-runtime-inputs.py`はチェックサムの不一致で止まる。
+  別の名前に変えてから取得し直す。
 
-2026年12月4日にこの手順で作った`runtime-kizu023.tar.gz`のSHA-256は`fcc35546283a1f2dea9d3adb5904f4d3c440c84fcb4038d41afdc56015d465f9`である。
+2026年12月7日にこの手順で作った`runtime-kizu025.tar.gz`のSHA-256は`7fe6fe4de8f1d565c78a8b69000b950ff2ac32cd3ebc6e573e35aa225e073599`である。
 元のツリーとの差は、`kizu/`と`build-manifest/additions/sources.json`（Kizuの1件）だけだった（`diff -rq --no-dereference`）。
-workerの配布物は、ほかの変更と合わせてmainから`RUNTIME_ARCHIVE=.build/runtime-kizu023.tar.gz bash judge/build-assets.sh`で作る。
-配布は[統合コマンドの手順](deployment-checks.md#通常は統合コマンドを使う)で行い、`rollout.json`の`publish_runtimes`に`kizu023`を加える。
+workerの配布物は、ほかの変更と合わせてmainから`RUNTIME_ARCHIVE=.build/runtime-kizu025.tar.gz bash judge/build-assets.sh`で作る。
+配布は[統合コマンドの手順](deployment-checks.md#通常は統合コマンドを使う)で行い、`rollout.json`の`publish_runtimes`に`kizu025`を加える。
 全言語の実機smokeに合格してから公開する。
 
 ### Kizuのローカル検証
 
-2026年12月4日に、上の手順で作ったツリーを`/opt`に読み取り専用で置き、Ubuntu 24.04と`build-essential`のコンテナで提出と同じコマンドと環境変数を確かめた。
+2026年12月7日に、上の手順で作ったツリーを`/opt`に読み取り専用で置き、Ubuntu 24.04と`build-essential`のコンテナで提出と同じコマンドと環境変数を確かめた。
 
 - コンテナは`--network=none --cpus=1 --pids-limit=64`で、開けるファイル数、ファイルサイズ、プロセス数の上限は`run_args`の値に合わせた。
   メモリはコンパイルで1 GiB、実行で512 MiB、interactorで256 MiBである。
@@ -679,14 +684,16 @@ workerの配布物は、ほかの変更と合わせてmainから`RUNTIME_ARCHIVE
 
 | 項目 | CPU時間 | ピーク |
 | --- | --- | --- |
-| Hello Worldのコンパイル | 1.19〜1.20秒 | 45 MiB |
-| fixtureのコンパイル | 0.91秒（CE）〜1.25秒 | 12〜53 MiB |
-| Hello Worldの実行 | 1 ms未満 | 1.5〜1.7 MiB |
-| $10^6$段の再帰 | 17〜21 ms | 17 MiB |
-| $2 \times 10^5$行の整数の和（`stdin`のfixture） | 6.6〜7.3 ms | 3.4 MiB |
+| Hello Worldのコンパイル | 0.29秒 | 46 MiB |
+| fixtureのコンパイル | 0.12秒（CE）〜0.33秒 | 13〜54 MiB |
+| Hello Worldの実行 | 1 ms未満 | 1.5 MiB |
+| $10^6$段の再帰 | 18〜21 ms | 17 MiB |
+| $2 \times 10^5$行の整数の和（`stdin`のfixture） | 5.7〜7.1 ms | 3.4〜3.6 MiB |
 
 - ピークは子プロセスの最大RSSである。
-  コンテナのcgroupの`memory.peak`は、Hello Worldのコンパイルで39 MiBだった。
+  コンテナのcgroupの`memory.peak`は、Hello Worldのコンパイルで40 MiBだった。
+- 同じ手順で測ったv0.23.0では、Hello Worldのコンパイルが1.19〜1.20秒、fixtureのコンパイルが0.91〜1.25秒だった。
+  v0.25.0ではどちらも約4分の1になった。
 - Hello Worldと$10^6$段の再帰は、メモリの上限を64 MiBにしても動いた。
 - 再帰は`(depth(n - 1) * 31 + n) % 1000000007`の形で測った。
   `depth(n - 1) + 1`のような形は、`--opt`でループになり、スタックを使わない。
