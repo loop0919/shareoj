@@ -1,6 +1,6 @@
 # ADR 0052: 運営者がDiscordからコンテストごとの採点台の台数を決める
 
-- 状態：Accepted（実装済み、未配布）
+- 状態：Accepted（2026-12-08に配布）
 - 決定日：2026-12-03
 - 一部変更：[ADR 0012](0012-run-judge-on-ec2-pool.md)の台数の制御（コンテストのときにburstをすべて動かす規則）、[コンテスト150人までの負荷に備える設計](../superpowers/specs/2026-12-03-contest-scale-150-design.md)の「コンテストのたびにburstを全台起動する」
 - 範囲：コンテストごとの台数の設定、自動の規則の台数、負荷の記録、台の手放し、Discordの`/capacity`。設計は[Discordからコンテストごとの採点台の台数を決める設計](../superpowers/specs/2026-12-03-contest-capacity-from-discord-design.md)にあり、運営の手順は[アカウントの停止と公開の急増の通知](../moderation.md)の「採点台の台数」、台の動きは[EC2の採点台の運用と切り替え](../judge/ec2-pool.md)の「台数制御の動き」にある

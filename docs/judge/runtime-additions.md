@@ -667,6 +667,7 @@ sha256sum judge/.build/runtime-kizu025.tar.gz
 workerの配布物は、ほかの変更と合わせてmainから`RUNTIME_ARCHIVE=.build/runtime-kizu025.tar.gz bash judge/build-assets.sh`で作る。
 配布は[統合コマンドの手順](deployment-checks.md#通常は統合コマンドを使う)で行い、`rollout.json`の`publish_runtimes`に`kizu025`を加える。
 全言語の実機smokeに合格してから公開する。
+2026年12月8日の`rolling`で配布し、全5台の実機smokeに合格して公開した。
 
 ### Kizuのローカル検証
 

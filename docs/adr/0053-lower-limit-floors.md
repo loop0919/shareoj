@@ -1,6 +1,6 @@
 # ADR 0053: 時間制限を5 msから、メモリ制限を1 MiBから選べるようにする
 
-- 状態：Accepted（実装済み、未配布）
+- 状態：Accepted（2026-12-08に配布）
 - 決定日：2026-12-07
 - 範囲：問題の時間制限とメモリ制限の範囲。API、judge-bridge、ジャッジのworker、ローカルのジャッジ、Web、CLI、JSON Schema。設計は[低い時間制限とメモリ制限の設計](../superpowers/specs/2026-12-07-lower-limit-floors-design.md)にある
 
