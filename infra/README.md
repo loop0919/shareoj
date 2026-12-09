@@ -202,6 +202,22 @@ cat /tmp/judge-migration-result.json
 呼び出し結果に`FunctionError`がなく、レスポンスが`{"migrated":true}`であることを確認する。
 失敗時はデプロイを進めず、専用LambdaのログとDB・Secrets Managerへの接続を確認する。
 
+### ジャッジコードが使う言語の集計
+
+言語の版を上げる前に、旧IDをジャッジコードで使っている問題を同じLambdaで数える。
+`report`を付けた呼び出しは読み取り専用のトランザクションで集計だけを行い、マイグレーションは流さない。
+`runtimes`を省くと全言語を返す。
+
+```console
+aws lambda invoke --function-name "$JUDGE_MIGRATION_FUNCTION" \
+  --cli-read-timeout 150 --cli-binary-format raw-in-base64-out \
+  --payload '{"report":"judge-code-runtimes","runtimes":["python314","kizu025"]}' /tmp/judge-code-runtimes.json
+jq '.judgeCodeRuntimes | group_by(.runtime) | map({runtime: .[0].runtime, problems: (map(.problemId) | unique | length)})' /tmp/judge-code-runtimes.json
+```
+
+各要素は`runtime`、`problemId`、`copy`（`draft`、`published`、`scheduled`）、`code`（`checker`、`interactor`、`runTwice`、`aggregator`、`validation`、`input`、`output`）を持つ。
+結果には問題のIDが含まれるので、リポジトリに保存しない。
+
 ## フロントエンドのデプロイ
 
 Bun 1.4.4とPython 3を使い、NuxtのAWS Lambda用出力をzipにまとめる。
