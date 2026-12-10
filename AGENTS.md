@@ -39,6 +39,9 @@ CIはGoに`golangci-lint`（gofumptを含む、設定は`api/.golangci.yml`と`c
 | DBスキーマ | `api/internal/database/testdata/schema.txt` | `TEST_DATABASE_URL=… go test ./internal/database -run SchemaContract -update`（`api`で） |
 | CLIのコマンドとオプション | `cli/testdata/contract/help.txt` | `go test -run HelpContract -update`（`cli`で） |
 | BFFのルート | `web/server/contract-routes.txt` | `python3 scripts/bff-routes.py --update` |
+| Webが読むAPIの応答型 | `api/internal/httpapi/testdata/contract/types.json` | `go test ./internal/httpapi -run Contract -update`（`api`で） |
+
+`web/shared/types`のzodスキーマは、`bun scripts/check-api-types.mjs`（`web`で）が`types.json`のGoの型と照合する。zodが読むフィールドをGoが送らない、送らないことがある（`omitempty`）、値の種類が違う、と落ちる。新しいzodスキーマは、照合するGoの型か照合しない理由をこのスクリプトに書く。照合するGoの型は`api/internal/httpapi/types_contract_test.go`の`responseTypes`に足す。
 
 `refactor:`のコミットだけのPRは、契約ファイル、マイグレーション、`api/features/`の仕様、`scripts/adr-specs-exempt.txt`、`go.mod`・`go.sum`・`bun.lock`・`package.json`、`infra/`を変えると`scripts/refactor-guard.py`で落ちる。動作や依存を変える変更は、`feat:`、`fix:`、`build:`などの別のコミットにする。
 

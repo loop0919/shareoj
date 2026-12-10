@@ -88,6 +88,8 @@ jobs:
         uses: ./.github/actions/setup-web
       - name: Check types
         run: bun run typecheck
+      - name: Check the zod schemas against the API's Go types
+        run: bun scripts/check-api-types.mjs
 
   web-lambda-build:
     name: Build frontend Lambda
