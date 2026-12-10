@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,13 +22,14 @@ import (
 // Rewrite it on purpose with go test ./internal/database -run SchemaContract -update
 var updateSchema = flag.Bool("update", false, "rewrite testdata/schema.txt")
 
-// schemaQueries each return one line per object, in an order that does not depend on how the objects were made.
-// $1 is the schema. Columns are listed by name, not by position, because a column added later lands at the end.
+// schemaQueries each return one entry per object; the test sorts them by bytes, so neither the order the objects were
+// made in nor the server's collation changes the file. $1 is the schema. Columns are listed by name, not by position,
+// because a column added later lands at the end.
 var schemaQueries = []struct{ title, query string }{
 	{"tables", `SELECT c.relname || ' (' || CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table'
 		WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' ELSE c.relkind::text END || ')'
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm') ORDER BY 1`},
+		WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm')`},
 	{"columns", `SELECT c.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
 		|| CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END
 		|| CASE WHEN a.attidentity = 'a' THEN ' GENERATED ALWAYS AS IDENTITY'
@@ -36,23 +38,22 @@ var schemaQueries = []struct{ title, query string }{
 			WHEN d.adbin IS NOT NULL THEN ' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid) ELSE '' END
 		FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 		LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-		WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm') AND a.attnum > 0 AND NOT a.attisdropped
-		ORDER BY 1`},
+		WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm') AND a.attnum > 0 AND NOT a.attisdropped`},
 	{"constraints", `SELECT c.relname || ' ' || o.conname || ' ' || pg_get_constraintdef(o.oid)
 		FROM pg_constraint o JOIN pg_class c ON c.oid = o.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = $1 AND o.contype <> 'n' ORDER BY 1`},
+		WHERE n.nspname = $1 AND o.contype <> 'n'`},
 	{"indexes", `SELECT pg_get_indexdef(i.indexrelid)
 		FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = $1 ORDER BY 1`},
+		WHERE n.nspname = $1`},
 	{"sequences", `SELECT c.relname || ' ' || format_type(s.seqtypid, NULL)
 		FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = $1 ORDER BY 1`},
+		WHERE n.nspname = $1`},
 	{"triggers", `SELECT pg_get_triggerdef(t.oid)
 		FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = $1 AND NOT t.tgisinternal ORDER BY 1`},
+		WHERE n.nspname = $1 AND NOT t.tgisinternal`},
 	{"functions", `SELECT pg_get_functiondef(p.oid)
 		FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-		WHERE n.nspname = $1 ORDER BY p.proname, pg_get_function_identity_arguments(p.oid)`},
+		WHERE n.nspname = $1`},
 }
 
 func TestSchemaContract(t *testing.T) {
@@ -98,6 +99,7 @@ func TestSchemaContract(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", part.title, err)
 		}
+		slices.Sort(lines)
 		for _, line := range lines {
 			// The test's own schema name is not part of the contract.
 			line = strings.ReplaceAll(line, schema+".", "")
