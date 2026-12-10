@@ -42,7 +42,7 @@ export type ContestList = { items: Contest[], hasMore: boolean }
 export type ContestDraft = {
   title: string, description: string, startsAt: string | null, durationMinutes: number | null, penaltyMinutes: number | null,
   freezeMinutes?: number | null,
-  teamMode?: boolean, maxTeamSize?: number | null, onsiteDivision?: boolean, onsitePassphrase?: string | null,
+  teamMode?: boolean | null, maxTeamSize?: number | null, onsiteDivision?: boolean | null, onsitePassphrase?: string | null,
   problems: { id: string, points: number | null }[],
 }
 // problems describes the listed problems some current setter authors or tests, so co-setters see each other's titles.
@@ -64,8 +64,11 @@ export type Standing = {
   rank: number, overallRank?: number, handle: string, team?: TeamSummary | null, onsite?: boolean, points: number, score?: number, scoreText?: string, timeMs: number,
   problems: Record<string, StandingCell>,
 }
-// authors are the contest's setters; canReadEditorial is the server's answer for this viewer.
-export type ContestProblemDetail = Omit<PublicProblem, 'timeLimitMs' | 'memoryLimitMb'> & { timeLimitMs: string, memoryLimitMb: string, authors?: string[], canReadEditorial?: boolean }
+// authors are the contest's setters; canReadEditorial is the server's answer for this viewer. The page reads the API's
+// answer as it comes, without the defaults publicProblemSchema adds, so the fields the API leaves out when empty, false
+// or hidden (omitempty) are optional here.
+type OmittedWhenEmpty = 'tags' | 'difficultyDistribution' | 'testers' | 'specialJudge' | 'interactive' | 'runTwice' | 'errorJudge' | 'editorial'
+export type ContestProblemDetail = Omit<PublicProblem, 'timeLimitMs' | 'memoryLimitMb' | OmittedWhenEmpty> & Partial<Pick<PublicProblem, OmittedWhenEmpty>> & { timeLimitMs: string, memoryLimitMb: string, authors?: string[], canReadEditorial?: boolean }
 export const contestStatus = { scheduled: '開催予定', running: '開催中', ended: '終了' }
 export const contestViews = { overview: '概要', problems: '問題', standings: '順位表', 'my-submissions': '自分の提出', submissions: 'すべての提出', editorials: '解説', clarifications: '質問', run: 'コード実行' }
 export type ContestView = keyof typeof contestViews
