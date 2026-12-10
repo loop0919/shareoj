@@ -4,10 +4,11 @@
     scripts/refactor-guard.py <base> <head>
 
 A refactor keeps what the code does. When every commit reachable from <head> and not from <base> is a `refactor:`
-commit (merge commits aside), the pull request may not change any path in GUARDED: the dependency locks, infra/ and
-the contract files that record the API's routes and documentation, the database schema, the CLI's help and the web
-server's routes. A change there is a change in behaviour or in what runs, so give it its own commit with another
-prefix, such as `feat:`, `fix:` or `build:`.
+commit (merge commits aside), the pull request may not change any path in GUARDED: the dependency locks, infra/, the
+contract files that record the API's routes and documentation, the database schema, the CLI's help and the web
+server's routes, and the specifications in api/features with the list of ADRs still without one. A change there is
+a change in behaviour or in what runs, so give it its own commit with another prefix, such as `feat:`, `fix:`,
+`test:` or `build:`.
 """
 
 import re
@@ -23,6 +24,8 @@ GUARDED = (
     re.compile(r'^api/internal/database/\d{3}_[^/]*\.sql$'),
     re.compile(r'^cli/testdata/contract/'),
     re.compile(r'^web/server/contract-routes\.txt$'),
+    re.compile(r'^api/features/'),
+    re.compile(r'^scripts/adr-specs-exempt\.txt$'),
 )
 REFACTOR = re.compile(r'^refactor(\([^()\s]+\))?!?: ')
 

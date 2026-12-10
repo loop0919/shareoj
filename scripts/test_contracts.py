@@ -61,8 +61,9 @@ class RefactorGuardTest(unittest.TestCase):
         paths = ['api/go.mod', 'cli/go.sum', 'web/bun.lock', 'web/package.json', 'infra/api/main.tf',
                  'api/internal/httpapi/testdata/contract/routes.txt', 'api/internal/database/testdata/schema.txt',
                  'api/internal/database/056_new.sql', 'cli/testdata/contract/help.txt',
-                 'web/server/contract-routes.txt']
-        self.assertEqual(guard.guarded(paths + ['api/internal/httpapi/routes.go', 'docs/infra/x.md']), paths)
+                 'web/server/contract-routes.txt', 'api/features/contest-freeze.feature',
+                 'scripts/adr-specs-exempt.txt']
+        self.assertEqual(guard.guarded(paths + ['api/internal/httpapi/routes.go', 'docs/infra/x.md', 'scripts/adr-specs.py']), paths)
 
 
 class RefactorGuardCommandTest(unittest.TestCase):

@@ -1,0 +1,12 @@
+# golangci-lint v2 for cli/. CI reports only what a pull request adds (--new-from-rev), so the findings already in
+# the code wait for a change that touches them. gofumpt checks the formatting of the changed lines; it needs the
+# module's path to tell this module's imports from the standard library's.
+version: "2"
+linters:
+  default: standard
+formatters:
+  enable:
+    - gofumpt
+  settings:
+    gofumpt:
+      module-path: judge/cli

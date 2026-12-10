@@ -25,7 +25,7 @@ CIのAPIのテストは`REQUIRE_TEST_DATABASE`を設定しているので、DB�
 
 ## lint
 
-CIはGoに`golangci-lint`（gofumptを含む、設定は`.golangci.yml`）、Pythonに`ruff`（設定は`ruff.toml`）を使う。Goは変更した行の指摘だけで落ちる。既存の指摘は、その行を変えるときに直す。
+CIはGoに`golangci-lint`（gofumptを含む、設定は`api/.golangci.yml`と`cli/.golangci.yml`）、Pythonに`ruff`（設定は`ruff.toml`）を使う。Goは変更した行の指摘だけで落ちる。既存の指摘は、その行を変えるときに直す。
 手元では`api`と`cli`で`golangci-lint run --new-from-rev=origin/main ./...`、ルートで`ruff check .`を実行する。golangci-lintはCIと同じv2.16.0を使う（Go 1.26で作ったものが要る）。
 
 ## 外から見える形を変えない
@@ -40,7 +40,15 @@ CIはGoに`golangci-lint`（gofumptを含む、設定は`.golangci.yml`）、Pyt
 | CLIのコマンドとオプション | `cli/testdata/contract/help.txt` | `go test -run HelpContract -update`（`cli`で） |
 | BFFのルート | `web/server/contract-routes.txt` | `python3 scripts/bff-routes.py --update` |
 
-`refactor:`のコミットだけのPRは、契約ファイル、マイグレーション、`go.mod`・`go.sum`・`bun.lock`・`package.json`、`infra/`を変えると`scripts/refactor-guard.py`で落ちる。動作や依存を変える変更は、`feat:`、`fix:`、`build:`などの別のコミットにする。
+`refactor:`のコミットだけのPRは、契約ファイル、マイグレーション、`api/features/`の仕様、`scripts/adr-specs-exempt.txt`、`go.mod`・`go.sum`・`bun.lock`・`package.json`、`infra/`を変えると`scripts/refactor-guard.py`で落ちる。動作や依存を変える変更は、`feat:`、`fix:`、`build:`などの別のコミットにする。
+
+## 振る舞いの仕様
+
+決めた振る舞いは、`api/features/`にGherkin（日本語、`# language: ja`）で書き、`api/internal/httpapi/features_test.go`がgodogで実行する。`TEST_DATABASE_URL=… go test ./internal/httpapi -run TestFeatures`（`api`で）。シナリオごとにスキーマを作り、APIをHTTPで呼んで確かめる。
+
+- 文に対応する定義がないと落ちる。どの文にも使われない定義があっても落ちる。新しい言い回しが要るときは、定義を足すか既存の文に合わせる。
+- シナリオか機能に、確かめるADRを`@ADR-0023`のように付ける。
+- `scripts/adr-specs.py`は、状態がAcceptedのADRのそれぞれに、そのタグのシナリオがあるか、`scripts/adr-specs-exempt.txt`に載っているかを確かめる。この一覧は減らすだけで、既にあるADRを足すとPRで落ちる。仕様を書いたら、そのADRの行を消す（残すと落ちる）。新しいADRは、同じ変更で仕様を書くか、一覧に足す。
 
 ## 公開する情報
 
