@@ -20,6 +20,7 @@ import (
 	"judge/api/internal/testdb"
 )
 
+// @ADR-0018
 func TestTagsPostgres(t *testing.T) {
 	dsn := testdb.URL(t)
 	ctx := context.Background()

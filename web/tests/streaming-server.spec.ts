@@ -12,7 +12,7 @@ const origin = 'https://judge.example'
 const on = 'openoj_access=valid-access; openoj-streaming=1'
 const off = 'openoj_access=valid-access'
 
-test('a streaming request is refused on every route not marked', async ({ request }) => {
+test('a streaming request is refused on every route not marked', { tag: '@ADR-0042' }, async ({ request }) => {
   for (const path of ['/api/my/contests/drafts', '/api/my/notifications', '/api/my/problems', '/api/my/contest-schedule', '/api/my/account']) {
     const response = await request.get(path, { headers: { cookie: on } })
     expect(response.status(), path).toBe(403)

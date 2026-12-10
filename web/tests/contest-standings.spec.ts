@@ -195,7 +195,7 @@ async function expectPages(nav: Locator, links: string[], current: string) {
   await expect(nav.locator('span[aria-current="page"]')).toHaveText(current)
 }
 
-test('standings are split into pages with AtCoder spacing', async ({ page }, testInfo) => {
+test('standings are split into pages with AtCoder spacing', { tag: '@ADR-0028' }, async ({ page }, testInfo) => {
   await routeThousand(page)
   await openStandings(page, '&page=20')
   const table = page.locator('.standings-table')
@@ -247,7 +247,7 @@ test('standings are split into pages with AtCoder spacing', async ({ page }, tes
   }
 })
 
-test('the page size is remembered per browser and keeps the first row', async ({ page, context }) => {
+test('the page size is remembered per browser and keeps the first row', { tag: '@ADR-0028' }, async ({ page, context }) => {
   await routeThousand(page)
   await openStandings(page, '&page=3')
   const size = page.getByLabel('表示件数')

@@ -83,7 +83,7 @@ async function serveNotifications(page: Page, ...answers: (unknown[] | number)[]
 }
 const bell = (page: Page) => page.locator('summary[title="通知"]')
 
-test('a new question is shown once and opens the clarifications', async ({ page, context, baseURL }) => {
+test('a new question is shown once and opens the clarifications', { tag: '@ADR-0027' }, async ({ page, context, baseURL }) => {
   await presetCookie(context, baseURL!)
   await fakeNotifications(page, { permission: 'granted', answer: 'granted' })
   const counter = await serveNotifications(page, [], [notice('clarification_question')])
@@ -101,7 +101,7 @@ test('a new question is shown once and opens the clarifications', async ({ page,
   await expect(page).toHaveURL(`/contests/${shortId(contestId)}?view=clarifications`)
 })
 
-test('old unread and result notifications stay quiet', async ({ page, context, baseURL }) => {
+test('old unread and result notifications stay quiet', { tag: '@ADR-0027' }, async ({ page, context, baseURL }) => {
   await presetCookie(context, baseURL!)
   await fakeNotifications(page, { permission: 'granted', answer: 'granted' })
   const old = notice('clarification_question', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb0')

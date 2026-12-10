@@ -23,9 +23,11 @@ class CheckPinsTest(unittest.TestCase):
         shutil.copy(WEB.parent / 'flake.nix', root / 'flake.nix')
         return root
 
+    # @ADR-0035
     def test_repository_pins_one_version(self):
         bun_release.check_pins(WEB)
 
+    # @ADR-0035
     def test_rejects_another_package_manager_version(self):
         root = self.copy_repository()
         package = json.loads((root / 'web/package.json').read_text())

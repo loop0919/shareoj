@@ -515,6 +515,7 @@ class RolloutTests(PublishedFixture, unittest.TestCase):
             self.assertEqual(rollout.prune_worker_releases(config, state), (2, 30))
         self.assertEqual(deleted, [dict(Key=active_key, VersionId='duplicate'), dict(Key=old_key, VersionId='old')])
 
+    # @ADR-0050
     def test_prune_keeps_the_current_and_previous_versions(self):
         objects = {**self.release_versions('a', '1', '2026-09-19'), **self.release_versions('b', '2', '2026-09-20'),
                    **self.release_versions('c', '3', '2026-09-21')}
@@ -1212,6 +1213,7 @@ class RollingTests(PublishedFixture, unittest.TestCase):
             except ValueError:
                 self.fail(f'{item} not found after event {position}: {events[position:]}')
 
+    # @ADR-0039
     def test_rolling_switches_lanes_without_pausing_dispatch(self):
         state, events = self.run_rolling()
         rest = (self.primary, self.other)
@@ -2209,6 +2211,7 @@ class RollingTests(PublishedFixture, unittest.TestCase):
         order = [script.index(text) for text in ('full-upgrade', 'apt-get -y autoremove --purge', 'apt-get clean', '> "$state/packages.txt"')]
         self.assertEqual(order, sorted(order))
 
+    # @ADR-0012 @ADR-0014
     def test_rest_of_pool_must_match_the_first_package_list_and_digest(self):
         scripts, commands = {}, []
         host = dict(runtimeDigest=self.new, passedRuntimes=['python314-isolate'], failedRuntimes=[])

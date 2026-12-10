@@ -102,6 +102,7 @@ func TestDraftCaseLimitIndependentOfTL(t *testing.T) {
 	}
 }
 
+// @ADR-0032
 func TestSubmissionsPostgres(t *testing.T) {
 	dsn := testdb.URL(t)
 	ctx := context.Background()

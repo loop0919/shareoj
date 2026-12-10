@@ -10,6 +10,7 @@ import (
 	"judge/api/internal/problems"
 )
 
+// @ADR-0021
 func TestPublishedProblemSavePostgres(t *testing.T) {
 	f := newFeaturedTest(t)
 	p := f.draft("alice", 3)

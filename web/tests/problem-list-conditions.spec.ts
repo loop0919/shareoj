@@ -103,7 +103,7 @@ test('the untagged problem has no difficulty and is not solved', async ({ reques
   expect((await (await request.get('/api/problems?solved=solved', { headers: session })).json()).total).toBe(0)
 })
 
-test('the panel changes the conditions, the URL and the list', async ({ page }) => {
+test('the panel changes the conditions, the URL and the list', { tag: '@ADR-0045' }, async ({ page }) => {
   await signIn(page)
   const requests = listRequests(page)
   await page.goto('/problems')
@@ -132,7 +132,7 @@ test('the panel changes the conditions, the URL and the list', async ({ page }) 
   await expect(page.getByRole('combobox', { name: '難易度の上限' })).toHaveValue('8')
 })
 
-test('the closed panel shows the conditions as chips', async ({ page }) => {
+test('the closed panel shows the conditions as chips', { tag: '@ADR-0045' }, async ({ page }) => {
   await signIn(page)
   const hydration: string[] = []
   page.on('console', message => { if (/hydration/i.test(message.text())) hydration.push(message.text()) })
@@ -212,7 +212,7 @@ test('the first change on a bare /problems takes its place in the history', asyn
   await expect(page).toHaveURL('/contests')
 })
 
-test('a signed-out viewer cannot filter by solved', async ({ page }) => {
+test('a signed-out viewer cannot filter by solved', { tag: '@ADR-0045' }, async ({ page }) => {
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }))
   // No session: the route answers solved: ''.
   await page.goto('/problems?solved=unsolved&contest=exclude')

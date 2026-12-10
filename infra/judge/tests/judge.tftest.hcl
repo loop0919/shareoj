@@ -226,6 +226,7 @@ run "reject_alerts_without_secret" {
   expect_failures = [aws_lambda_function.notify]
 }
 
+# @ADR-0012
 run "pool_hosts" {
   command = apply
   variables {
@@ -339,6 +340,7 @@ run "no_burst_hosts" {
   }
 }
 
+# @ADR-0051
 run "six_burst_hosts" {
   command = plan
   variables { burst_worker_count = 6 }
@@ -353,6 +355,7 @@ run "six_burst_hosts" {
   }
 }
 
+# @ADR-0051
 run "reject_seven_burst_hosts" {
   command = plan
   variables { burst_worker_count = 7 }

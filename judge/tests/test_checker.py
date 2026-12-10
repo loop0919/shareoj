@@ -45,6 +45,7 @@ class CheckerTests(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [])
         return result, calls
 
+    # @ADR-0008
     def test_independent_languages_artifacts_private_data_and_measurements(self):
         for runtime in RUNTIMES:
             if runtime == 'text-isolate':
@@ -72,6 +73,7 @@ class CheckerTests(unittest.TestCase):
             self.assertEqual(case['sampleDetails']['expectedOutput']['text'], 'expected secret\n')
             self.assertEqual(case['sampleDetails']['actualOutput']['text'], '7\r\n')
 
+    # @ADR-0008
     def test_assert_and_nonzero_are_wa_but_resource_failures_are_je(self):
         for changes, verdict in [({'exitCode': 1, 'status': 'RE'}, 'WA'),
                                  ({'signal': 6, 'status': 'SG'}, 'WA'),
@@ -89,6 +91,7 @@ class CheckerTests(unittest.TestCase):
         self.assertIn('private compiler log', result['checkerLog'])
         self.assertNotIn('compileLog', result)
 
+    # @ADR-0008
     def test_submission_failures_skip_checker(self):
         for changes, verdict in [({'exitCode': 1}, 'RE'), ({'status': 'TO'}, 'TLE'),
                                  ({'oom': True}, 'MLE'), ({'overflow': True}, 'OLE')]:
@@ -96,6 +99,7 @@ class CheckerTests(unittest.TestCase):
             self.assertEqual(result['verdict'], verdict)
             self.assertFalse(any('checker_files' in kwargs for _, _, kwargs in calls))
 
+    # @ADR-0010
     def test_testlib_exit_codes_and_submission_priority(self):
         for changes, verdict in [({}, 'AC'), ({'exitCode': 1, 'status': 'RE'}, 'WA'),
                                  ({'exitCode': 2, 'status': 'RE'}, 'WA'), ({'exitCode': 4}, 'WA'),
@@ -109,6 +113,7 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(result['verdict'], 'TLE')
         self.assertFalse(any('checker_files' in kwargs for _, _, kwargs in calls))
 
+    # @ADR-0010
     def test_testlib_file_contract_keeps_submission_bytes_and_secrets_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

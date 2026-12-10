@@ -8,6 +8,7 @@ import (
 
 // TestContestFavoritesPostgres pins ADR 0040: whoever may open a contest problem may favorite it, the contest problem
 // shows the count to everyone, and the favorites stay with the problem published at the end.
+// @ADR-0040
 func TestContestFavoritesPostgres(t *testing.T) {
 	f := newTeamTest(t, "alice", "bob", "carol")
 	const (

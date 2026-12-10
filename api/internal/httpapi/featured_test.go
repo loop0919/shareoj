@@ -162,6 +162,7 @@ func TestFeaturedApplicationsPostgres(t *testing.T) {
 	f.apply(a, "soon", 400)
 }
 
+// @ADR-0011
 func TestFeaturedReleaseAndEmbargoPostgres(t *testing.T) {
 	f := newFeaturedTest(t)
 	a, b := f.draft("alice", 4), f.draft("bob", 9)
@@ -270,6 +271,7 @@ func TestFeaturedReleaseAndEmbargoPostgres(t *testing.T) {
 	}
 }
 
+// @ADR-0011
 func TestFeaturedFallbackAndFairnessPostgres(t *testing.T) {
 	f := newFeaturedTest(t)
 	a, b, c := f.draft("alice", 1), f.draft("bob", 2), f.draft("alice", 3)
@@ -571,6 +573,7 @@ func TestProblemListPublicationPlansPostgres(t *testing.T) {
 	}
 }
 
+// @ADR-0013
 func TestProblemReadinessPostgres(t *testing.T) {
 	f := newFeaturedTest(t)
 	ready, empty := f.draft("alice", 3), f.draft("alice", 7)

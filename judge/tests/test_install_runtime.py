@@ -77,6 +77,7 @@ class InstallRuntimeTests(unittest.TestCase):
             self.fail('install-runtime.sh did not end: a background job outlived it')
         return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
+    # @ADR-0050
     def test_same_archive_touches_nothing(self):
         sha, size = self.archive('new')
         self.install_old(sha)
@@ -85,6 +86,7 @@ class InstallRuntimeTests(unittest.TestCase):
         self.assertEqual((self.tree / 'old').read_text(), 'old')
         self.assertEqual(self.record.read_text(), sha + '\n')
 
+    # @ADR-0050
     def test_new_archive_replaces_the_tree_and_records_the_sha(self):
         sha, size = self.archive('new')
         self.install_old()
@@ -103,6 +105,7 @@ class InstallRuntimeTests(unittest.TestCase):
         self.assertTrue((self.tree / 'new').exists())
         self.assertEqual(self.record.read_text(), sha + '\n')
 
+    # @ADR-0050
     def test_insufficient_space_deletes_nothing(self):
         sha, _ = self.archive('new')
         self.install_old()

@@ -39,7 +39,7 @@ async function open(page: Page, path = '/terms', reads = ['**/api/my/contest-sch
 }
 const click = (page: Page, index: number) => page.evaluate(index => (window as unknown as { __instances: { onclick: () => void }[] }).__instances[index]!.onclick(), index)
 
-test('a joined contest notifies at its start and end', async ({ page, context, baseURL }) => {
+test('a joined contest notifies at its start and end', { tag: '@ADR-0027' }, async ({ page, context, baseURL }) => {
   await prepare(page, context, baseURL!)
   await serve(page, [scheduled(2, 62)])
   await open(page)
@@ -265,7 +265,7 @@ const hide = (page: Page, hidden: boolean) => page.evaluate((value) => {
   document.dispatchEvent(new Event('visibilitychange'))
 }, hidden)
 
-test('a switched-off contest kind shows the start and the end on the page instead', async ({ page, context, baseURL }) => {
+test('a switched-off contest kind shows the start and the end on the page instead', { tag: '@ADR-0048' }, async ({ page, context, baseURL }) => {
   await prepare(page, context, baseURL!, { contests: false })
   await serve(page, [scheduled(2, 62)])
   await open(page)
@@ -306,7 +306,7 @@ test('a start shown on the page rings once across reloads', async ({ page }) => 
   await expect(toast(page)).toHaveCount(0)
 })
 
-test('a hidden tab holds the start until it is shown, for five minutes', async ({ page }) => {
+test('a hidden tab holds the start until it is shown, for five minutes', { tag: '@ADR-0048' }, async ({ page }) => {
   await page.clock.install({ time: T })
   await serve(page, [scheduled(2, 120), scheduled(20, 120, otherId)])
   await open(page, '/terms', ['**/api/my/contest-schedule'])

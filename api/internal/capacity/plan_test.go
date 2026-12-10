@@ -53,6 +53,7 @@ func TestAdmit(t *testing.T) {
 	}
 }
 
+// @ADR-0052
 func TestPlanTarget(t *testing.T) {
 	start := time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

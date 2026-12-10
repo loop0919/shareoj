@@ -210,7 +210,7 @@ test('a long list scrolls inside itself, can hide blocked problems, and keeps th
   await expect(page.getByRole('group', { name: '問題' }).getByRole('radio')).toHaveCount(30)
 })
 
-test('the schedule lists coming rounds by level without writers and fits narrow screens', async ({ page }, testInfo) => {
+test('the schedule lists coming rounds by level without writers and fits narrow screens', { tag: '@ADR-0020' }, async ({ page }, testInfo) => {
   await page.goto('/featured')
   await page.getByRole('link', { name: '予定', exact: true }).click()
   await expect(page).toHaveURL('/featured/schedule')

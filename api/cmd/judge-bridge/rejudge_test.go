@@ -12,6 +12,7 @@ import (
 	"judge/api/internal/submissions"
 )
 
+// @ADR-0019
 func TestRejudgesWaitBehindNewSubmissions(t *testing.T) {
 	ctx := context.Background()
 	db := migratedDB(t)

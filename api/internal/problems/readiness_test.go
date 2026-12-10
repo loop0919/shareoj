@@ -24,6 +24,7 @@ func TestWhitespaceJudgeSourcesAreNotEmpty(t *testing.T) {
 	}
 }
 
+// @ADR-0013
 func TestAssessListsEveryReason(t *testing.T) {
 	known := []string{"cpp17", "python314"}
 	enabled := []string{"cpp17"}
@@ -135,6 +136,7 @@ func TestAssessListsEveryReason(t *testing.T) {
 	}
 }
 
+// @ADR-0021
 func TestBooleanChecksFollowTheIssueLists(t *testing.T) {
 	difficulty := 5
 	d := Draft{Difficulty: &difficulty, Title: "A", Markdown: "本文", Editorial: "解説", TimeLimitMS: "1000", MemoryLimitMB: "256"}
@@ -156,6 +158,7 @@ func TestBooleanChecksFollowTheIssueLists(t *testing.T) {
 	}
 }
 
+// @ADR-0013
 func TestSampleInStatement(t *testing.T) {
 	sample := TestCase{Name: "sample1", IsSample: true, Input: "1 2\n", Output: "3\n"}
 	stored := sample

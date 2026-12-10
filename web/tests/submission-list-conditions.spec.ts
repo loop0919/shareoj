@@ -125,7 +125,7 @@ const allList = (page: Page) => page.getByRole('region', { name: 'すべての�
 // Each row's code length, top to bottom.
 const sizes = (list: Locator) => list.locator('tbody tr td[data-label="コード長"]')
 
-test('the problem page lists submissions by the chosen conditions', async ({ page }) => {
+test('the problem page lists submissions by the chosen conditions', { tag: '@ADR-0046' }, async ({ page }) => {
   const requests = await mockList(page, someRuns())
   await page.goto(pagePath)
   await page.getByRole('navigation', { name: '問題メニュー' }).getByRole('link', { name: 'すべての提出' }).click()
@@ -165,7 +165,7 @@ test('the problem page lists submissions by the chosen conditions', async ({ pag
   await expect(page).toHaveURL(pagePath)
 })
 
-test('chips, clearing and the empty result', async ({ page }) => {
+test('chips, clearing and the empty result', { tag: '@ADR-0046' }, async ({ page }) => {
   const runs = someRuns()
   const requests = await mockList(page, runs)
   await page.goto(`${pagePath}?view=submissions&sort=fastest&verdict=AC&language=cpp&user=alice`)
@@ -708,7 +708,7 @@ test('the onsite switch stays outside the panel', async ({ page }) => {
   await expect(list.getByRole('button', { name: '条件をすべて外す' })).toHaveCount(0)
 })
 
-test('own and team lists have no user field', async ({ page }) => {
+test('own and team lists have no user field', { tag: '@ADR-0046' }, async ({ page }) => {
   const state = await mockContest(page, contestRuns())
   const { requests } = state
   await openContest(page, 'view=my-submissions&user=alice&verdict=AC')

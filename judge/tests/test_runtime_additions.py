@@ -95,6 +95,7 @@ with open(sys.argv[1], 'wb', buffering=0) as file:
                          sorted(['main.runtimeconfig.json', *[name + '.dll' for name in packages]]))
         self.assertEqual(RUNTIMES['fsharp10-isolate']['files_root'], 'fsharp-libs')
 
+    # @ADR-0041
     def test_dotnet_languages_share_one_sandbox_without_write_xor_execute(self):
         # Same heap caps per role and the compiler's 256 open files. W^X would cap the JIT's code at the file size limit.
         wx = '--env=DOTNET_EnableWriteXorExecute=0'
@@ -146,6 +147,7 @@ with open(sys.argv[1], 'wb', buffering=0) as file:
                 self.assertEqual(command[command.index('-extra') + 1:], extra)
                 self.assertEqual((box / 'main.beam').read_bytes(), b'FOR1')
 
+    # @ADR-0041
     def test_gleam_template_pins_every_listed_library(self):
         import tomllib
         deps = Path(__file__).resolve().parents[1] / 'runtime/deps/additions/gleam'

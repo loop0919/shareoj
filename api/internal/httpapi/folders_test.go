@@ -18,6 +18,7 @@ import (
 
 // TestFoldersPostgres pins the folders of the my page: their names, depth and number, who can reach them, and moving a
 // folder together with the folders below it.
+// @ADR-0044
 func TestFoldersPostgres(t *testing.T) {
 	f := newTeamTest(t, "alice", "bob")
 	var top, child, leaf folders.Folder
@@ -172,6 +173,7 @@ func TestFoldersPostgres(t *testing.T) {
 // TestFolderItemsPostgres pins sorting problems and posts into folders: each person sorts only what they write or
 // manage, an id of anything else goes nowhere and answers like any other, and a placement goes with its folder, its
 // problem or post, and the right that let its owner sort it.
+// @ADR-0044
 func TestFolderItemsPostgres(t *testing.T) {
 	f := newTeamTest(t, "alice", "bob")
 	const (

@@ -22,6 +22,7 @@ func scoredDraft(mode string, groups ...ScoringGroup) Draft {
 }
 
 // The structure follows the judge's limits (ADR 0025), so that a saved draft never turns into a JE job.
+// @ADR-0025
 func TestValidDraftChecksScoringStructure(t *testing.T) {
 	known := []string{"cpp17", "cpp23-gcc", "python314"}
 	groups := []ScoringGroup{{Name: "小課題1", Points: 30}, {Name: "小課題2", Points: 70}}
@@ -110,6 +111,7 @@ func TestValidDraftChecksScoringStructure(t *testing.T) {
 	}
 }
 
+// @ADR-0025
 func TestContentIssuesForPartialScoring(t *testing.T) {
 	known := []string{"cpp17", "python314"}
 	enabled := []string{"cpp17"}

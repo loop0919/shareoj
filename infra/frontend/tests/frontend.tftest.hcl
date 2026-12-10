@@ -9,6 +9,7 @@ variables {
   api_endpoint    = "https://api.example.com"
   public_site_url = ""
 }
+# @ADR-0035
 run "frontend_contract" {
   command = apply
   assert {

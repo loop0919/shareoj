@@ -93,6 +93,7 @@ func TestScoreResultTurnsUnscoredResultsIntoJudgeErrors(t *testing.T) {
 	}
 }
 
+// @ADR-0025
 func TestScoreResultRederivesGroupScores(t *testing.T) {
 	groups := []problems.ScoringGroup{{Name: "小課題1", Points: 30}, {Name: "小課題2", Points: 70}, {Name: "空", Points: 0}}
 	job := scoringJob("groups", groups, nil, []string{"小課題1", "小課題2"}, []string{"小課題2"})

@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// @ADR-0011
 func TestNextFeatured(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"2026-09-28T12:59:59Z", "2026-09-28T13:00:00Z"},
