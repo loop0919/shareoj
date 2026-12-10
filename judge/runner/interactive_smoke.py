@@ -1,6 +1,5 @@
 """Run under the production service limits, with the worker stopped."""
 import json
-from pathlib import Path
 
 
 def failure_program(name):
