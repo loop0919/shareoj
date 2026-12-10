@@ -40,7 +40,14 @@ CIはGoに`golangci-lint`（gofumptを含む、設定は`.golangci.yml`）、Pyt
 | CLIのコマンドとオプション | `cli/testdata/contract/help.txt` | `go test -run HelpContract -update`（`cli`で） |
 | BFFのルート | `web/server/contract-routes.txt` | `python3 scripts/bff-routes.py --update` |
 
-`refactor:`のコミットだけのPRは、契約ファイル、マイグレーション、`go.mod`・`go.sum`・`bun.lock`・`package.json`、`infra/`を変えると`scripts/refactor-guard.py`で落ちる。動作や依存を変える変更は、`feat:`、`fix:`、`build:`などの別のコミットにする。
+`refactor:`のコミットだけのPRは、契約ファイル、マイグレーション、`api/features/`の仕様、`go.mod`・`go.sum`・`bun.lock`・`package.json`、`infra/`を変えると`scripts/refactor-guard.py`で落ちる。動作や依存を変える変更は、`feat:`、`fix:`、`build:`などの別のコミットにする。
+
+## 振る舞いの仕様
+
+決めた振る舞いは、`api/features/`にGherkin（日本語、`# language: ja`）で書き、`api/internal/httpapi/features_test.go`がgodogで実行する。`TEST_DATABASE_URL=… go test ./internal/httpapi -run TestFeatures`（`api`で）。シナリオごとにスキーマを作り、APIをHTTPで呼んで確かめる。
+
+- 文に対応する定義がないと落ちる。どの文にも使われない定義があっても落ちる。新しい言い回しが要るときは、定義を足すか既存の文に合わせる。
+- シナリオか機能に、確かめるADRを`@ADR-0023`のように付ける。
 
 ## 公開する情報
 
