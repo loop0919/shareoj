@@ -10,7 +10,6 @@
 0012 run-judge-on-ec2-pool
 0013 assess-problem-readiness
 0014 roll-out-os-updates-without-stopping-judging
-0015 save-contests-as-drafts
 0016 anonymize-deleted-accounts
 0017 link-posts-as-user-editorials
 0018 tag-problems-and-posts
@@ -36,7 +35,6 @@
 0040 favorite-contest-problems-during-contest
 0041 add-functional-languages
 0042 close-staff-views-in-streaming-mode
-0043 withhold-case-results-while-ongoing
 0044 sort-own-content-into-folders
 0045 sort-and-filter-problem-list
 0046 sort-and-filter-submission-lists
