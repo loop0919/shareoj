@@ -45,7 +45,7 @@ class ProblemsTest(unittest.TestCase):
 
     def test_fails_on_a_listed_adr_that_has_a_scenario_or_is_not_accepted(self):
         found = adr_specs.problems(self.adrs, {'0001', '0002'}, ['0002', '0003'])
-        self.assertTrue(any('0002 has a scenario now' in f for f in found))
+        self.assertTrue(any('0002 has a test now' in f for f in found))
         self.assertTrue(any('0003 is listed' in f and 'Superseded' in f for f in found))
 
     def test_fails_on_a_duplicate_line(self):
@@ -59,6 +59,53 @@ class ProblemsTest(unittest.TestCase):
         self.assertIn('ADR 0002 existed before', found[0])
         # Removing a line, or keeping one, is fine.
         self.assertEqual(adr_specs.problems(adrs, {'0001', '0004'}, ['0002'], before=set(adrs), listed_before={'0002', '0004'}), [])
+
+
+class TestTagsTest(unittest.TestCase):
+    def check(self, path, text):
+        return adr_specs.test_tags(path, text)
+
+    def test_reads_the_kind_from_the_path(self):
+        self.assertEqual([adr_specs.kind(p) for p in ['api/x_test.go', 'judge/tests/test_a.py', 'infra/t/a.tftest.hcl',
+                                                       'web/tests/a.spec.ts', 'web/app/a.spec.ts', 'api/x.go']],
+                         ['go', 'python', 'terraform', 'playwright', None, None])
+
+    def test_go_tag_in_the_comments_above_a_test(self):
+        text = '// Checks a rule.\n// @ADR-0001 @ADR-0002\n// More words.\nfunc TestRule(t *testing.T) {\n}\n'
+        self.assertEqual(self.check('a_test.go', text), ({'0001', '0002'}, []))
+        self.assertEqual(self.check('a_test.go', '// @ADR-0003\nfunc FuzzRule(f *testing.F) {}\n')[0], {'0003'})
+
+    def test_go_tag_away_from_a_test_fails(self):
+        for text in ['// @ADR-0001\nfunc helper() {}\n', '// @ADR-0001\n\nfunc TestRule(t *testing.T) {}\n',
+                     'func TestRule(t *testing.T) {\n\t// @ADR-0001\n}\n']:
+            found, stray = self.check('a_test.go', text)
+            self.assertEqual(found, set())
+            self.assertEqual(len(stray), 1, text)
+            self.assertIn('a_test.go:', stray[0])
+
+    def test_python_tag_above_a_test_with_decorators_between(self):
+        text = 'class RuleTests(unittest.TestCase):\n    # @ADR-0001\n    @mock.patch("x")\n    def test_rule(self, x):\n        pass\n'
+        self.assertEqual(self.check('test_a.py', text), ({'0001'}, []))
+        self.assertEqual(self.check('test_a.py', '# @ADR-0002\nclass RuleTests(unittest.TestCase):\n')[0], {'0002'})
+
+    def test_python_tag_away_from_a_test_fails_but_a_string_marks_nothing(self):
+        self.assertEqual(len(self.check('test_a.py', '# @ADR-0001\ndef helper():\n')[1]), 1)
+        self.assertEqual(self.check('test_a.py', "def test_rule(self):\n    self.check('@ADR-0001')\n"), (set(), []))
+
+    def test_terraform_tag_above_a_run_block(self):
+        self.assertEqual(self.check('a.tftest.hcl', '# @ADR-0001\nrun "contract" {\n}\n'), ({'0001'}, []))
+        self.assertEqual(len(self.check('a.tftest.hcl', '# @ADR-0001\nvariables {\n}\n')[1]), 1)
+
+    def test_playwright_tag_in_the_tag_option(self):
+        text = ("test('a', { tag: '@ADR-0001' }, async ({ page }) => {})\n"
+                "test.describe('b', { tag: ['@ADR-0002', '@slow'] }, () => {})\n")
+        self.assertEqual(self.check('web/tests/a.spec.ts', text), ({'0001', '0002'}, []))
+
+    def test_playwright_tag_outside_the_tag_option_fails(self):
+        for text in ["test('a @ADR-0001', async ({ page }) => {})\n", "// @ADR-0001\ntest('a', async () => {})\n",
+                     "const tag = { tag: '@ADR-0001' }\n"]:
+            found, stray = self.check('web/tests/a.spec.ts', text)
+            self.assertEqual((found, len(stray)), (set(), 1), text)
 
 
 if __name__ == '__main__':
