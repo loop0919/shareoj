@@ -500,10 +500,10 @@ jobs:
         run: python3 -m unittest discover -s cost-report/tests -v
 
   guards:
-    # A pull request may not lose tests, add skips, leave a focused test or break the commit subject
-    # form. The checkout of a pull request is its merge commit: the first parent is the base, the
+    # A pull request may not lose tests, add skips, leave a focused test, break the commit subject
+    # form or publish a secret or an AWS identifier. The checkout of a pull request is its merge commit: the first parent is the base, the
     # second the pull request's head.
-    name: Check tests and commits
+    name: Check tests, commits and public info
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -521,6 +521,14 @@ jobs:
       - name: Check commit subjects
         if: github.event_name == 'pull_request'
         run: python3 scripts/check-commits.py HEAD^1 HEAD^2
+      - name: Check for secrets and AWS identifiers
+        run: |
+          # Every tracked file is read; on a pull request, so are its commit messages.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 scripts/public-info.py --commits HEAD^1..HEAD^2
+          else
+            python3 scripts/public-info.py
+          fi
 
   test:
     # Keep the existing required check; every API job must succeed before it passes. The cost report's tests and the
