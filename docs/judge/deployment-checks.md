@@ -13,6 +13,7 @@ EC2の台では停止中の増設の台も起動してから配布し、配布�
 受付停止、DBとキューの排出、配布、全言語検証、起動、設定同期、受付再開、本番APIテストを順に実行する。
 合格時だけ`state.json`が`status: passed`、`step: complete`になる。
 SSMへの登録成功だけでは配布完了にしない。
+配布が終わったかは`judge/rollout.py verdict --run-dir <dir>`で判定する。終了コードは0が合格、1が不合格、2が何も配っていない（`unchanged`、`restored`、`reverted`）、3が未完了で、標準出力のJSONに理由と報告に使う数値が入る。
 
 実行前に更新したランタイムの配布物をビルドし、AWS CLI、GitHub CLI、Terraformを使える状態にする。
 C++17とJava 24を外す最初の配布では、[旧JDKを除く手順](runtime-rollout.md#c17とjava-24を外す配布)で保存済みランタイムアーカイブも作り直す。
