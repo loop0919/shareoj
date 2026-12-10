@@ -1,36 +1,205 @@
 {
   "components": {
-    "Accounts": {
-      "additionalProperties": false,
+    "contests.Clarification": {
       "properties": {
-        "atcoder": {
+        "answer": {
           "type": "string"
         },
-        "codeforces": {
+        "answeredAt": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answeredBy": {
           "type": "string"
         },
-        "x": {
+        "author": {
           "type": "string"
         },
-        "yukicoder": {
+        "canManage": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "format": "date-time",
           "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "problemId": {
+          "type": "string"
+        },
+        "publishedAt": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "question": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
         }
       },
       "required": [
-        "x",
-        "atcoder",
-        "codeforces",
-        "yukicoder"
+        "id",
+        "problemId",
+        "question",
+        "author",
+        "answer",
+        "answeredBy",
+        "answeredAt",
+        "publishedAt",
+        "createdAt",
+        "version",
+        "canManage"
       ],
       "type": "object"
     },
-    "ContestEditors": {
-      "additionalProperties": false,
+    "contests.Contest": {
       "properties": {
-        "contestId": {
+        "author": {
           "type": "string"
         },
-        "setters": {
+        "authors": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "canEdit": {
+          "type": "boolean"
+        },
+        "canRevealResults": {
+          "type": "boolean"
+        },
+        "canViewLiveStandings": {
+          "type": "boolean"
+        },
+        "canViewSubmissions": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "endsAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "excluded": {
+          "type": "boolean"
+        },
+        "freezeAt": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "freezeMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "maxTeamSize": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "official": {
+          "type": "boolean"
+        },
+        "onsite": {
+          "type": "boolean"
+        },
+        "onsiteDivision": {
+          "type": "boolean"
+        },
+        "owner": {
+          "type": "boolean"
+        },
+        "partialScoring": {
+          "type": "boolean"
+        },
+        "participating": {
+          "type": "boolean"
+        },
+        "penaltyMinutes": {
+          "type": "integer"
+        },
+        "problemAuthors": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "problemCount": {
+          "type": "integer"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/components/contests.Problem"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "resultsFinal": {
+          "type": "boolean"
+        },
+        "revealed": {
+          "type": "boolean"
+        },
+        "revealedAt": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "setter": {
+          "type": "boolean"
+        },
+        "staff": {
+          "type": "boolean"
+        },
+        "startsAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "team": {
+          "anyOf": [
+            {
+              "$ref": "#/components/contests.TeamSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "teamMode": {
+          "type": "boolean"
+        },
+        "testers": {
           "items": {
             "type": "string"
           },
@@ -41,80 +210,115 @@
         },
         "title": {
           "type": "string"
-        }
-      },
-      "required": [
-        "contestId",
-        "title",
-        "setters"
-      ],
-      "type": "object"
-    },
-    "ContestRef": {
-      "additionalProperties": false,
-      "properties": {
-        "author": {
-          "type": "string"
         },
-        "id": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
+        "version": {
+          "type": "integer"
         }
       },
       "required": [
         "id",
+        "author",
+        "authors",
+        "problemAuthors",
+        "testers",
         "title",
-        "author"
+        "description",
+        "startsAt",
+        "endsAt",
+        "penaltyMinutes",
+        "freezeMinutes",
+        "freezeAt",
+        "revealed",
+        "revealedAt",
+        "resultsFinal",
+        "canViewLiveStandings",
+        "canRevealResults",
+        "partialScoring",
+        "problemCount",
+        "teamMode",
+        "maxTeamSize",
+        "onsiteDivision",
+        "version",
+        "status",
+        "canEdit",
+        "canViewSubmissions",
+        "participating",
+        "official",
+        "staff",
+        "excluded",
+        "setter",
+        "owner",
+        "team",
+        "onsite",
+        "problems"
       ],
       "type": "object"
     },
-    "Download": {
-      "additionalProperties": false,
+    "contests.ContestProblem": {
       "properties": {
-        "sha256": {
+        "author": {
           "type": "string"
         },
-        "size": {
-          "format": "int64",
-          "type": "integer"
+        "authors": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "url",
-        "size",
-        "sha256"
-      ],
-      "type": "object"
-    },
-    "Draft": {
-      "additionalProperties": false,
-      "properties": {
-        "checker": {
-          "$ref": "#/components/schemas/Generator"
+        "canReadEditorial": {
+          "type": "boolean"
+        },
+        "contest": {
+          "$ref": "#/components/problems.ProblemContest"
         },
         "difficulty": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
           ]
         },
+        "difficultyAverage": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "difficultyDistribution": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "difficultyVoteCount": {
+          "type": "integer"
+        },
         "editorial": {
           "type": "string"
         },
+        "editorialHidden": {
+          "type": "boolean"
+        },
+        "editorialRevealAt": {
+          "format": "date-time",
+          "type": "string"
+        },
         "errorJudge": {
-          "$ref": "#/components/schemas/ErrorJudge"
+          "$ref": "#/components/problems.PublicErrorJudge"
         },
-        "generators": {
-          "$ref": "#/components/schemas/Generators"
+        "favoriteCount": {
+          "type": "integer"
         },
-        "interactor": {
-          "$ref": "#/components/schemas/Generator"
+        "hasSamples": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "interactive": {
+          "type": "boolean"
         },
         "markdown": {
           "type": "string"
@@ -122,29 +326,33 @@
         "memoryLimitMb": {
           "type": "string"
         },
+        "publishedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
         "runTwice": {
-          "$ref": "#/components/schemas/Generator"
+          "type": "boolean"
         },
         "scoring": {
-          "$ref": "#/components/schemas/Scoring"
+          "$ref": "#/components/problems.ScoringSummary"
+        },
+        "solverCount": {
+          "type": "integer"
+        },
+        "specialJudge": {
+          "type": "boolean"
         },
         "tags": {
           "items": {
             "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
-        "testCases": {
+        "testers": {
           "items": {
-            "$ref": "#/components/schemas/TestCase"
+            "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "timeLimitMs": {
           "type": "string"
@@ -154,16 +362,705 @@
         }
       },
       "required": [
+        "editorialHidden",
+        "difficultyAverage",
+        "difficultyVoteCount",
         "difficulty",
+        "solverCount",
+        "favoriteCount",
+        "hasSamples",
+        "id",
         "title",
-        "markdown",
-        "timeLimitMs",
-        "memoryLimitMb"
+        "author",
+        "publishedAt",
+        "authors",
+        "canReadEditorial"
       ],
       "type": "object"
     },
-    "Editorial": {
-      "additionalProperties": false,
+    "contests.Draft": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "durationMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "freezeMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxTeamSize": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "onsiteDivision": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "onsitePassphrase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "penaltyMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/components/contests.DraftProblem"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "startsAt": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "teamMode": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "startsAt",
+        "durationMinutes",
+        "penaltyMinutes",
+        "freezeMinutes",
+        "teamMode",
+        "maxTeamSize",
+        "onsiteDivision",
+        "onsitePassphrase",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "contests.DraftProblem": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "points": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "points"
+      ],
+      "type": "object"
+    },
+    "contests.DraftResult": {
+      "properties": {
+        "authors": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "draft": {
+          "$ref": "#/components/contests.Draft"
+        },
+        "id": {
+          "type": "string"
+        },
+        "issues": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "owner": {
+          "type": "boolean"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/components/contests.ListedProblem"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "updatedAt",
+        "draft",
+        "issues",
+        "problems",
+        "authors",
+        "owner"
+      ],
+      "type": "object"
+    },
+    "contests.DraftSummary": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "startsAt": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "author",
+        "startsAt",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "contests.Entrant": {
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "onsite": {
+          "type": "boolean"
+        },
+        "onsiteAt": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "onsiteVia": {
+          "type": "string"
+        },
+        "team": {
+          "anyOf": [
+            {
+              "$ref": "#/components/contests.TeamSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "handle",
+        "team",
+        "onsite",
+        "onsiteAt",
+        "onsiteVia",
+        "createdAt"
+      ],
+      "type": "object"
+    },
+    "contests.ListedProblem": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "fullScore": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "issues": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "author",
+        "issues"
+      ],
+      "type": "object"
+    },
+    "contests.Problem": {
+      "properties": {
+        "hasEditorial": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "memoryLimitMb": {
+          "type": "string"
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "points": {
+          "type": "integer"
+        },
+        "solved": {
+          "type": "boolean"
+        },
+        "solvedByTeam": {
+          "type": "boolean"
+        },
+        "timeLimitMs": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "unmanaged": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "points"
+      ],
+      "type": "object"
+    },
+    "contests.ScheduledContest": {
+      "properties": {
+        "endsAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "startsAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "startsAt",
+        "endsAt"
+      ],
+      "type": "object"
+    },
+    "contests.Score": {
+      "properties": {
+        "acceptedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "frozen": {
+          "type": "integer"
+        },
+        "pending": {
+          "type": "integer"
+        },
+        "points": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "scoreText": {
+          "type": "string"
+        },
+        "scoredAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "submissionId": {
+          "type": "string"
+        },
+        "wrong": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "points",
+        "score",
+        "scoreText",
+        "wrong",
+        "pending",
+        "frozen"
+      ],
+      "type": "object"
+    },
+    "contests.SetterInvitation": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "joined": {
+          "type": "boolean"
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "author",
+        "published",
+        "closed",
+        "joined"
+      ],
+      "type": "object"
+    },
+    "contests.Standing": {
+      "properties": {
+        "handle": {
+          "type": "string"
+        },
+        "onsite": {
+          "type": "boolean"
+        },
+        "overallRank": {
+          "type": "integer"
+        },
+        "points": {
+          "type": "integer"
+        },
+        "problems": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/components/contests.Score"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "rank": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "scoreText": {
+          "type": "string"
+        },
+        "team": {
+          "anyOf": [
+            {
+              "$ref": "#/components/contests.TeamSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rank",
+        "overallRank",
+        "handle",
+        "team",
+        "onsite",
+        "points",
+        "score",
+        "scoreText",
+        "timeMs",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "contests.Team": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "onsite": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "members",
+        "onsite",
+        "code"
+      ],
+      "type": "object"
+    },
+    "contests.TeamSummary": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "onsite": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "members",
+        "onsite"
+      ],
+      "type": "object"
+    },
+    "contests.Venue": {
+      "properties": {
+        "onsiteDivision": {
+          "type": "boolean"
+        },
+        "passphrase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "onsiteDivision",
+        "passphrase"
+      ],
+      "type": "object"
+    },
+    "folders.Folder": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "parentId",
+        "name"
+      ],
+      "type": "object"
+    },
+    "folders.Item": {
+      "properties": {
+        "folderId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "folderId"
+      ],
+      "type": "object"
+    },
+    "httpapi.folderList": {
+      "properties": {
+        "folders": {
+          "items": {
+            "$ref": "#/components/folders.Folder"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/folders.Item"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "folders",
+        "items"
+      ],
+      "type": "object"
+    },
+    "httpapi.publicSample": {
+      "properties": {
+        "input": {
+          "type": "string"
+        },
+        "inputFile": {
+          "$ref": "#/components/testfiles.Download"
+        },
+        "name": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "outputFile": {
+          "$ref": "#/components/testfiles.Download"
+        }
+      },
+      "required": [
+        "name",
+        "input",
+        "output"
+      ],
+      "type": "object"
+    },
+    "notifications.Notification": {
+      "properties": {
+        "actor": {
+          "type": "string"
+        },
+        "contestId": {
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "problemId": {
+          "type": "string"
+        },
+        "problemIndex": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "actor",
+        "kind",
+        "createdAt"
+      ],
+      "type": "object"
+    },
+    "posts.Editorial": {
       "properties": {
         "author": {
           "type": "string"
@@ -195,8 +1092,190 @@
       ],
       "type": "object"
     },
-    "ErrorJudge": {
-      "additionalProperties": false,
+    "posts.Post": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isOperator": {
+          "type": "boolean"
+        },
+        "markdown": {
+          "type": "string"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/components/posts.ProblemRef"
+          },
+          "type": "array"
+        },
+        "publishedAt": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "publishedVersion": {
+          "type": "integer"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "publishedVersion",
+        "updatedAt",
+        "publishedAt",
+        "isOperator"
+      ],
+      "type": "object"
+    },
+    "posts.ProblemRef": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "problems.ContestEditors": {
+      "properties": {
+        "contestId": {
+          "type": "string"
+        },
+        "setters": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "contestId",
+        "title",
+        "setters"
+      ],
+      "type": "object"
+    },
+    "problems.ContestRef": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "author"
+      ],
+      "type": "object"
+    },
+    "problems.Draft": {
+      "properties": {
+        "checker": {
+          "$ref": "#/components/problems.Generator"
+        },
+        "difficulty": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "editorial": {
+          "type": "string"
+        },
+        "errorJudge": {
+          "$ref": "#/components/problems.ErrorJudge"
+        },
+        "generators": {
+          "$ref": "#/components/problems.Generators"
+        },
+        "interactor": {
+          "$ref": "#/components/problems.Generator"
+        },
+        "markdown": {
+          "type": "string"
+        },
+        "memoryLimitMb": {
+          "type": "string"
+        },
+        "runTwice": {
+          "$ref": "#/components/problems.Generator"
+        },
+        "scoring": {
+          "$ref": "#/components/problems.Scoring"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "testCases": {
+          "items": {
+            "$ref": "#/components/problems.TestCase"
+          },
+          "type": "array"
+        },
+        "timeLimitMs": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "difficulty",
+        "title",
+        "markdown",
+        "timeLimitMs",
+        "memoryLimitMb"
+      ],
+      "type": "object"
+    },
+    "problems.ErrorJudge": {
       "properties": {
         "epsilon": {
           "type": "string"
@@ -214,8 +1293,7 @@
       ],
       "type": "object"
     },
-    "FeaturedApplication": {
-      "additionalProperties": false,
+    "problems.FeaturedApplication": {
       "properties": {
         "enteredAt": {
           "format": "date-time",
@@ -239,18 +1317,24 @@
       ],
       "type": "object"
     },
-    "FeaturedPage": {
-      "additionalProperties": false,
+    "problems.FeaturedPage": {
       "properties": {
         "current": {
-          "$ref": "#/components/schemas/FeaturedRound"
+          "anyOf": [
+            {
+              "$ref": "#/components/problems.FeaturedRound"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "hasMore": {
           "type": "boolean"
         },
         "items": {
           "items": {
-            "$ref": "#/components/schemas/FeaturedRound"
+            "$ref": "#/components/problems.FeaturedRound"
           },
           "type": [
             "array",
@@ -262,12 +1346,11 @@
           "type": "string"
         },
         "nextNumber": {
-          "format": "int64",
           "type": "integer"
         },
         "nextSlots": {
           "items": {
-            "$ref": "#/components/schemas/FeaturedPreview"
+            "$ref": "#/components/problems.FeaturedPreview"
           },
           "type": [
             "array",
@@ -275,7 +1358,7 @@
           ]
         },
         "waiting": {
-          "$ref": "#/components/schemas/FeaturedWaiting"
+          "$ref": "#/components/problems.FeaturedWaiting"
         }
       },
       "required": [
@@ -289,12 +1372,11 @@
       ],
       "type": "object"
     },
-    "FeaturedPlan": {
-      "additionalProperties": false,
+    "problems.FeaturedPlan": {
       "properties": {
         "rounds": {
           "items": {
-            "$ref": "#/components/schemas/FeaturedPlanRound"
+            "$ref": "#/components/problems.FeaturedPlanRound"
           },
           "type": [
             "array",
@@ -302,7 +1384,7 @@
           ]
         },
         "waiting": {
-          "$ref": "#/components/schemas/FeaturedWaiting"
+          "$ref": "#/components/problems.FeaturedWaiting"
         }
       },
       "required": [
@@ -311,8 +1393,7 @@
       ],
       "type": "object"
     },
-    "FeaturedPlanRound": {
-      "additionalProperties": false,
+    "problems.FeaturedPlanRound": {
       "properties": {
         "confirmed": {
           "type": "boolean"
@@ -323,7 +1404,7 @@
         },
         "slots": {
           "items": {
-            "$ref": "#/components/schemas/FeaturedPlanSlot"
+            "$ref": "#/components/problems.FeaturedPlanSlot"
           },
           "type": [
             "array",
@@ -338,11 +1419,9 @@
       ],
       "type": "object"
     },
-    "FeaturedPlanSlot": {
-      "additionalProperties": false,
+    "problems.FeaturedPlanSlot": {
       "properties": {
         "difficulty": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
@@ -371,11 +1450,9 @@
       ],
       "type": "object"
     },
-    "FeaturedPreview": {
-      "additionalProperties": false,
+    "problems.FeaturedPreview": {
       "properties": {
         "difficulty": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
@@ -409,8 +1486,7 @@
       ],
       "type": "object"
     },
-    "FeaturedPreviewProblem": {
-      "additionalProperties": false,
+    "problems.FeaturedPreviewProblem": {
       "properties": {
         "problemId": {
           "type": "string"
@@ -429,28 +1505,24 @@
       ],
       "type": "object"
     },
-    "FeaturedResult": {
-      "additionalProperties": false,
+    "problems.FeaturedResult": {
       "properties": {
         "accepted": {
           "type": "boolean"
         },
         "score": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
           ]
         },
         "timeMs": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
           ]
         },
         "wrong": {
-          "format": "int64",
           "type": "integer"
         }
       },
@@ -462,11 +1534,9 @@
       ],
       "type": "object"
     },
-    "FeaturedRound": {
-      "additionalProperties": false,
+    "problems.FeaturedRound": {
       "properties": {
         "number": {
-          "format": "int64",
           "type": "integer"
         },
         "scheduledAt": {
@@ -475,7 +1545,7 @@
         },
         "slots": {
           "items": {
-            "$ref": "#/components/schemas/FeaturedSlot"
+            "$ref": "#/components/problems.FeaturedSlot"
           },
           "type": [
             "array",
@@ -490,11 +1560,9 @@
       ],
       "type": "object"
     },
-    "FeaturedSlot": {
-      "additionalProperties": false,
+    "problems.FeaturedSlot": {
       "properties": {
         "difficulty": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
@@ -545,24 +1613,21 @@
       ],
       "type": "object"
     },
-    "FeaturedStanding": {
-      "additionalProperties": false,
+    "problems.FeaturedStanding": {
       "properties": {
         "easy": {
-          "$ref": "#/components/schemas/FeaturedResult"
+          "$ref": "#/components/problems.FeaturedResult"
         },
         "handle": {
           "type": "string"
         },
         "hard": {
-          "$ref": "#/components/schemas/FeaturedResult"
+          "$ref": "#/components/problems.FeaturedResult"
         },
         "rank": {
-          "format": "int64",
           "type": "integer"
         },
         "timeMs": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
@@ -578,8 +1643,7 @@
       ],
       "type": "object"
     },
-    "FeaturedStandings": {
-      "additionalProperties": false,
+    "problems.FeaturedStandings": {
       "properties": {
         "closed": {
           "type": "boolean"
@@ -593,7 +1657,7 @@
         },
         "items": {
           "items": {
-            "$ref": "#/components/schemas/FeaturedStanding"
+            "$ref": "#/components/problems.FeaturedStanding"
           },
           "type": [
             "array",
@@ -601,7 +1665,7 @@
           ]
         },
         "round": {
-          "$ref": "#/components/schemas/FeaturedRound"
+          "$ref": "#/components/problems.FeaturedRound"
         }
       },
       "required": [
@@ -613,15 +1677,12 @@
       ],
       "type": "object"
     },
-    "FeaturedWaiting": {
-      "additionalProperties": false,
+    "problems.FeaturedWaiting": {
       "properties": {
         "easy": {
-          "format": "int64",
           "type": "integer"
         },
         "hard": {
-          "format": "int64",
           "type": "integer"
         }
       },
@@ -631,59 +1692,7 @@
       ],
       "type": "object"
     },
-    "Folder": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "parentId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "parentId",
-        "name"
-      ],
-      "type": "object"
-    },
-    "FolderList": {
-      "additionalProperties": false,
-      "properties": {
-        "folders": {
-          "items": {
-            "$ref": "#/components/schemas/Folder"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "items": {
-          "items": {
-            "$ref": "#/components/schemas/Item"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "folders",
-        "items"
-      ],
-      "type": "object"
-    },
-    "Generator": {
-      "additionalProperties": false,
+    "problems.Generator": {
       "properties": {
         "protocol": {
           "type": "string"
@@ -701,17 +1710,16 @@
       ],
       "type": "object"
     },
-    "Generators": {
-      "additionalProperties": false,
+    "problems.Generators": {
       "properties": {
         "input": {
-          "$ref": "#/components/schemas/Generator"
+          "$ref": "#/components/problems.Generator"
         },
         "output": {
-          "$ref": "#/components/schemas/Generator"
+          "$ref": "#/components/problems.Generator"
         },
         "validation": {
-          "$ref": "#/components/schemas/Generator"
+          "$ref": "#/components/problems.Generator"
         }
       },
       "required": [
@@ -720,143 +1728,13 @@
       ],
       "type": "object"
     },
-    "Item": {
-      "additionalProperties": false,
-      "properties": {
-        "folderId": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "kind": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "folderId",
-        "kind",
-        "id"
-      ],
-      "type": "object"
-    },
-    "Notification": {
-      "additionalProperties": false,
-      "properties": {
-        "actor": {
-          "type": "string"
-        },
-        "contestId": {
-          "type": "string"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "kind": {
-          "type": "string"
-        },
-        "problemId": {
-          "type": "string"
-        },
-        "problemIndex": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "actor",
-        "kind",
-        "createdAt"
-      ],
-      "type": "object"
-    },
-    "Post": {
-      "additionalProperties": false,
-      "properties": {
-        "author": {
-          "type": "string"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "isOperator": {
-          "type": "boolean"
-        },
-        "markdown": {
-          "type": "string"
-        },
-        "problems": {
-          "items": {
-            "$ref": "#/components/schemas/ProblemRef"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "publishedAt": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "publishedVersion": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "tags": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "title": {
-          "type": "string"
-        },
-        "updatedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "version": {
-          "format": "int64",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "publishedVersion",
-        "updatedAt",
-        "publishedAt",
-        "isOperator"
-      ],
-      "type": "object"
-    },
-    "Problem": {
-      "additionalProperties": false,
+    "problems.Problem": {
       "properties": {
         "author": {
           "type": "string"
         },
         "contestEditors": {
-          "$ref": "#/components/schemas/ContestEditors"
+          "$ref": "#/components/problems.ContestEditors"
         },
         "contestId": {
           "type": "string"
@@ -865,7 +1743,7 @@
           "type": "boolean"
         },
         "draft": {
-          "$ref": "#/components/schemas/Draft"
+          "$ref": "#/components/problems.Draft"
         },
         "everPublished": {
           "type": "boolean"
@@ -877,11 +1755,10 @@
           "type": "string"
         },
         "publishedVersion": {
-          "format": "int64",
           "type": "integer"
         },
         "readiness": {
-          "$ref": "#/components/schemas/Readiness"
+          "$ref": "#/components/problems.Readiness"
         },
         "scheduledAt": {
           "format": "date-time",
@@ -891,17 +1768,13 @@
           "items": {
             "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "updatedAt": {
           "format": "date-time",
           "type": "string"
         },
         "version": {
-          "format": "int64",
           "type": "integer"
         }
       },
@@ -915,8 +1788,7 @@
       ],
       "type": "object"
     },
-    "ProblemContest": {
-      "additionalProperties": false,
+    "problems.ProblemContest": {
       "properties": {
         "id": {
           "type": "string"
@@ -931,58 +1803,7 @@
       ],
       "type": "object"
     },
-    "ProblemRef": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "title"
-      ],
-      "type": "object"
-    },
-    "Profile": {
-      "additionalProperties": false,
-      "properties": {
-        "accounts": {
-          "$ref": "#/components/schemas/Accounts"
-        },
-        "avatar": {
-          "type": "string"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "folderView": {
-          "type": "boolean"
-        },
-        "handle": {
-          "type": "string"
-        },
-        "version": {
-          "format": "int64",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "accounts",
-        "handle",
-        "avatar",
-        "version",
-        "createdAt",
-        "folderView"
-      ],
-      "type": "object"
-    },
-    "PublicErrorJudge": {
-      "additionalProperties": false,
+    "problems.PublicErrorJudge": {
       "properties": {
         "epsilon": {
           "type": "string"
@@ -997,24 +1818,21 @@
       ],
       "type": "object"
     },
-    "PublicProblem": {
-      "additionalProperties": false,
+    "problems.PublicProblem": {
       "properties": {
         "author": {
           "type": "string"
         },
         "contest": {
-          "$ref": "#/components/schemas/ProblemContest"
+          "$ref": "#/components/problems.ProblemContest"
         },
         "difficulty": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
           ]
         },
         "difficultyAverage": {
-          "format": "double",
           "type": [
             "number",
             "null"
@@ -1022,16 +1840,11 @@
         },
         "difficultyDistribution": {
           "items": {
-            "format": "int64",
             "type": "integer"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "difficultyVoteCount": {
-          "format": "int64",
           "type": "integer"
         },
         "editorial": {
@@ -1045,10 +1858,9 @@
           "type": "string"
         },
         "errorJudge": {
-          "$ref": "#/components/schemas/PublicErrorJudge"
+          "$ref": "#/components/problems.PublicErrorJudge"
         },
         "favoriteCount": {
-          "format": "int64",
           "type": "integer"
         },
         "hasSamples": {
@@ -1074,10 +1886,9 @@
           "type": "boolean"
         },
         "scoring": {
-          "$ref": "#/components/schemas/ScoringSummary"
+          "$ref": "#/components/problems.ScoringSummary"
         },
         "solverCount": {
-          "format": "int64",
           "type": "integer"
         },
         "specialJudge": {
@@ -1087,19 +1898,13 @@
           "items": {
             "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "testers": {
           "items": {
             "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "timeLimitMs": {
           "type": "string"
@@ -1123,34 +1928,7 @@
       ],
       "type": "object"
     },
-    "PublicSample": {
-      "additionalProperties": false,
-      "properties": {
-        "input": {
-          "type": "string"
-        },
-        "inputFile": {
-          "$ref": "#/components/schemas/Download"
-        },
-        "name": {
-          "type": "string"
-        },
-        "output": {
-          "type": "string"
-        },
-        "outputFile": {
-          "$ref": "#/components/schemas/Download"
-        }
-      },
-      "required": [
-        "name",
-        "input",
-        "output"
-      ],
-      "type": "object"
-    },
-    "Readiness": {
-      "additionalProperties": false,
+    "problems.Readiness": {
       "properties": {
         "contest": {
           "items": {
@@ -1183,10 +1961,7 @@
           "items": {
             "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         }
       },
       "required": [
@@ -1196,41 +1971,14 @@
       ],
       "type": "object"
     },
-    "ScheduledContest": {
-      "additionalProperties": false,
-      "properties": {
-        "endsAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "startsAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "startsAt",
-        "endsAt"
-      ],
-      "type": "object"
-    },
-    "Scoring": {
-      "additionalProperties": false,
+    "problems.Scoring": {
       "properties": {
         "aggregator": {
-          "$ref": "#/components/schemas/Generator"
+          "$ref": "#/components/problems.Generator"
         },
         "groups": {
           "items": {
-            "$ref": "#/components/schemas/ScoringGroup"
+            "$ref": "#/components/problems.ScoringGroup"
           },
           "type": [
             "array",
@@ -1247,14 +1995,12 @@
       ],
       "type": "object"
     },
-    "ScoringGroup": {
-      "additionalProperties": false,
+    "problems.ScoringGroup": {
       "properties": {
         "name": {
           "type": "string"
         },
         "points": {
-          "format": "int64",
           "type": "integer"
         }
       },
@@ -1264,16 +2010,14 @@
       ],
       "type": "object"
     },
-    "ScoringSummary": {
-      "additionalProperties": false,
+    "problems.ScoringSummary": {
       "properties": {
         "fullScore": {
-          "format": "int64",
           "type": "integer"
         },
         "groups": {
           "items": {
-            "$ref": "#/components/schemas/ScoringGroup"
+            "$ref": "#/components/problems.ScoringGroup"
           },
           "type": [
             "array",
@@ -1287,8 +2031,7 @@
       ],
       "type": "object"
     },
-    "Summary": {
-      "additionalProperties": false,
+    "problems.Summary": {
       "properties": {
         "author": {
           "type": "string"
@@ -1304,7 +2047,6 @@
           "type": "string"
         },
         "difficulty": {
-          "format": "int64",
           "type": [
             "integer",
             "null"
@@ -1317,7 +2059,6 @@
           "type": "string"
         },
         "fullScore": {
-          "format": "int64",
           "type": "integer"
         },
         "id": {
@@ -1331,11 +2072,10 @@
           "type": "string"
         },
         "publishedVersion": {
-          "format": "int64",
           "type": "integer"
         },
         "readiness": {
-          "$ref": "#/components/schemas/Readiness"
+          "$ref": "#/components/problems.Readiness"
         },
         "scheduledAt": {
           "format": "date-time",
@@ -1349,7 +2089,7 @@
           "type": "string"
         },
         "viaContest": {
-          "$ref": "#/components/schemas/ContestRef"
+          "$ref": "#/components/problems.ContestRef"
         }
       },
       "required": [
@@ -1363,45 +2103,19 @@
       ],
       "type": "object"
     },
-    "Tag": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "postCount": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "problemCount": {
-          "format": "int64",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "name",
-        "problemCount",
-        "postCount"
-      ],
-      "type": "object"
-    },
-    "TestCase": {
-      "additionalProperties": false,
+    "problems.TestCase": {
       "properties": {
         "groups": {
           "items": {
             "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "input": {
           "type": "string"
         },
         "inputFile": {
-          "$ref": "#/components/schemas/TestFile"
+          "$ref": "#/components/problems.TestFile"
         },
         "isSample": {
           "type": "boolean"
@@ -1413,7 +2127,7 @@
           "type": "string"
         },
         "outputFile": {
-          "$ref": "#/components/schemas/TestFile"
+          "$ref": "#/components/problems.TestFile"
         }
       },
       "required": [
@@ -1424,8 +2138,7 @@
       ],
       "type": "object"
     },
-    "TestFile": {
-      "additionalProperties": false,
+    "problems.TestFile": {
       "properties": {
         "id": {
           "type": "string"
@@ -1437,7 +2150,6 @@
           "type": "string"
         },
         "size": {
-          "format": "int64",
           "type": "integer"
         },
         "versionId": {
@@ -1450,65 +2162,549 @@
         "sha256"
       ],
       "type": "object"
+    },
+    "profiles.Accounts": {
+      "properties": {
+        "atcoder": {
+          "type": "string"
+        },
+        "codeforces": {
+          "type": "string"
+        },
+        "x": {
+          "type": "string"
+        },
+        "yukicoder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "atcoder",
+        "codeforces",
+        "yukicoder"
+      ],
+      "type": "object"
+    },
+    "profiles.Profile": {
+      "properties": {
+        "accounts": {
+          "$ref": "#/components/profiles.Accounts"
+        },
+        "avatar": {
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "folderView": {
+          "type": "boolean"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "accounts",
+        "handle",
+        "avatar",
+        "version",
+        "createdAt",
+        "folderView"
+      ],
+      "type": "object"
+    },
+    "submissions.CaseResult": {
+      "properties": {
+        "checkerLog": {
+          "$ref": "#/components/submissions.TextPreview"
+        },
+        "cpuTimeMs": {
+          "type": "number"
+        },
+        "memoryBytes": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "outputFile": {
+          "$ref": "#/components/problems.TestFile"
+        },
+        "sampleDetails": {
+          "$ref": "#/components/submissions.SampleDetails"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "wallTimeMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "verdict"
+      ],
+      "type": "object"
+    },
+    "submissions.CodeRun": {
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/components/submissions.CodeRunResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "result",
+        "createdAt"
+      ],
+      "type": "object"
+    },
+    "submissions.CodeRunResult": {
+      "properties": {
+        "compileLog": {
+          "type": "string"
+        },
+        "cpuTimeMs": {
+          "type": "integer"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "expired": {
+          "type": "boolean"
+        },
+        "memoryBytes": {
+          "type": "integer"
+        },
+        "stderr": {
+          "$ref": "#/components/submissions.TextPreview"
+        },
+        "stdout": {
+          "$ref": "#/components/submissions.TextPreview"
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "wallTimeMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "verdict"
+      ],
+      "type": "object"
+    },
+    "submissions.GroupScore": {
+      "properties": {
+        "cases": {
+          "items": {
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "maxScore": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "score": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "score",
+        "maxScore",
+        "cases"
+      ],
+      "type": "object"
+    },
+    "submissions.Progress": {
+      "properties": {
+        "completed": {
+          "type": "integer"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "phase",
+        "completed",
+        "total"
+      ],
+      "type": "object"
+    },
+    "submissions.Result": {
+      "properties": {
+        "caseVerdicts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/components/submissions.CaseResult"
+          },
+          "type": "array"
+        },
+        "checkerLog": {
+          "type": "string"
+        },
+        "compileLog": {
+          "type": "string"
+        },
+        "cpuTimeMs": {
+          "type": "number"
+        },
+        "errorJudge": {
+          "type": "boolean"
+        },
+        "interactive": {
+          "type": "boolean"
+        },
+        "memoryBytes": {
+          "type": "integer"
+        },
+        "passed": {
+          "type": "integer"
+        },
+        "runTwice": {
+          "type": "boolean"
+        },
+        "scoring": {
+          "$ref": "#/components/submissions.SubmissionScore"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "verdict",
+        "passed",
+        "total"
+      ],
+      "type": "object"
+    },
+    "submissions.SampleDetails": {
+      "properties": {
+        "actualOutput": {
+          "$ref": "#/components/submissions.TextPreview"
+        },
+        "expectedOutput": {
+          "$ref": "#/components/submissions.TextPreview"
+        },
+        "input": {
+          "$ref": "#/components/submissions.TextPreview"
+        }
+      },
+      "required": [
+        "input",
+        "expectedOutput",
+        "actualOutput"
+      ],
+      "type": "object"
+    },
+    "submissions.Submission": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "contestId": {
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "easyTest": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "problemId": {
+          "type": "string"
+        },
+        "problemIndex": {
+          "type": "integer"
+        },
+        "problemTitle": {
+          "type": "string"
+        },
+        "problemVersion": {
+          "type": "integer"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/components/submissions.Progress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejudgedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/components/submissions.Result"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "sourceBytes": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "author",
+        "easyTest",
+        "id",
+        "problemId",
+        "problemVersion",
+        "problemTitle",
+        "runtime",
+        "sourceBytes",
+        "status",
+        "result",
+        "progress",
+        "createdAt"
+      ],
+      "type": "object"
+    },
+    "submissions.SubmissionScore": {
+      "properties": {
+        "groups": {
+          "items": {
+            "$ref": "#/components/submissions.GroupScore"
+          },
+          "type": "array"
+        },
+        "maxScore": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "score",
+        "maxScore"
+      ],
+      "type": "object"
+    },
+    "submissions.TextPreview": {
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "tags.Tag": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "postCount": {
+          "type": "integer"
+        },
+        "problemCount": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "problemCount",
+        "postCount"
+      ],
+      "type": "object"
+    },
+    "testfiles.Download": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "size",
+        "sha256"
+      ],
+      "type": "object"
     }
   },
   "types": {
+    "contests.Clarification": {
+      "$ref": "#/components/contests.Clarification"
+    },
+    "contests.Contest": {
+      "$ref": "#/components/contests.Contest"
+    },
+    "contests.ContestProblem": {
+      "$ref": "#/components/contests.ContestProblem"
+    },
+    "contests.Draft": {
+      "$ref": "#/components/contests.Draft"
+    },
+    "contests.DraftResult": {
+      "$ref": "#/components/contests.DraftResult"
+    },
+    "contests.DraftSummary": {
+      "$ref": "#/components/contests.DraftSummary"
+    },
+    "contests.Entrant": {
+      "$ref": "#/components/contests.Entrant"
+    },
     "contests.ScheduledContest": {
-      "$ref": "#/components/schemas/ScheduledContest"
+      "$ref": "#/components/contests.ScheduledContest"
+    },
+    "contests.SetterInvitation": {
+      "$ref": "#/components/contests.SetterInvitation"
+    },
+    "contests.Standing": {
+      "$ref": "#/components/contests.Standing"
+    },
+    "contests.Team": {
+      "$ref": "#/components/contests.Team"
+    },
+    "contests.TeamSummary": {
+      "$ref": "#/components/contests.TeamSummary"
+    },
+    "contests.Venue": {
+      "$ref": "#/components/contests.Venue"
     },
     "folders.Folder": {
-      "$ref": "#/components/schemas/Folder"
+      "$ref": "#/components/folders.Folder"
     },
     "httpapi.folderList": {
-      "$ref": "#/components/schemas/FolderList"
+      "$ref": "#/components/httpapi.folderList"
     },
     "httpapi.publicSample": {
-      "$ref": "#/components/schemas/PublicSample"
+      "$ref": "#/components/httpapi.publicSample"
     },
     "notifications.Notification": {
-      "$ref": "#/components/schemas/Notification"
+      "$ref": "#/components/notifications.Notification"
     },
     "posts.Editorial": {
-      "$ref": "#/components/schemas/Editorial"
+      "$ref": "#/components/posts.Editorial"
     },
     "posts.Post": {
-      "$ref": "#/components/schemas/Post"
+      "$ref": "#/components/posts.Post"
     },
     "problems.Draft": {
-      "$ref": "#/components/schemas/Draft"
+      "$ref": "#/components/problems.Draft"
     },
     "problems.FeaturedApplication": {
-      "$ref": "#/components/schemas/FeaturedApplication"
+      "$ref": "#/components/problems.FeaturedApplication"
     },
     "problems.FeaturedPage": {
-      "$ref": "#/components/schemas/FeaturedPage"
+      "$ref": "#/components/problems.FeaturedPage"
     },
     "problems.FeaturedPlan": {
-      "$ref": "#/components/schemas/FeaturedPlan"
+      "$ref": "#/components/problems.FeaturedPlan"
     },
     "problems.FeaturedPreviewProblem": {
-      "$ref": "#/components/schemas/FeaturedPreviewProblem"
+      "$ref": "#/components/problems.FeaturedPreviewProblem"
     },
     "problems.FeaturedStandings": {
-      "$ref": "#/components/schemas/FeaturedStandings"
+      "$ref": "#/components/problems.FeaturedStandings"
     },
     "problems.Problem": {
-      "$ref": "#/components/schemas/Problem"
+      "$ref": "#/components/problems.Problem"
     },
     "problems.PublicProblem": {
-      "$ref": "#/components/schemas/PublicProblem"
+      "$ref": "#/components/problems.PublicProblem"
     },
     "problems.Readiness": {
-      "$ref": "#/components/schemas/Readiness"
+      "$ref": "#/components/problems.Readiness"
     },
     "problems.Summary": {
-      "$ref": "#/components/schemas/Summary"
+      "$ref": "#/components/problems.Summary"
     },
     "profiles.Profile": {
-      "$ref": "#/components/schemas/Profile"
+      "$ref": "#/components/profiles.Profile"
+    },
+    "submissions.CodeRun": {
+      "$ref": "#/components/submissions.CodeRun"
+    },
+    "submissions.Submission": {
+      "$ref": "#/components/submissions.Submission"
     },
     "tags.Tag": {
-      "$ref": "#/components/schemas/Tag"
+      "$ref": "#/components/tags.Tag"
     }
   }
 }
