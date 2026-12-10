@@ -12,7 +12,6 @@ import (
 	"image/png"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +27,7 @@ import (
 	"judge/api/internal/posts"
 	"judge/api/internal/problems"
 	"judge/api/internal/profiles"
+	"judge/api/internal/testdb"
 )
 
 func TestAvatarValidation(t *testing.T) {
@@ -77,10 +77,7 @@ func TestProfileRequestBody(t *testing.T) {
 }
 
 func TestProfilesPostgres(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

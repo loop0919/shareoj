@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"judge/api/internal/profiles"
 	"judge/api/internal/submissions"
 	"judge/api/internal/tags"
+	"judge/api/internal/testdb"
 )
 
 // deadlineTracer records the queries that run without a deadline of at most ten seconds.
@@ -49,10 +49,7 @@ func (d *deadlineTracer) reset() {
 
 // Every public route queries the database within the same ten seconds as the routes that require an account.
 func TestPublicRoutesHaveDeadlinePostgres(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

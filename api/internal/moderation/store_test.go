@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 
 	"judge/api/internal/database"
 	"judge/api/internal/profiles"
+	"judge/api/internal/testdb"
 )
 
 // The fixture's problems, posts and contests. mallory owns P1 to P6, B1, B2, C1 and C2; alice owns A1 and C3; dave,
@@ -49,10 +49,7 @@ type storeTest struct {
 // newStoreTest migrates a schema of its own, dropped when the test ends, and seeds the fixture above.
 func newStoreTest(t *testing.T) storeTest {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

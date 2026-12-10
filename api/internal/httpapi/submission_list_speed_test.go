@@ -13,6 +13,7 @@ import (
 
 	"judge/api/internal/problems"
 	"judge/api/internal/submissions"
+	"judge/api/internal/testdb"
 )
 
 // The problem and the contest that TestSubmissionListSpeedPostgres lists.
@@ -114,10 +115,7 @@ func TestSubmissionListSpeedPostgres(t *testing.T) {
 	if os.Getenv("OPENOJ_LIST_SPEED") != "1" {
 		t.Skip("OPENOJ_LIST_SPEED=1 required")
 	}
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

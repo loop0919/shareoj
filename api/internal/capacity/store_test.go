@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"judge/api/internal/database"
+	"judge/api/internal/testdb"
 )
 
 const (
@@ -34,10 +34,7 @@ type storeTest struct {
 // newStoreTest migrates a schema of its own, dropped when the test ends, and seeds the contests and the pool status.
 func newStoreTest(t *testing.T) storeTest {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

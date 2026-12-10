@@ -18,13 +18,11 @@ import (
 	"judge/api/internal/problems"
 	"judge/api/internal/profiles"
 	"judge/api/internal/tags"
+	"judge/api/internal/testdb"
 )
 
 func TestProblemListConditionsPostgres(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
@@ -248,10 +246,7 @@ func TestProblemListSpeedPostgres(t *testing.T) {
 	if os.Getenv("OPENOJ_LIST_SPEED") != "1" {
 		t.Skip("OPENOJ_LIST_SPEED=1 required")
 	}
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

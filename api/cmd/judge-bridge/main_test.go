@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"judge/api/internal/database"
+	"judge/api/internal/testdb"
 
 	"judge/api/internal/problems"
 	"judge/api/internal/submissions"
@@ -259,10 +259,7 @@ func TestOutboxAndResultIdempotency(t *testing.T) {
 // migratedDB returns a pool on a fresh schema that is dropped when the test ends.
 func migratedDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, dsn)
 	if err != nil {

@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +26,7 @@ import (
 	"judge/api/internal/images"
 	"judge/api/internal/notifications"
 	"judge/api/internal/problems"
+	"judge/api/internal/testdb"
 	"judge/api/internal/testfiles"
 )
 
@@ -157,10 +157,7 @@ func TestPrivateTestFileRoutes(t *testing.T) {
 }
 
 func TestPrivateProblemsPostgres(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL is required for PostgreSQL integration")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

@@ -380,6 +380,8 @@ jobs:
         part: [1, 2, 3, 4]
     env:
       TEST_DATABASE_URL: postgresql://openoj_test:test-only-password@127.0.0.1:5432/openoj_test?sslmode=disable
+      # A database test fails instead of skipping when it finds no server (api/internal/testdb).
+      REQUIRE_TEST_DATABASE: '1'
     steps:
       - name: Start PostgreSQL
         # In the background, so that the image downloads while the job sets up the rest. In memory
