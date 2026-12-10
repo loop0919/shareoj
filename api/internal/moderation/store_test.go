@@ -155,6 +155,7 @@ func (s storeTest) snapshot() string {
 	return out
 }
 
+// @ADR-0049
 func TestSuspend(t *testing.T) {
 	s := newStoreTest(t)
 	out := s.suspend("mallory")

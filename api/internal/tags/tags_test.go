@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// @ADR-0018
 func TestNormalize(t *testing.T) {
 	for in, want := range map[string]string{
 		"ＤＰ":                    "DP",
@@ -18,6 +19,7 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+// @ADR-0018
 func TestValid(t *testing.T) {
 	ok := [][]string{nil, {}, {"DP", "グラフ", "C#", "segment tree", strings.Repeat("あ", MaxLength)}}
 	for _, list := range ok {

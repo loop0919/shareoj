@@ -23,6 +23,7 @@ import (
 )
 
 // ADR 0022: problem authors are staff, and staff and participants never overlap.
+// @ADR-0022
 func TestContestRolesPostgres(t *testing.T) {
 	dsn := testdb.URL(t)
 	ctx := context.Background()

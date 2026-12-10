@@ -93,10 +93,12 @@ class ToleranceTests(unittest.TestCase):
         self.assertIs(tolerance.matches(actual, expected, setting), result, (actual[:60], expected[:60], setting))
         self.assertIs(reference(actual, expected, setting), result, 'the reference disagrees with the test')
 
+    # @ADR-0037
     def test_constants(self):
         self.assertEqual(tolerance.EPSILONS, tuple(f'1e-{k}' for k in range(1, 13)))
         self.assertEqual(tolerance.DEFAULT_MARGIN, '0.1')
 
+    # @ADR-0037
     def test_boundary_is_exact_in_each_mode(self):
         absolute = config('absolute', '1e-6', '0')
         self.assertMatches(b'1.000001', b'1', absolute, True)
@@ -113,6 +115,7 @@ class ToleranceTests(unittest.TestCase):
         self.assertMatches(b'0.500001', b'0.5', config('relative', '1e-6', '0'), False)
         self.assertMatches(b'1000.001', b'1000', absolute, False)
 
+    # @ADR-0037
     def test_margin_widens_the_threshold(self):
         self.assertMatches(b'0.000001001', b'0', ABSOLUTE_6, True)
         self.assertMatches(b'0.0000010010000001', b'0', ABSOLUTE_6, False)

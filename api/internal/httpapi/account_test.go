@@ -61,6 +61,7 @@ func (c *accountCognito) ChangePassword(_ context.Context, in *cognitoidentitypr
 	return &cognitoidentityprovider.ChangePasswordOutput{}, nil
 }
 
+// @ADR-0016
 func TestAccountPostgres(t *testing.T) {
 	dsn := testdb.URL(t)
 	ctx := context.Background()

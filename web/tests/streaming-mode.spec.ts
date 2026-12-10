@@ -19,7 +19,7 @@ async function streamingOn(context: BrowserContext) {
 const badge = (page: Page) => page.getByRole('banner').getByRole('button', { name: '配信モード', exact: true })
 const streamingSwitch = (page: Page) => page.getByRole('switch', { name: 'このブラウザを配信モードにする' })
 
-test('the settings switch turns streaming mode on, and off only after a confirmation', async ({ page, context }) => {
+test('the settings switch turns streaming mode on, and off only after a confirmation', { tag: '@ADR-0042' }, async ({ page, context }) => {
   await signIn(page)
   await page.goto('/my/settings?tab=streaming')
   await expect(badge(page)).toHaveCount(0)
@@ -45,7 +45,7 @@ test('the settings switch turns streaming mode on, and off only after a confirma
   await expect(streamingSwitch(page)).not.toBeChecked()
 })
 
-test('the streaming cookie lasts a year and is readable by the page', async ({ page, context }) => {
+test('the streaming cookie lasts a year and is readable by the page', { tag: '@ADR-0042' }, async ({ page, context }) => {
   await signIn(page)
   await page.goto('/my/settings?tab=streaming')
   await streamingSwitch(page).check()

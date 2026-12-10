@@ -144,6 +144,7 @@ func TestRankRowsCountsMembersTowardTheirTeam(t *testing.T) {
 
 // A team contest's table holds team rows and the rows of participants who entered alone, ranked under one rule; a
 // tie between a team and a participant shares the rank (ADR 0024).
+// @ADR-0024
 func TestRankRowsMixesTeamsAndIndividuals(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }

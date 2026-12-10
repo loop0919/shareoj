@@ -15,6 +15,7 @@ import (
 // into a team and members who leave are unregistered; after the start nobody who entered alone joins a team. The
 // standings mix team rows and individual rows under the same rules, and an individual's division and submissions stay
 // their own.
+// @ADR-0024
 func TestContestTeamIndividualsPostgres(t *testing.T) {
 	f := newTeamTest(t, "alice", "bob", "carol", "dan", "erin", "frank", "gina", "hank", "ivy", "judy", "kate", "leo", "mia")
 	const (

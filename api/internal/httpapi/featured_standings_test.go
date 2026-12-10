@@ -12,6 +12,7 @@ import (
 	"judge/api/internal/problems"
 )
 
+// @ADR-0033
 func TestFeaturedStandingsPostgres(t *testing.T) {
 	f := newFeaturedTest(t)
 	easy, hard := f.draft("alice", 4), f.draft("bob", 9)
@@ -122,6 +123,7 @@ func TestFeaturedStandingsPostgres(t *testing.T) {
 }
 
 // Partial scores rank by Hard's score, then Easy's; a full score is the old 正解 (ADR 0033).
+// @ADR-0033
 func TestFeaturedStandingsPartialScoresPostgres(t *testing.T) {
 	f := newFeaturedTest(t)
 	easy, hard := f.draft("alice", 4), f.draft("bob", 9)

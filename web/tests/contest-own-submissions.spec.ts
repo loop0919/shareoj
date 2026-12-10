@@ -55,7 +55,7 @@ async function fits(page: Page) {
   }
 }
 
-test('a participant lists their own submissions to every problem while the whole list stays closed', async ({ page }) => {
+test('a participant lists their own submissions to every problem while the whole list stays closed', { tag: '@ADR-0034' }, async ({ page }) => {
   const requested = await open(page, running, { 1: [ownB, ownA] })
   const menu = page.getByRole('navigation', { name: 'コンテストメニュー' })
   await expect(menu.getByRole('link')).toHaveText(['概要', '問題', '順位表', '自分の提出', '解説', '質問', 'コード実行'])

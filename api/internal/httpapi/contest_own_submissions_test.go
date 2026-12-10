@@ -8,6 +8,7 @@ import (
 )
 
 // A contest's own list gathers the viewer's submissions to all its problems at any time, like each problem's own list.
+// @ADR-0030
 func TestContestOwnSubmissionsPostgres(t *testing.T) {
 	f := newTeamTest(t, "alice", "bob", "carol", "dave", "erin")
 	const (

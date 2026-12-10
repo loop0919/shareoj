@@ -42,6 +42,7 @@ class RunTwiceTests(unittest.TestCase):
         self.assertEqual(command[-4:], ['/box/test-input', '/box/expected-output', '/box/submission-source', '/box/score'])
         self.assertNotIn('handoff', contents)
 
+    # @ADR-0036
     def test_testlib_second_run_reads_the_handoff_as_input(self):
         command, contents = self.prepare(files=FILES, protocol='testlib', interactive=True, run=2, handoff=b'1 3\n')
         self.assertEqual(contents['test-input'][0], b'1 3\n')
@@ -69,6 +70,7 @@ class RunTwiceTests(unittest.TestCase):
         self.assertEqual(calls, [dict(code=job()['runTwice'], run=1), dict(code=job()['runTwice'], run=2, handoff=b'h')])
         self.assertEqual(result, dict(verdict='AC', cpuTimeMs=5, wallTimeMs=17, memoryBytes=200))
 
+    # @ADR-0036
     def test_first_run_failure_skips_the_second_run(self):
         for verdict in ('WA', 'TLE', 'RE', 'JE'):
             with self.subTest(verdict=verdict):
@@ -89,6 +91,7 @@ class RunTwiceTests(unittest.TestCase):
         self.assertEqual(result['verdict'], 'JE')
         self.assertIn('16 MiB', result['reason'])
 
+    # @ADR-0036
     def test_points_come_from_the_second_run_only(self):
         result, _, _ = self.two_runs(
             dict(verdict='AC', handoff=b'', cpuTimeMs=1, wallTimeMs=1, memoryBytes=1, scoreFile=b'50', judgeExitCode=0),

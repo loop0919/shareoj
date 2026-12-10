@@ -142,6 +142,7 @@ func TestSetNormalizesEqualMinAndMax(t *testing.T) {
 	}
 }
 
+// @ADR-0052
 func TestSetRefuses(t *testing.T) {
 	s := newStoreTest(t)
 	for _, c := range []struct {

@@ -237,7 +237,7 @@ async function openContest(page: Page, view: string, contest: Record<string, unk
   await expect(page).toHaveURL(`${contestPath}?view=${view}`)
 }
 
-test('the site menu offers code runs between posts and creation', async ({ page }) => {
+test('the site menu offers code runs between posts and creation', { tag: '@ADR-0031' }, async ({ page }) => {
   await mockLatest(page, [null])
   await page.goto('/')
   const nav = page.getByRole('navigation', { name: 'メインナビゲーション' })
@@ -303,7 +303,7 @@ test('the current menu item keeps its underline without a vertical scroll', asyn
   expect(link.y + link.height).toBeLessThanOrEqual(box.y + box.height)
 })
 
-test('the contest menu opens code runs in the contest', async ({ page }) => {
+test('the contest menu opens code runs in the contest', { tag: '@ADR-0031' }, async ({ page }) => {
   await openContest(page, 'standings')
   const menu = page.getByRole('navigation', { name: 'コンテストメニュー' })
   await expect(menu.getByRole('link')).toHaveText(['概要', '問題', '順位表', '自分の提出', '解説', '質問', 'コード実行'])

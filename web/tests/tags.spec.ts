@@ -9,7 +9,7 @@ const showProblemTags = (page: import('@playwright/test').Page) => page.getByRol
 // The problem list keeps its tag search in the panel of conditions, which every visit opens closed.
 const openConditions = (page: import('@playwright/test').Page) => page.getByRole('button', { name: /^絞り込み・並び替え/ }).click()
 
-test('problem tags link to the problems that carry them', async ({ page }, testInfo) => {
+test('problem tags link to the problems that carry them', { tag: '@ADR-0029' }, async ({ page }, testInfo) => {
   await page.goto(`/problems/${problemId}`)
   await showProblemTags(page)
   const tags = page.locator('.problem-meta').getByRole('list', { name: 'タグ' })
@@ -34,7 +34,7 @@ test('problem tags link to the problems that carry them', async ({ page }, testI
   await expect(page.getByRole('search')).toHaveCount(0)
 })
 
-test('problem tags stay hidden until the viewer turns them on for the page', async ({ page }, testInfo) => {
+test('problem tags stay hidden until the viewer turns them on for the page', { tag: '@ADR-0029' }, async ({ page }, testInfo) => {
   await page.goto(`/problems/${problemId}`)
   await expect(page.getByRole('heading', { name: 'A + B', level: 1 })).toBeVisible()
   await expect(page.getByRole('list', { name: 'タグ' })).toHaveCount(0)
@@ -73,7 +73,7 @@ test('problem tags stay hidden until the viewer turns them on for the page', asy
   await expect(page.getByRole('navigation', { name: '設定の項目' }).getByRole('button', { name: '表示' })).toHaveCount(0)
 })
 
-test('signed-out viewers can show problem tags from the problem list', async ({ page }, testInfo) => {
+test('signed-out viewers can show problem tags from the problem list', { tag: ['@ADR-0026', '@ADR-0029'] }, async ({ page }, testInfo) => {
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }))
   await page.goto('/problems')
   await expect(page.getByRole('link', { name: 'ログイン', exact: true }).first()).toBeVisible()
@@ -149,7 +149,7 @@ test('the tag filter reuses the spelling in use', async ({ page }, testInfo) => 
   expect((await page.goto('/problems?tag=a,b'))?.status()).toBe(404)
 })
 
-test('viewers who hide problem tags get no problem tag search', async ({ page }) => {
+test('viewers who hide problem tags get no problem tag search', { tag: '@ADR-0026' }, async ({ page }) => {
   await page.goto('/problems')
   await expect(page.getByRole('table').getByRole('link', { name: 'A + B', exact: true })).toBeVisible()
   await openConditions(page)

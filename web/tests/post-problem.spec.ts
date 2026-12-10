@@ -6,7 +6,7 @@ const updatedAt = '2026-09-10T00:00:00Z'
 const ready = { publish: [], contest: [], featured: [] }
 const draft = { title: '投稿する下書き', markdown: '問題本文', difficulty: 2, timeLimitMs: '2000', memoryLimitMb: '512', testCases: [] }
 
-test('the editor asks whether to post or apply, and says why a destination is closed', async ({ page }, testInfo) => {
+test('the editor asks whether to post or apply, and says why a destination is closed', { tag: '@ADR-0020' }, async ({ page }, testInfo) => {
   await page.route(`**/api/my/problems/${id}`, route => route.fulfill({ json: {
     id, version: 2, updatedAt, author: 'ui_test', draft, readiness: { ...ready, featured: ['editorial_missing'] },
   } }))
@@ -39,7 +39,7 @@ test('the editor asks whether to post or apply, and says why a destination is cl
   await expect(page.getByRole('radio', { name: /投稿する下書き/ })).toBeChecked()
 })
 
-test('testers and published problems get no posting button in the editor', async ({ page }) => {
+test('testers and published problems get no posting button in the editor', { tag: '@ADR-0020' }, async ({ page }) => {
   let author = 'someone_else'
   let publishedVersion = 0
   await page.route(`**/api/my/problems/${id}`, route => route.fulfill({ json: { id, version: 2, updatedAt, author, publishedVersion, draft, readiness: ready } }))
@@ -145,7 +145,7 @@ test('posting has an empty state', async ({ page }) => {
   await expect(page.getByRole('link', { name: '新規問題を作成' })).toHaveAttribute('href', '/problems/new?fresh=1')
 })
 
-test('old posting links open the posting page, and guests can log in and return to it', async ({ page }) => {
+test('old posting links open the posting page, and guests can log in and return to it', { tag: '@ADR-0020' }, async ({ page }) => {
   let user: { id: string } | null = null
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user } }))
   await page.goto('/problems?post=1')

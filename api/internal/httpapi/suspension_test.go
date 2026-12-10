@@ -18,6 +18,7 @@ import (
 
 // A suspended account's tokens are refused on every authenticated route until the suspension is lifted, as a deleted
 // account's are for good.
+// @ADR-0016 @ADR-0049
 func TestSuspendedAccountIsRefused(t *testing.T) {
 	f := newFeaturedTest(t)
 	ctx := context.Background()

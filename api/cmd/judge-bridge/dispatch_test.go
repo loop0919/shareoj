@@ -150,6 +150,7 @@ func TestConflictingJudgeModesBecomeJE(t *testing.T) {
 	}
 }
 
+// @ADR-0053
 func TestMemoryLimitsOutsideTheRangeBecomeJE(t *testing.T) {
 	for _, tc := range []struct {
 		memory int
@@ -243,6 +244,7 @@ CREATE TRIGGER refuse_done BEFORE UPDATE ON submissions FOR EACH ROW WHEN (NEW.s
 	}
 }
 
+// @ADR-0032
 func TestAuthoringRunsWaitBehindNewSubmissionsAheadOfRejudges(t *testing.T) {
 	ctx := context.Background()
 	authoring := func(generate bool) []byte {
@@ -482,6 +484,7 @@ func (f *dispatchFixture) poolStatus(hosts int, age time.Duration) {
  ON CONFLICT (singleton) DO UPDATE SET judging_hosts=EXCLUDED.judging_hosts,observed_at=EXCLUDED.observed_at`, hosts, age.Seconds())
 }
 
+// @ADR-0051
 func TestSpareCapacityFollowsJudgingHosts(t *testing.T) {
 	// Five judging hosts leave room for four judgements that are not new submissions: one host stays free of them.
 	for _, tc := range []struct {
@@ -500,6 +503,7 @@ func TestSpareCapacityFollowsJudgingHosts(t *testing.T) {
 	}
 }
 
+// @ADR-0051
 func TestSpareCapacityFallsBackWithoutAFreshCount(t *testing.T) {
 	for name, prepare := range map[string]func(*dispatchFixture){
 		"no count":      func(*dispatchFixture) {},

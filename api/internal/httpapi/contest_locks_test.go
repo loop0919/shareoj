@@ -172,6 +172,7 @@ func (f contestLockTest) waits(lock, competing string, r *http.Request, wantErro
 }
 
 // ADR 0022: a participant never becomes staff before the results are final, even when the two requests race.
+// @ADR-0022
 func TestTesterAcceptanceWaitsForJoinPostgres(t *testing.T) {
 	f := newContestLockTest(t)
 	token := f.token("/my/problems/" + lockProblem + "/tester-invitation")

@@ -1031,7 +1031,7 @@ test('the contest submission list filters onsite participants in the URL, and te
   await expect(page.locator('#submissions .notice')).toHaveText('提出はコンテスト終了後に公開されます。終了前はスタッフ（作成者・作問者・テスター）が閲覧できます。')
 })
 
-test('the problem\'s lists are the contest\'s narrowed to it: the team\'s with their submitters, and all filtered by onsite', async ({ page }) => {
+test('the problem\'s lists are the contest\'s narrowed to it: the team\'s with their submitters, and all filtered by onsite', { tag: '@ADR-0034' }, async ({ page }) => {
   const team = { id: alpha, name: 'Alpha', members: ['ui_test', 'bob'], onsite: false }
   const contest = { ...base, status: 'running' as const, startsAt: '2026-09-15T12:00:00Z', endsAt: '2099-09-15T14:00:00Z', teamMode: true, onsiteDivision: true, participating: true, canViewSubmissions: true, team }
   const own = 'aaaaaaaa-0000-4000-8000-000000000001', bobs = 'bbbbbbbb-0000-4000-8000-000000000002'

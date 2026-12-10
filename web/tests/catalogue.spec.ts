@@ -39,7 +39,7 @@ test('post table replaces pages, retains data on failure, and goes back', async 
 // The fixture API lists 問題 001 to 問題 120 under the tag pagination, newest first.
 const pagedId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
-test('problem list pages by number and keeps the page in the URL', async ({ page, context }, testInfo) => {
+test('problem list pages by number and keeps the page in the URL', { tag: '@ADR-0028' }, async ({ page, context }, testInfo) => {
   await page.route('**/api/my/solved-problems', route => route.fulfill({ json: { items: [pagedId(101)] } }))
   const requested: string[] = []
   page.on('request', request => {

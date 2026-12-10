@@ -5,7 +5,7 @@ import { shortId } from '../shared/utils/short-id'
 // breadcrumb leads back there.
 const path = `/contests/${shortId('88888888-8888-4888-8888-888888888888')}/A`
 
-test('a contest problem\'s editorial has no tabs and leads back to 解説', async ({ page }) => {
+test('a contest problem\'s editorial has no tabs and leads back to 解説', { tag: '@ADR-0034' }, async ({ page }) => {
   await page.goto(`${path}?view=editorial`)
   const crumbs = page.getByRole('navigation', { name: 'パンくずリスト' })
   await expect(page.locator('.problem-header .eyebrow')).toHaveText('解説')

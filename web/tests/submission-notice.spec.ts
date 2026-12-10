@@ -42,7 +42,7 @@ const toast = (page: Page) => page.locator('.toast')
 const leave = (page: Page) => page.getByRole('link', { name: 'ホーム', exact: true }).click()
 const watched = (page: Page) => page.evaluate(key => (JSON.parse(localStorage.getItem(key) ?? '{"items":[]}') as { items: unknown[] }).items.length, storageKey)
 
-test('a result that comes after leaving its page is shown on the page being read', async ({ page }) => {
+test('a result that comes after leaving its page is shown on the page being read', { tag: '@ADR-0047' }, async ({ page }) => {
   const state = await serveSubmission(page)
   await submit(page)
   await leave(page)
@@ -74,7 +74,7 @@ test('a contest submission names the problem by its letter', async ({ page }) =>
   await expect(toast(page).getByRole('link', { name: '結果を見る', exact: true })).toHaveAttribute('href', url)
 })
 
-test('the result page shows its own result without a toast', async ({ page }) => {
+test('the result page shows its own result without a toast', { tag: '@ADR-0047' }, async ({ page }) => {
   const state = await serveSubmission(page)
   await submit(page)
   state.answer = judged('WA')
@@ -90,7 +90,7 @@ test('the result page shows its own result without a toast', async ({ page }) =>
   expect(state.reads).toBe(reads)
 })
 
-test('a browser set to receive results gets a notification instead, also in a hidden tab', async ({ page, context, baseURL }) => {
+test('a browser set to receive results gets a notification instead, also in a hidden tab', { tag: '@ADR-0047' }, async ({ page, context, baseURL }) => {
   await receiving(context, baseURL!, { submissions: true, clarifications: true, contests: true, featured: true, editorials: true })
   await fakeNotifications(page, { permission: 'granted', answer: 'granted' })
   const state = await serveSubmission(page)

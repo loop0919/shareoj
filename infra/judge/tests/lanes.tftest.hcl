@@ -36,6 +36,7 @@ variables {
 }
 # Kept apart from judge.tftest.hcl: runs in one file share state after an apply run,
 # and overriding a queue URL has no effect on resources already in that state.
+# @ADR-0039
 run "request_lanes" {
   command = plan
   assert {
@@ -107,6 +108,7 @@ run "invalid_lane" {
   expect_failures = [var.request_lane]
 }
 
+# @ADR-0039
 run "stale_lane_fails" {
   command = plan
   override_resource {

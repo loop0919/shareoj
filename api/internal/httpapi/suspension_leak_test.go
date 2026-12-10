@@ -46,6 +46,7 @@ func (s leakSweep) path(t *testing.T) string {
 // Once an account is suspended, no public GET route answers with anything that identifies it: its handle, avatar,
 // problems, posts, contests or submissions. Standings and a problem inside someone else's contest keep their row, under
 // the placeholder handle.
+// @ADR-0049
 func TestSuspensionLeavesNoPublicTrace(t *testing.T) {
 	f := newTeamTest(t, "alice", "bob", "carol", "mallory")
 	ctx := context.Background()

@@ -87,6 +87,7 @@ func TestJoinCodes(t *testing.T) {
 	}
 }
 
+// @ADR-0024
 func TestParticipationSettings(t *testing.T) {
 	penalty, one, two, fifty, big := 5, 1, 2, 50, 51
 	yes, no := true, false

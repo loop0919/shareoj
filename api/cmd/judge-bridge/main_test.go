@@ -556,6 +556,7 @@ func TestProgressValidation(t *testing.T) {
 	}
 }
 
+// @ADR-0014
 func TestRollingUpdateHoldsAndRebindsUndispatchedSubmissions(t *testing.T) {
 	ctx := context.Background()
 	db := migratedDB(t)

@@ -41,6 +41,7 @@ func poolHosts(bursts ...host) []host {
 	return hosts
 }
 
+// @ADR-0012
 func TestPlanCapacity(t *testing.T) {
 	stopped, running := host{State: "stopped"}, host{State: "running"}
 	contest := poolNow.Add(3 * time.Hour)
@@ -527,6 +528,7 @@ func TestCapacityRunsOnlyOnScheduleAndReadsDemand(t *testing.T) {
 	}
 }
 
+// @ADR-0052
 func TestLoadDemandReadsPlans(t *testing.T) {
 	ctx := context.Background()
 	db := migratedDB(t)

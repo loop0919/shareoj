@@ -32,6 +32,7 @@ class InteractiveTests(unittest.TestCase):
                 result = interactive.execute(request, request['cases'][0], root / 'checker', lambda _: None)
         return result, commands
 
+    # @ADR-0009
     def test_submission_memory_limit_is_separate_from_interactor_limit(self):
         from test_checker import job
         for memory in (64, 315, 512):
@@ -108,6 +109,7 @@ class InteractiveTests(unittest.TestCase):
             "import sys,time; time.sleep(.05); x=b''\nwhile len(x)<1048576: x+=sys.stdin.buffer.read(min(4096,1048576-len(x)))\nassert x==b'x'*1048576; print('ok',end='')")
         self.assertEqual(result, 'AC')
 
+    # @ADR-0009
     def test_rejection_does_not_wait_for_or_blame_peer(self):
         start = time.monotonic()
         result, _ = self.run_pair('import time; time.sleep(10)', 'assert False')
@@ -116,6 +118,7 @@ class InteractiveTests(unittest.TestCase):
         result, _ = self.run_pair('raise Exception()', 'import time; time.sleep(10)')
         self.assertEqual(result, 'RE')
 
+    # @ADR-0010
     def test_testlib_failure_is_je_without_blaming_the_stopped_peer(self):
         for code, expected in [(1, 'WA'), (2, 'WA'), (3, 'JE'), (7, 'JE'), (8, 'WA')]:
             result, _ = self.run_pair('import time; time.sleep(10)', f'raise SystemExit({code})', protocol='testlib')
@@ -137,6 +140,7 @@ class InteractiveTests(unittest.TestCase):
         result, _ = self.run_pair('import time; time.sleep(10)', 'raise SystemExit(7)', points=True)
         self.assertEqual(result, 'WA')
 
+    # @ADR-0009
     def test_acceptance_requires_submission_exit_and_waits_have_shared_deadline(self):
         for interactor in ('pass', 'input()'):
             result, log = self.run_pair('import time; time.sleep(10)', interactor, wall=.15)

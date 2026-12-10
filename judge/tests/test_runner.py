@@ -509,6 +509,7 @@ class RunnerTests(unittest.TestCase):
                 self.assertNotIn('outputFile', result['cases'][-1])
                 self.assertNotIn('output', result['cases'][-1])
 
+    # @ADR-0003
     def test_generated_upload_is_checksummed_pending_and_versioned(self):
         import hashlib
         client = Mock()

@@ -26,6 +26,7 @@ import (
 )
 
 // ADR 0022: co-setters join through the contest's link and work on it like the owner.
+// @ADR-0022
 func TestContestSettersPostgres(t *testing.T) {
 	dsn := testdb.URL(t)
 	ctx := context.Background()

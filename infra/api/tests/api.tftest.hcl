@@ -49,6 +49,7 @@ run "custom_api_urls" {
   }
 }
 
+# @ADR-0003 @ADR-0051
 run "api_contract" {
   command = apply
   variables {
@@ -161,6 +162,7 @@ run "api_contract" {
   }
 }
 
+# @ADR-0051
 run "database_contract" {
   command = apply
   assert {
