@@ -528,8 +528,8 @@ jobs:
 
   guards:
     # A pull request may not lose tests, add skips, leave a focused test, break the commit subject
-    # form, change the web server's routes unnoticed, change a contract in a refactor or publish a
-    # secret or an AWS identifier. The checkout of a pull request is its merge commit: the first parent
+    # form, change the web server's routes unnoticed, change a contract in a refactor, leave an
+    # accepted ADR without a specification or publish a secret or an AWS identifier. The checkout of a pull request is its merge commit: the first parent
     # is the base, the second the pull request's head.
     name: Check tests, commits, contracts and public info
     runs-on: ubuntu-24.04
@@ -554,6 +554,10 @@ jobs:
       - name: Keep refactors from changing contracts, dependencies and infrastructure
         if: github.event_name == 'pull_request'
         run: python3 scripts/refactor-guard.py HEAD^1 HEAD^2
+      - name: Check that accepted ADRs have specifications
+        run: |
+          # On a pull request, the list of ADRs still without one may only shrink.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then python3 scripts/adr-specs.py HEAD^1; else python3 scripts/adr-specs.py; fi
       - name: Check for secrets and AWS identifiers
         run: |
           # Every tracked file is read; on a pull request, so are its commit messages.
