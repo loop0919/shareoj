@@ -23,6 +23,20 @@ Rules:
 減らす理由があるときは、コミットメッセージに`Test-Guard-Override: 理由`の行を書く。
 CIのAPIのテストは`REQUIRE_TEST_DATABASE`を設定しているので、DBのテストはスキップせずに失敗する。DBを使うGoのテストは`testdb.URL(t)`でURLを受け取る。
 
+## 外から見える形を変えない
+
+クライアントが頼る形は、契約ファイルとして追跡し、テストで今のコードと比べる。違えばテストが落ち、変えるときは更新したファイルの差分がPRに出る。
+
+| 契約 | ファイル | 更新するコマンド |
+| --- | --- | --- |
+| APIのルートとサインインの要否 | `api/internal/httpapi/testdata/contract/routes.txt` | `go test ./internal/httpapi -run Contract -update`（`api`で） |
+| 公開APIのOpenAPI | `api/internal/httpapi/testdata/contract/openapi.json` | 同上 |
+| DBスキーマ | `api/internal/database/testdata/schema.txt` | `TEST_DATABASE_URL=… go test ./internal/database -run SchemaContract -update`（`api`で） |
+| CLIのコマンドとオプション | `cli/testdata/contract/help.txt` | `go test -run HelpContract -update`（`cli`で） |
+| BFFのルート | `web/server/contract-routes.txt` | `python3 scripts/bff-routes.py --update` |
+
+`refactor:`のコミットだけのPRは、契約ファイル、マイグレーション、`go.mod`・`go.sum`・`bun.lock`・`package.json`、`infra/`を変えると`scripts/refactor-guard.py`で落ちる。動作や依存を変える変更は、`feat:`、`fix:`、`build:`などの別のコミットにする。
+
 ## 公開する情報
 
 このリポジトリは公開されている。追跡対象のファイルとコミットメッセージは、誰でも読める前提で書く。
