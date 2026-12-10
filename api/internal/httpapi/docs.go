@@ -281,7 +281,7 @@ func documentedOperation(spec *huma.OpenAPI, pattern string, doc publicOperation
 //go:embed swagger.html
 var swaggerHTML []byte
 
-func registerDocumentation(mux *http.ServeMux, spec *huma.OpenAPI) {
+func registerDocumentation(mux routeMux, spec *huma.OpenAPI) {
 	// Serialize once after registration. Requests never mutate the schema registry.
 	data, err := json.Marshal(spec)
 	if err != nil {

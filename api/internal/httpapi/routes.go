@@ -116,7 +116,7 @@ func releaseBefore(store *contests.Store, problemStore *problems.Store, judging 
 	}
 }
 
-func registerRoutes(mux *http.ServeMux, d handlerDependencies) {
+func registerRoutes(mux routeMux, d handlerDependencies) {
 	if d.LocalFiles != nil {
 		mux.Handle("/local-test-files", d.LocalFiles)
 	}
