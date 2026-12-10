@@ -1,0 +1,17 @@
+# ruff for every Python file in the repository: the judge, its tests and the scripts. CI runs `ruff check`.
+# The rules are pyflakes and the pycodestyle errors, named here because newer versions of ruff choose more by
+# default. The files below kept a style these rules reject before ruff ran here; new files get every rule.
+[lint]
+select = ["E4", "E7", "E9", "F"]
+
+[lint.per-file-ignores]
+"cost-report/tests/test_update.py" = ["E731"]
+"docs/presentations/build.py" = ["E701"]
+"judge/tests/test_checker.py" = ["E701"]
+"judge/tests/test_deploy_ssm.py" = ["E402"]
+"judge/tests/test_pool.py" = ["E731"]
+"judge/tests/test_reimage.py" = ["E731"]
+"judge/tests/test_rollout.py" = ["E731"]
+"judge/tests/test_runner.py" = ["E701", "E731"]
+"judge/tests/test_smoke.py" = ["E402"]
+"judge/tests/test_tolerance.py" = ["E731"]

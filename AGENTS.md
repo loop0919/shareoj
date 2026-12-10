@@ -23,6 +23,11 @@ Rules:
 減らす理由があるときは、コミットメッセージに`Test-Guard-Override: 理由`の行を書く。
 CIのAPIのテストは`REQUIRE_TEST_DATABASE`を設定しているので、DBのテストはスキップせずに失敗する。DBを使うGoのテストは`testdb.URL(t)`でURLを受け取る。
 
+## lint
+
+CIはGoに`golangci-lint`（gofumptを含む、設定は`.golangci.yml`）、Pythonに`ruff`（設定は`ruff.toml`）を使う。Goは変更した行の指摘だけで落ちる。既存の指摘は、その行を変えるときに直す。
+手元では`api`と`cli`で`golangci-lint run --new-from-rev=origin/main ./...`、ルートで`ruff check .`を実行する。golangci-lintはCIと同じv2.16.0を使う（Go 1.26で作ったものが要る）。
+
 ## 外から見える形を変えない
 
 クライアントが頼る形は、契約ファイルとして追跡し、テストで今のコードと比べる。違えばテストが落ち、変えるときは更新したファイルの差分がPRに出る。

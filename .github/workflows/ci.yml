@@ -426,6 +426,33 @@ jobs:
           go vet ./...
           CGO_ENABLED=0 go build -trimpath -o shareoj .
 
+  lint:
+    # golangci-lint (with gofumpt) reports only what the change adds: the findings already in the code wait for a
+    # change that touches them. ruff checks every Python file. Versions are pinned, so a new release adds no findings.
+    name: Lint Go and Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: lint
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+      - name: Lint the API and the authoring CLI
+        run: |
+          # The checkout of a pull request is its merge commit, and a push to main is one too: the first
+          # parent is what the change started from.
+          for module in api cli; do
+            (cd "$module" && golangci-lint run --new-from-rev=HEAD^1 ./...)
+          done
+      - name: Lint Python
+        run: pipx run ruff==0.16.9 check .
+
   api-package:
     name: Package API Lambdas
     runs-on: ubuntu-24.04
@@ -537,11 +564,11 @@ jobs:
           fi
 
   test:
-    # Keep the existing required check; every API job must succeed before it passes. The cost report's tests and the
-    # guards ride along: a job that no required check needs would let a pull request merge while it fails.
+    # Keep the existing required check; every API job must succeed before it passes. The cost report's tests, the
+    # guards and the lint ride along: a job no required check needs would let a pull request merge while it fails.
     name: Test and package API
     if: ${{ always() }}
-    needs: [api-test, api-checks, api-package, api-infra, cost-report, guards]
+    needs: [api-test, api-checks, api-package, api-infra, cost-report, guards, lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
