@@ -1,0 +1,65 @@
+$ shareoj 
+Usage: shareoj <guide|init|check|samples|pull|push|login|logout|version|completions> [options] [arguments]
+Authoring with an AI agent? Start with: shareoj guide
+Automatic discovery: shareoj guide --install-skill <codex|claude|all>
+Shell completion: shareoj completions <bash|zsh|fish>
+Use shareoj <command> --help for options.
+
+$ shareoj help
+Usage: shareoj <guide|init|check|samples|pull|push|login|logout|version|completions> [options] [arguments]
+Authoring with an AI agent? Start with: shareoj guide
+Automatic discovery: shareoj guide --install-skill <codex|claude|all>
+Shell completion: shareoj completions <bash|zsh|fish>
+Use shareoj <command> --help for options.
+
+$ shareoj guide --help
+Usage: shareoj guide [--install-skill <codex|claude|all>]
+Without options, prints the offline authoring guide.
+  -install-skill string
+    	Install the authoring skill for codex, claude, or all (user scope)
+
+$ shareoj completions
+error: expected completions <bash|zsh|fish>
+
+$ shareoj no-such-command
+error: unknown command: no-such-command
+
+$ shareoj init --help
+Usage of init:
+
+$ shareoj check --help
+Usage of check:
+
+$ shareoj samples --help
+Usage of samples:
+
+$ shareoj pull --help
+Usage: shareoj pull [--api URL] <problem-id> <directory>
+  -api string
+    	ShareOJ API URL (default "https://api.share-oj.net")
+
+$ shareoj push --help
+Usage of push:
+  -api string
+    	ShareOJ API URL (default "https://api.share-oj.net")
+  -expect-version int
+    	Save against a reviewed remote version after a conflict (default -1)
+
+$ shareoj login --help
+Usage of login:
+  -api string
+    	ShareOJ API URL (default "https://api.share-oj.net")
+  -google
+    	Sign in with Google in a browser
+  -no-browser
+    	Print the Google login URL without opening a browser
+  -site string
+    	ShareOJ website origin for Google login
+  -username string
+    	Login email address
+
+$ shareoj logout --help
+Usage of logout:
+  -api string
+    	ShareOJ API URL (default "https://api.share-oj.net")
+

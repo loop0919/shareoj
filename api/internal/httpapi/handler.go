@@ -43,6 +43,17 @@ func (headResponse) Write(p []byte) (int, error) { return len(p), nil }
 
 func newMux(config AuthConfig, private handlerDependencies) *http.ServeMux {
 	mux := http.NewServeMux()
+	registerAll(mux, config, private)
+	return mux
+}
+
+// routeMux is the part of http.ServeMux that registration uses, so a test can list the routes.
+type routeMux interface {
+	Handle(pattern string, handler http.Handler)
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
+func registerAll(mux routeMux, config AuthConfig, private handlerDependencies) {
 	mux.HandleFunc("GET /health", health)
 	mux.HandleFunc("POST /auth/login", config.login)
 	mux.HandleFunc("POST /auth/refresh", config.refresh)
@@ -53,8 +64,6 @@ func newMux(config AuthConfig, private handlerDependencies) *http.ServeMux {
 	mux.HandleFunc("POST /auth/forgot-password", config.passwordReset)
 	mux.HandleFunc("POST /auth/confirm-forgot-password", config.passwordReset)
 	registerRoutes(mux, private)
-
-	return mux
 }
 
 func health(w http.ResponseWriter, _ *http.Request) {

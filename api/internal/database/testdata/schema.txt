@@ -1,0 +1,767 @@
+-- tables
+account_suspensions (table)
+blog_posts (table)
+code_runs (table)
+content_folders (table)
+content_images (table)
+contest_attempt_failures (table)
+contest_capacity_plans (table)
+contest_clarifications (table)
+contest_drafts (table)
+contest_exclusions (table)
+contest_participants (table)
+contest_problems (table)
+contest_setter_invitations (table)
+contest_setters (table)
+contest_teams (table)
+contests (table)
+creation_quotas (table)
+featured_applications (table)
+featured_previews (table)
+featured_schedule (table)
+featured_slots (table)
+judge_load_samples (table)
+judge_pool_status (table)
+notifications (table)
+post_folder_items (table)
+problem_difficulty_votes (table)
+problem_drafts (table)
+problem_favorites (table)
+problem_folder_items (table)
+problem_tester_invitations (table)
+problem_testers (table)
+publication_alerts (table)
+registration_quotas (table)
+schema_migrations (table)
+submissions (table)
+test_files (table)
+user_profiles (table)
+
+-- columns
+account_suspensions.accounts jsonb NOT NULL DEFAULT '{}'::jsonb
+account_suspensions.avatar text NOT NULL DEFAULT ''::text
+account_suspensions.handle text
+account_suspensions.lifted_at timestamp with time zone
+account_suspensions.number bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+account_suspensions.owner_id text NOT NULL
+account_suspensions.suspended_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+blog_posts.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+blog_posts.id uuid NOT NULL
+blog_posts.markdown text NOT NULL
+blog_posts.owner_id text NOT NULL
+blog_posts.problem_ids uuid[] NOT NULL DEFAULT '{}'::uuid[]
+blog_posts.published_at timestamp with time zone
+blog_posts.published_markdown text
+blog_posts.published_problem_ids uuid[] NOT NULL DEFAULT '{}'::uuid[]
+blog_posts.published_tags text[] NOT NULL DEFAULT '{}'::text[]
+blog_posts.published_title text
+blog_posts.published_version bigint NOT NULL DEFAULT 0
+blog_posts.tags text[] NOT NULL DEFAULT '{}'::text[]
+blog_posts.title text NOT NULL
+blog_posts.updated_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+blog_posts.version bigint NOT NULL DEFAULT 1
+code_runs.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+code_runs.dispatched_at timestamp with time zone
+code_runs.finished_at timestamp with time zone
+code_runs.id uuid NOT NULL
+code_runs.image text NOT NULL
+code_runs.judge_attempt uuid NOT NULL DEFAULT gen_random_uuid()
+code_runs.owner_id text NOT NULL
+code_runs.result jsonb
+code_runs.runtime text NOT NULL
+code_runs.source text NOT NULL
+code_runs.status text NOT NULL DEFAULT 'QUEUED'::text
+code_runs.stdin text NOT NULL
+content_folders.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+content_folders.id uuid NOT NULL
+content_folders.name text NOT NULL
+content_folders.owner_id text NOT NULL
+content_folders.parent_id uuid
+content_images.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+content_images.data bytea NOT NULL
+content_images.digest bytea NOT NULL
+content_images.id uuid NOT NULL
+content_images.media_type text NOT NULL
+content_images.owner_id text NOT NULL
+content_images.size integer NOT NULL
+contest_attempt_failures.contest_id uuid NOT NULL
+contest_attempt_failures.failed_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_attempt_failures.owner_id text NOT NULL
+contest_capacity_plans.contest_id uuid NOT NULL
+contest_capacity_plans.max_hosts integer NOT NULL
+contest_capacity_plans.min_hosts integer
+contest_capacity_plans.updated_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_clarifications.answer text NOT NULL DEFAULT ''::text
+contest_clarifications.answered_at timestamp with time zone
+contest_clarifications.answered_by text
+contest_clarifications.contest_id uuid NOT NULL
+contest_clarifications.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_clarifications.id uuid NOT NULL DEFAULT gen_random_uuid()
+contest_clarifications.owner_id text
+contest_clarifications.problem_id uuid
+contest_clarifications.published_at timestamp with time zone
+contest_clarifications.question text NOT NULL
+contest_clarifications.version bigint NOT NULL DEFAULT 1
+contest_drafts.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_drafts.draft jsonb NOT NULL
+contest_drafts.id uuid NOT NULL
+contest_drafts.owner_id text NOT NULL
+contest_drafts.updated_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_drafts.version bigint NOT NULL DEFAULT 1
+contest_exclusions.contest_id uuid NOT NULL
+contest_exclusions.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_exclusions.owner_id text NOT NULL
+contest_participants.contest_id uuid NOT NULL
+contest_participants.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_participants.onsite_at timestamp with time zone
+contest_participants.onsite_via text
+contest_participants.owner_id text NOT NULL
+contest_participants.team_id uuid
+contest_problems.contest_id uuid NOT NULL
+contest_problems.draft jsonb NOT NULL
+contest_problems.points integer NOT NULL
+contest_problems.position integer NOT NULL
+contest_problems.problem_id uuid NOT NULL
+contest_problems.problem_version bigint NOT NULL
+contest_setter_invitations.contest_id uuid NOT NULL
+contest_setter_invitations.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_setter_invitations.token text NOT NULL
+contest_setters.contest_id uuid NOT NULL
+contest_setters.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_setters.left_at timestamp with time zone
+contest_setters.owner_id text NOT NULL
+contest_teams.contest_id uuid NOT NULL
+contest_teams.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contest_teams.id uuid NOT NULL
+contest_teams.join_code text NOT NULL
+contest_teams.name text NOT NULL
+contest_teams.name_key text NOT NULL
+contest_teams.onsite_at timestamp with time zone
+contest_teams.onsite_via text
+contests.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+contests.description text NOT NULL
+contests.ends_at timestamp with time zone NOT NULL
+contests.freeze_minutes integer
+contests.hidden_at timestamp with time zone
+contests.id uuid NOT NULL
+contests.max_team_size integer
+contests.onsite_division boolean NOT NULL DEFAULT false
+contests.onsite_passphrase text
+contests.owner_id text NOT NULL
+contests.penalty_minutes integer NOT NULL DEFAULT 5
+contests.released boolean NOT NULL DEFAULT false
+contests.revealed_at timestamp with time zone
+contests.starts_at timestamp with time zone NOT NULL
+contests.team_mode boolean NOT NULL DEFAULT false
+contests.title text NOT NULL
+contests.version bigint NOT NULL DEFAULT 1
+creation_quotas.full_at timestamp with time zone NOT NULL
+creation_quotas.kind text NOT NULL
+creation_quotas.owner_id text NOT NULL
+featured_applications.entered_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+featured_applications.preference text NOT NULL
+featured_applications.problem_id uuid NOT NULL
+featured_previews.problem_id uuid NOT NULL
+featured_previews.scheduled_at timestamp with time zone NOT NULL
+featured_previews.slot text NOT NULL
+featured_schedule.next_at timestamp with time zone NOT NULL
+featured_schedule.singleton boolean NOT NULL DEFAULT true
+featured_slots.difficulty integer
+featured_slots.kind text NOT NULL
+featured_slots.problem_id uuid
+featured_slots.reveal_at timestamp with time zone NOT NULL
+featured_slots.scheduled_at timestamp with time zone NOT NULL
+featured_slots.slot text NOT NULL
+judge_load_samples.load integer NOT NULL
+judge_load_samples.observed_at timestamp with time zone NOT NULL
+judge_pool_status.default_hosts integer
+judge_pool_status.judging_hosts integer NOT NULL
+judge_pool_status.min_participants integer
+judge_pool_status.observed_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+judge_pool_status.pool_hosts integer
+judge_pool_status.singleton boolean NOT NULL DEFAULT true
+judge_pool_status.target_hosts integer
+notifications.actor_id text NOT NULL
+notifications.contest_id uuid
+notifications.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+notifications.id uuid NOT NULL DEFAULT gen_random_uuid()
+notifications.kind text NOT NULL
+notifications.owner_id text NOT NULL
+notifications.post_id uuid
+notifications.problem_id uuid
+notifications.read_at timestamp with time zone
+post_folder_items.folder_id uuid NOT NULL
+post_folder_items.owner_id text NOT NULL
+post_folder_items.post_id uuid NOT NULL
+problem_difficulty_votes.difficulty integer NOT NULL
+problem_difficulty_votes.owner_id text NOT NULL
+problem_difficulty_votes.problem_id uuid NOT NULL
+problem_drafts.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+problem_drafts.draft jsonb NOT NULL
+problem_drafts.ever_published boolean NOT NULL DEFAULT false
+problem_drafts.id uuid NOT NULL
+problem_drafts.owner_id text NOT NULL
+problem_drafts.published_at timestamp with time zone
+problem_drafts.published_draft jsonb
+problem_drafts.published_version bigint NOT NULL DEFAULT 0
+problem_drafts.scheduled_at timestamp with time zone
+problem_drafts.scheduled_draft jsonb
+problem_drafts.scheduled_version bigint
+problem_drafts.updated_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+problem_drafts.version bigint NOT NULL DEFAULT 1
+problem_favorites.owner_id text NOT NULL
+problem_favorites.problem_id uuid NOT NULL
+problem_folder_items.folder_id uuid NOT NULL
+problem_folder_items.owner_id text NOT NULL
+problem_folder_items.problem_id uuid NOT NULL
+problem_tester_invitations.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+problem_tester_invitations.problem_id uuid NOT NULL
+problem_tester_invitations.token text NOT NULL
+problem_testers.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+problem_testers.owner_id text NOT NULL
+problem_testers.problem_id uuid NOT NULL
+publication_alerts.alerted_at timestamp with time zone NOT NULL
+publication_alerts.subject text NOT NULL
+registration_quotas.full_at timestamp with time zone NOT NULL
+registration_quotas.subject text NOT NULL
+schema_migrations.version bigint NOT NULL
+submissions.contest_id uuid
+submissions.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+submissions.dispatched_at timestamp with time zone
+submissions.finished_at timestamp with time zone
+submissions.id uuid NOT NULL
+submissions.job jsonb NOT NULL
+submissions.judge_attempt uuid NOT NULL DEFAULT gen_random_uuid()
+submissions.owner_id text NOT NULL
+submissions.problem_id uuid NOT NULL
+submissions.problem_title text NOT NULL
+submissions.problem_version bigint NOT NULL
+submissions.progress jsonb
+submissions.rejudged_at timestamp with time zone
+submissions.result jsonb
+submissions.runtime text NOT NULL
+submissions.source text NOT NULL
+submissions.started_at timestamp with time zone
+submissions.status text NOT NULL DEFAULT 'QUEUED'::text
+test_files.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+test_files.id uuid NOT NULL
+test_files.object_key text NOT NULL
+test_files.owner_id text NOT NULL
+test_files.problem_id uuid NOT NULL
+test_files.ready boolean NOT NULL DEFAULT false
+test_files.sha256 text NOT NULL
+test_files.size bigint NOT NULL
+test_files.upload_version_id text
+test_files.version_id text
+user_profiles.accounts jsonb NOT NULL DEFAULT '{}'::jsonb
+user_profiles.avatar text NOT NULL DEFAULT ''::text
+user_profiles.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
+user_profiles.deleted_at timestamp with time zone
+user_profiles.folder_view boolean NOT NULL DEFAULT false
+user_profiles.handle text NOT NULL
+user_profiles.owner_id text NOT NULL
+user_profiles.version bigint NOT NULL DEFAULT 1
+
+-- constraints
+account_suspensions account_suspensions_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+account_suspensions account_suspensions_pkey PRIMARY KEY (number)
+blog_posts blog_posts_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+blog_posts blog_posts_pkey PRIMARY KEY (id)
+code_runs code_runs_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+code_runs code_runs_pkey PRIMARY KEY (id)
+code_runs code_runs_status_check CHECK ((status = ANY (ARRAY['QUEUED'::text, 'RUNNING'::text, 'DONE'::text])))
+content_folders content_folders_name_check CHECK (((name = btrim(name)) AND ((char_length(name) >= 1) AND (char_length(name) <= 40))))
+content_folders content_folders_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+content_folders content_folders_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES content_folders(id) ON DELETE CASCADE
+content_folders content_folders_pkey PRIMARY KEY (id)
+content_images content_images_check CHECK ((size = octet_length(data)))
+content_images content_images_data_check CHECK (((octet_length(data) >= 1) AND (octet_length(data) <= 524288)))
+content_images content_images_media_type_check CHECK ((media_type = ANY (ARRAY['image/png'::text, 'image/jpeg'::text])))
+content_images content_images_owner_id_digest_key UNIQUE (owner_id, digest)
+content_images content_images_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+content_images content_images_pkey PRIMARY KEY (id)
+contest_attempt_failures contest_attempt_failures_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES contests(id) ON DELETE CASCADE
+contest_attempt_failures contest_attempt_failures_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
+contest_capacity_plans contest_capacity_plans_check CHECK ((((min_hosts >= 1) AND (min_hosts <= 7)) AND (min_hosts <= max_hosts)))
+contest_capacity_plans contest_capacity_plans_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES contests(id) ON DELETE CASCADE
+contest_capacity_plans contest_capacity_plans_max_hosts_check CHECK (((max_hosts >= 1) AND (max_hosts <= 7)))
+contest_capacity_plans contest_capacity_plans_pkey PRIMARY KEY (contest_id)
+contest_clarifications contest_clarifications_answer_check CHECK ((char_length(answer) <= 4000))
+contest_clarifications contest_clarifications_answered_by_fkey FOREIGN KEY (answered_by) REFERENCES user_profiles(owner_id)
+contest_clarifications contest_clarifications_check CHECK ((((owner_id IS NOT NULL) AND (problem_id IS NOT NULL) AND ((char_length(question) >= 1) AND (char_length(question) <= 4000))) OR ((owner_id IS NULL) AND (question = ''::text) AND ((char_length(answer) >= 1) AND (char_length(answer) <= 4000)) AND (answered_by IS NOT NULL) AND (answered_at IS NOT NULL) AND (published_at IS NOT NULL))))
+contest_clarifications contest_clarifications_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES contests(id)
+contest_clarifications contest_clarifications_contest_id_problem_id_fkey FOREIGN KEY (contest_id, problem_id) REFERENCES contest_problems(contest_id, problem_id)
+contest_clarifications contest_clarifications_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+contest_clarifications contest_clarifications_pkey PRIMARY KEY (id)
+contest_drafts contest_drafts_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+contest_drafts contest_drafts_pkey PRIMARY KEY (id)
+contest_exclusions contest_exclusions_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
+contest_exclusions contest_exclusions_pkey PRIMARY KEY (contest_id, owner_id)
+contest_participants contest_participants_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES contests(id) ON DELETE CASCADE
+contest_participants contest_participants_onsite CHECK (((onsite_at IS NULL) = (onsite_via IS NULL)))
+contest_participants contest_participants_onsite_via_check CHECK ((onsite_via = ANY (ARRAY['passphrase'::text, 'setter'::text])))
+contest_participants contest_participants_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
+contest_participants contest_participants_pkey PRIMARY KEY (contest_id, owner_id)
+contest_participants contest_participants_team FOREIGN KEY (contest_id, team_id) REFERENCES contest_teams(contest_id, id)
+contest_problems contest_problems_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES contests(id)
+contest_problems contest_problems_contest_id_position_key UNIQUE (contest_id, "position")
+contest_problems contest_problems_pkey PRIMARY KEY (contest_id, problem_id)
+contest_problems contest_problems_points_check CHECK (((points >= 1) AND (points <= 1000000)))
+contest_problems contest_problems_position_check CHECK (("position" >= 0))
+contest_problems contest_problems_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id)
+contest_problems contest_problems_problem_id_key UNIQUE (problem_id)
+contest_setter_invitations contest_setter_invitations_pkey PRIMARY KEY (contest_id)
+contest_setter_invitations contest_setter_invitations_token_key UNIQUE (token)
+contest_setters contest_setters_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
+contest_setters contest_setters_pkey PRIMARY KEY (contest_id, owner_id)
+contest_teams contest_teams_check CHECK (((onsite_at IS NULL) = (onsite_via IS NULL)))
+contest_teams contest_teams_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES contests(id) ON DELETE CASCADE
+contest_teams contest_teams_contest_id_id_key UNIQUE (contest_id, id)
+contest_teams contest_teams_contest_id_join_code_key UNIQUE (contest_id, join_code)
+contest_teams contest_teams_contest_id_name_key_key UNIQUE (contest_id, name_key)
+contest_teams contest_teams_join_code_check CHECK ((join_code <> ''::text))
+contest_teams contest_teams_name_check CHECK ((name <> ''::text))
+contest_teams contest_teams_name_key_check CHECK ((name_key <> ''::text))
+contest_teams contest_teams_onsite_via_check CHECK ((onsite_via = ANY (ARRAY['passphrase'::text, 'setter'::text])))
+contest_teams contest_teams_pkey PRIMARY KEY (id)
+contests contests_check CHECK ((ends_at > starts_at))
+contests contests_freeze_minutes_check CHECK ((freeze_minutes > 0))
+contests contests_max_team_size_check CHECK ((max_team_size >= 2))
+contests contests_onsite_passphrase CHECK (((NOT onsite_division) OR (onsite_passphrase IS NOT NULL)))
+contests contests_onsite_passphrase_check CHECK ((onsite_passphrase <> ''::text))
+contests contests_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+contests contests_penalty_minutes_check CHECK (((penalty_minutes >= 0) AND (penalty_minutes <= 1440)))
+contests contests_pkey PRIMARY KEY (id)
+creation_quotas creation_quotas_kind_check CHECK ((kind = ANY (ARRAY['problem'::text, 'contest'::text, 'post'::text])))
+creation_quotas creation_quotas_owner_id_check CHECK ((owner_id <> ''::text))
+creation_quotas creation_quotas_pkey PRIMARY KEY (owner_id, kind)
+featured_applications featured_applications_pkey PRIMARY KEY (problem_id)
+featured_applications featured_applications_preference_check CHECK ((preference = ANY (ARRAY['soon'::text, 'later'::text])))
+featured_applications featured_applications_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE CASCADE
+featured_previews featured_previews_pkey PRIMARY KEY (scheduled_at, slot)
+featured_previews featured_previews_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE CASCADE
+featured_previews featured_previews_slot_check CHECK ((slot = ANY (ARRAY['easy'::text, 'hard'::text])))
+featured_schedule featured_schedule_pkey PRIMARY KEY (singleton)
+featured_schedule featured_schedule_singleton_check CHECK (singleton)
+featured_slots featured_slots_check CHECK ((((kind = 'missing'::text) AND (difficulty IS NULL)) OR ((kind <> 'missing'::text) AND (((slot = 'easy'::text) AND ((difficulty >= 1) AND (difficulty <= 4))) OR ((slot = 'hard'::text) AND ((difficulty >= 5) AND (difficulty <= 10)))))))
+featured_slots featured_slots_difficulty_check CHECK (((difficulty >= 1) AND (difficulty <= 10)))
+featured_slots featured_slots_kind_check CHECK ((kind = ANY (ARRAY['new'::text, 'revival'::text, 'missing'::text])))
+featured_slots featured_slots_pkey PRIMARY KEY (scheduled_at, slot)
+featured_slots featured_slots_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE SET NULL
+featured_slots featured_slots_slot_check CHECK ((slot = ANY (ARRAY['easy'::text, 'hard'::text])))
+judge_load_samples judge_load_samples_load_check CHECK ((load >= 0))
+judge_load_samples judge_load_samples_pkey PRIMARY KEY (observed_at)
+judge_pool_status judge_pool_status_judging_hosts_check CHECK ((judging_hosts >= 0))
+judge_pool_status judge_pool_status_pkey PRIMARY KEY (singleton)
+judge_pool_status judge_pool_status_singleton_check CHECK (singleton)
+notifications notifications_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
+notifications notifications_kind_check CHECK ((kind = ANY (ARRAY['favorite'::text, 'first_accept'::text, 'tester'::text, 'user_editorial'::text, 'contest_setter'::text, 'clarification_question'::text, 'clarification_answer'::text, 'clarification_published'::text, 'contest_results'::text, 'rejudge'::text])))
+notifications notifications_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
+notifications notifications_pkey PRIMARY KEY (id)
+notifications notifications_post_id_fkey FOREIGN KEY (post_id) REFERENCES blog_posts(id) ON DELETE CASCADE
+notifications notifications_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE CASCADE
+notifications notifications_subject CHECK (
+CASE
+    WHEN (kind = ANY (ARRAY['contest_setter'::text, 'clarification_question'::text, 'clarification_answer'::text, 'clarification_published'::text, 'contest_results'::text])) THEN ((problem_id IS NULL) AND (contest_id IS NOT NULL))
+    ELSE ((problem_id IS NOT NULL) AND (contest_id IS NULL))
+END)
+post_folder_items post_folder_items_folder_id_fkey FOREIGN KEY (folder_id) REFERENCES content_folders(id) ON DELETE CASCADE
+post_folder_items post_folder_items_pkey PRIMARY KEY (owner_id, post_id)
+post_folder_items post_folder_items_post_id_fkey FOREIGN KEY (post_id) REFERENCES blog_posts(id) ON DELETE CASCADE
+problem_difficulty_votes problem_difficulty_votes_difficulty_check CHECK (((difficulty >= 1) AND (difficulty <= 10)))
+problem_difficulty_votes problem_difficulty_votes_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
+problem_difficulty_votes problem_difficulty_votes_pkey PRIMARY KEY (problem_id, owner_id)
+problem_difficulty_votes problem_difficulty_votes_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE CASCADE
+problem_drafts problem_drafts_draft_check CHECK ((jsonb_typeof(draft) = 'object'::text))
+problem_drafts problem_drafts_owner_id_check CHECK ((owner_id <> ''::text))
+problem_drafts problem_drafts_pkey PRIMARY KEY (id)
+problem_drafts problem_drafts_version_check CHECK ((version > 0))
+problem_drafts problem_schedule_complete CHECK ((((scheduled_at IS NULL) AND (scheduled_draft IS NULL) AND (scheduled_version IS NULL)) OR ((scheduled_at IS NOT NULL) AND (scheduled_draft IS NOT NULL) AND (scheduled_version IS NOT NULL) AND (scheduled_version > 0) AND (published_draft IS NULL))))
+problem_favorites problem_favorites_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
+problem_favorites problem_favorites_pkey PRIMARY KEY (problem_id, owner_id)
+problem_favorites problem_favorites_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE CASCADE
+problem_folder_items problem_folder_items_folder_id_fkey FOREIGN KEY (folder_id) REFERENCES content_folders(id) ON DELETE CASCADE
+problem_folder_items problem_folder_items_pkey PRIMARY KEY (owner_id, problem_id)
+problem_folder_items problem_folder_items_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE CASCADE
+problem_tester_invitations problem_tester_invitations_pkey PRIMARY KEY (problem_id)
+problem_tester_invitations problem_tester_invitations_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE CASCADE
+problem_tester_invitations problem_tester_invitations_token_key UNIQUE (token)
+problem_testers problem_testers_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+problem_testers problem_testers_pkey PRIMARY KEY (problem_id, owner_id)
+problem_testers problem_testers_problem_id_fkey FOREIGN KEY (problem_id) REFERENCES problem_drafts(id) ON DELETE CASCADE
+publication_alerts publication_alerts_pkey PRIMARY KEY (subject)
+publication_alerts publication_alerts_subject_check CHECK ((subject <> ''::text))
+registration_quotas registration_quotas_pkey PRIMARY KEY (subject)
+registration_quotas registration_quotas_subject_check CHECK ((subject <> ''::text))
+schema_migrations schema_migrations_pkey PRIMARY KEY (version)
+submissions submissions_contest_id_fkey FOREIGN KEY (contest_id) REFERENCES contests(id)
+submissions submissions_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id)
+submissions submissions_pkey PRIMARY KEY (id)
+submissions submissions_status_check CHECK ((status = ANY (ARRAY['QUEUED'::text, 'RUNNING'::text, 'DONE'::text])))
+test_files test_files_check CHECK ((((NOT ready) AND (version_id IS NULL)) OR (ready AND (version_id IS NOT NULL))))
+test_files test_files_object_key_check CHECK ((object_key <> ''::text))
+test_files test_files_object_key_key UNIQUE (object_key)
+test_files test_files_owner_id_check CHECK ((owner_id <> ''::text))
+test_files test_files_pkey PRIMARY KEY (id)
+test_files test_files_sha256_check CHECK ((sha256 ~ '^[a-f0-9]{64}$'::text))
+test_files test_files_size_check CHECK (((size > 0) AND (size <= 16777216)))
+test_files test_files_upload_version_id_check CHECK (((upload_version_id IS NULL) OR (upload_version_id <> ''::text)))
+test_files test_files_version_id_check CHECK (((version_id IS NULL) OR (version_id <> ''::text)))
+user_profiles user_profiles_accounts_check CHECK (((jsonb_typeof(accounts) = 'object'::text) AND (octet_length((accounts)::text) <= 512)))
+user_profiles user_profiles_avatar_check CHECK ((octet_length(avatar) <= 180000))
+user_profiles user_profiles_handle_check CHECK ((handle ~ '^[a-z][a-z0-9_]{2,19}$'::text))
+user_profiles user_profiles_handle_key UNIQUE (handle)
+user_profiles user_profiles_owner_id_check CHECK ((owner_id <> ''::text))
+user_profiles user_profiles_pkey PRIMARY KEY (owner_id)
+user_profiles user_profiles_version_check CHECK ((version > 0))
+
+-- indexes
+CREATE INDEX blog_owner_order ON blog_posts USING btree (owner_id, updated_at DESC, id DESC)
+CREATE INDEX blog_publication_order ON blog_posts USING btree (published_at DESC, id DESC) WHERE (published_title IS NOT NULL)
+CREATE INDEX blog_published_problems ON blog_posts USING gin (published_problem_ids) WHERE (published_title IS NOT NULL)
+CREATE INDEX blog_published_tags ON blog_posts USING gin (published_tags) WHERE (published_title IS NOT NULL)
+CREATE INDEX code_runs_dispatch ON code_runs USING btree (created_at) WHERE ((dispatched_at IS NULL) AND (status <> 'DONE'::text))
+CREATE INDEX code_runs_in_flight ON code_runs USING btree (dispatched_at) WHERE ((dispatched_at IS NOT NULL) AND (status <> 'DONE'::text))
+CREATE INDEX code_runs_owner_order ON code_runs USING btree (owner_id, created_at DESC)
+CREATE INDEX content_folders_parent ON content_folders USING btree (parent_id)
+CREATE INDEX contest_attempt_failures_owner ON contest_attempt_failures USING btree (owner_id, contest_id, failed_at)
+CREATE INDEX contest_clarifications_order ON contest_clarifications USING btree (contest_id, created_at DESC, id DESC)
+CREATE INDEX contest_drafts_owner ON contest_drafts USING btree (owner_id, updated_at DESC, id DESC)
+CREATE INDEX contest_participants_team ON contest_participants USING btree (team_id) WHERE (team_id IS NOT NULL)
+CREATE INDEX contest_setters_owner ON contest_setters USING btree (owner_id, contest_id) WHERE (left_at IS NULL)
+CREATE INDEX contests_release ON contests USING btree (ends_at) WHERE (NOT released)
+CREATE INDEX contests_schedule ON contests USING btree (starts_at DESC, id DESC)
+CREATE INDEX featured_slots_problem ON featured_slots USING btree (problem_id, scheduled_at DESC)
+CREATE INDEX notifications_contest ON notifications USING btree (contest_id) WHERE (contest_id IS NOT NULL)
+CREATE INDEX notifications_unread ON notifications USING btree (owner_id, created_at DESC) WHERE (read_at IS NULL)
+CREATE INDEX post_folder_items_folder ON post_folder_items USING btree (folder_id)
+CREATE INDEX post_folder_items_post ON post_folder_items USING btree (post_id)
+CREATE INDEX problem_drafts_owner_updated ON problem_drafts USING btree (owner_id, updated_at DESC, id DESC)
+CREATE INDEX problem_folder_items_folder ON problem_folder_items USING btree (folder_id)
+CREATE INDEX problem_folder_items_problem ON problem_folder_items USING btree (problem_id)
+CREATE INDEX problem_publication_order ON problem_drafts USING btree (published_at DESC, id DESC) WHERE (published_draft IS NOT NULL)
+CREATE INDEX problem_published_tags ON problem_drafts USING gin (((published_draft -> 'tags'::text))) WHERE (published_draft IS NOT NULL)
+CREATE INDEX problem_schedule_due ON problem_drafts USING btree (scheduled_at) WHERE (scheduled_at IS NOT NULL)
+CREATE INDEX problem_testers_owner ON problem_testers USING btree (owner_id, problem_id)
+CREATE INDEX registration_quotas_full_at ON registration_quotas USING btree (full_at)
+CREATE INDEX submissions_contest_fastest ON submissions USING btree (contest_id, submission_cpu_time_ms(result), created_at DESC, id DESC) WHERE ((contest_id IS NOT NULL) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)))
+CREATE INDEX submissions_contest_order ON submissions USING btree (contest_id, created_at, id) WHERE (contest_id IS NOT NULL)
+CREATE INDEX submissions_contest_shortest ON submissions USING btree (contest_id, octet_length(source), created_at DESC, id DESC) WHERE ((contest_id IS NOT NULL) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)))
+CREATE INDEX submissions_contest_solvers ON submissions USING btree (problem_id, owner_id) INCLUDE (contest_id, created_at) WHERE ((status = 'DONE'::text) AND submission_full_score(result) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)) AND (contest_id IS NOT NULL))
+CREATE INDEX submissions_dispatch ON submissions USING btree (created_at) WHERE ((runtime = 'cpp17-isolate'::text) AND (dispatched_at IS NULL) AND (status <> 'DONE'::text))
+CREATE INDEX submissions_in_flight ON submissions USING btree (dispatched_at) WHERE ((dispatched_at IS NOT NULL) AND (status <> 'DONE'::text))
+CREATE INDEX submissions_multilanguage_dispatch ON submissions USING btree (created_at, id) WHERE ((dispatched_at IS NULL) AND (status <> 'DONE'::text))
+CREATE INDEX submissions_owner_order ON submissions USING btree (owner_id, created_at DESC)
+CREATE INDEX submissions_plain_solvers ON submissions USING btree (problem_id, owner_id) WHERE ((status = 'DONE'::text) AND submission_full_score(result) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)) AND (contest_id IS NULL) AND (NOT COALESCE(((job ->> 'privateDraft'::text))::boolean, true)))
+CREATE INDEX submissions_problem_fastest ON submissions USING btree (problem_id, submission_cpu_time_ms(result), created_at DESC, id DESC)
+CREATE INDEX submissions_problem_order ON submissions USING btree (problem_id, created_at DESC, id DESC)
+CREATE INDEX submissions_problem_shortest ON submissions USING btree (problem_id, octet_length(source), created_at DESC, id DESC)
+CREATE INDEX submissions_queue ON submissions USING btree (created_at) WHERE (status = 'QUEUED'::text)
+CREATE INDEX test_files_owner_problem ON test_files USING btree (owner_id, problem_id, id)
+CREATE UNIQUE INDEX account_suspensions_active ON account_suspensions USING btree (owner_id) WHERE (lifted_at IS NULL)
+CREATE UNIQUE INDEX account_suspensions_handle ON account_suspensions USING btree (handle) WHERE ((lifted_at IS NULL) AND (handle IS NOT NULL))
+CREATE UNIQUE INDEX account_suspensions_pkey ON account_suspensions USING btree (number)
+CREATE UNIQUE INDEX blog_posts_pkey ON blog_posts USING btree (id)
+CREATE UNIQUE INDEX code_runs_pkey ON code_runs USING btree (id)
+CREATE UNIQUE INDEX content_folders_pkey ON content_folders USING btree (id)
+CREATE UNIQUE INDEX content_folders_sibling_name ON content_folders USING btree (owner_id, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'::uuid), name)
+CREATE UNIQUE INDEX content_images_owner_id_digest_key ON content_images USING btree (owner_id, digest)
+CREATE UNIQUE INDEX content_images_pkey ON content_images USING btree (id)
+CREATE UNIQUE INDEX contest_capacity_plans_pkey ON contest_capacity_plans USING btree (contest_id)
+CREATE UNIQUE INDEX contest_clarifications_pkey ON contest_clarifications USING btree (id)
+CREATE UNIQUE INDEX contest_drafts_pkey ON contest_drafts USING btree (id)
+CREATE UNIQUE INDEX contest_exclusions_pkey ON contest_exclusions USING btree (contest_id, owner_id)
+CREATE UNIQUE INDEX contest_participants_pkey ON contest_participants USING btree (contest_id, owner_id)
+CREATE UNIQUE INDEX contest_problems_contest_id_position_key ON contest_problems USING btree (contest_id, "position")
+CREATE UNIQUE INDEX contest_problems_pkey ON contest_problems USING btree (contest_id, problem_id)
+CREATE UNIQUE INDEX contest_problems_problem_id_key ON contest_problems USING btree (problem_id)
+CREATE UNIQUE INDEX contest_setter_invitations_pkey ON contest_setter_invitations USING btree (contest_id)
+CREATE UNIQUE INDEX contest_setter_invitations_token_key ON contest_setter_invitations USING btree (token)
+CREATE UNIQUE INDEX contest_setters_pkey ON contest_setters USING btree (contest_id, owner_id)
+CREATE UNIQUE INDEX contest_teams_contest_id_id_key ON contest_teams USING btree (contest_id, id)
+CREATE UNIQUE INDEX contest_teams_contest_id_join_code_key ON contest_teams USING btree (contest_id, join_code)
+CREATE UNIQUE INDEX contest_teams_contest_id_name_key_key ON contest_teams USING btree (contest_id, name_key)
+CREATE UNIQUE INDEX contest_teams_pkey ON contest_teams USING btree (id)
+CREATE UNIQUE INDEX contests_pkey ON contests USING btree (id)
+CREATE UNIQUE INDEX creation_quotas_pkey ON creation_quotas USING btree (owner_id, kind)
+CREATE UNIQUE INDEX featured_applications_pkey ON featured_applications USING btree (problem_id)
+CREATE UNIQUE INDEX featured_new_problem ON featured_slots USING btree (problem_id) WHERE (kind = 'new'::text)
+CREATE UNIQUE INDEX featured_previews_pkey ON featured_previews USING btree (scheduled_at, slot)
+CREATE UNIQUE INDEX featured_schedule_pkey ON featured_schedule USING btree (singleton)
+CREATE UNIQUE INDEX featured_slots_pkey ON featured_slots USING btree (scheduled_at, slot)
+CREATE UNIQUE INDEX judge_load_samples_pkey ON judge_load_samples USING btree (observed_at)
+CREATE UNIQUE INDEX judge_pool_status_pkey ON judge_pool_status USING btree (singleton)
+CREATE UNIQUE INDEX notifications_first_accept ON notifications USING btree (problem_id) WHERE (kind = 'first_accept'::text)
+CREATE UNIQUE INDEX notifications_pkey ON notifications USING btree (id)
+CREATE UNIQUE INDEX notifications_user_editorial ON notifications USING btree (problem_id, post_id) WHERE (kind = 'user_editorial'::text)
+CREATE UNIQUE INDEX post_folder_items_pkey ON post_folder_items USING btree (owner_id, post_id)
+CREATE UNIQUE INDEX problem_difficulty_votes_pkey ON problem_difficulty_votes USING btree (problem_id, owner_id)
+CREATE UNIQUE INDEX problem_drafts_pkey ON problem_drafts USING btree (id)
+CREATE UNIQUE INDEX problem_favorites_pkey ON problem_favorites USING btree (problem_id, owner_id)
+CREATE UNIQUE INDEX problem_folder_items_pkey ON problem_folder_items USING btree (owner_id, problem_id)
+CREATE UNIQUE INDEX problem_tester_invitations_pkey ON problem_tester_invitations USING btree (problem_id)
+CREATE UNIQUE INDEX problem_tester_invitations_token_key ON problem_tester_invitations USING btree (token)
+CREATE UNIQUE INDEX problem_testers_pkey ON problem_testers USING btree (problem_id, owner_id)
+CREATE UNIQUE INDEX publication_alerts_pkey ON publication_alerts USING btree (subject)
+CREATE UNIQUE INDEX registration_quotas_pkey ON registration_quotas USING btree (subject)
+CREATE UNIQUE INDEX schema_migrations_pkey ON schema_migrations USING btree (version)
+CREATE UNIQUE INDEX submissions_pkey ON submissions USING btree (id)
+CREATE UNIQUE INDEX test_files_object_key_key ON test_files USING btree (object_key)
+CREATE UNIQUE INDEX test_files_pkey ON test_files USING btree (id)
+CREATE UNIQUE INDEX user_profiles_handle_key ON user_profiles USING btree (handle)
+CREATE UNIQUE INDEX user_profiles_pkey ON user_profiles USING btree (owner_id)
+
+-- sequences
+account_suspensions_number_seq bigint
+
+-- triggers
+CREATE TRIGGER favorite_notification AFTER INSERT ON problem_favorites FOR EACH ROW EXECUTE FUNCTION notify_problem_activity('favorite')
+CREATE TRIGGER first_accept_notification AFTER INSERT OR UPDATE OF status, result ON submissions FOR EACH ROW EXECUTE FUNCTION notify_first_accept()
+CREATE TRIGGER remember_problem_publication BEFORE INSERT OR UPDATE ON problem_drafts FOR EACH ROW EXECUTE FUNCTION remember_problem_publication()
+CREATE TRIGGER tester_notification AFTER INSERT ON problem_testers FOR EACH ROW EXECUTE FUNCTION notify_problem_activity('tester')
+CREATE TRIGGER user_editorial_notification AFTER UPDATE OF published_problem_ids ON blog_posts FOR EACH ROW WHEN ((new.published_title IS NOT NULL)) EXECUTE FUNCTION notify_user_editorial()
+
+-- functions
+CREATE OR REPLACE FUNCTION can_manage_problem(problem uuid, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT EXISTS(SELECT 1 FROM problem_drafts WHERE id=problem AND owner_id=actor)
+        OR EXISTS(SELECT 1 FROM problem_testers WHERE problem_id=problem AND owner_id=actor)
+        OR EXISTS(SELECT 1 FROM contest_problems cp JOIN contests c ON c.id=cp.contest_id
+            WHERE cp.problem_id=problem AND NOT contest_results_final(c)
+              AND (c.owner_id=actor OR EXISTS(SELECT 1 FROM contest_setters s
+                WHERE s.contest_id=c.id AND s.owner_id=actor AND s.left_at IS NULL)))
+$function$
+CREATE OR REPLACE FUNCTION can_manage_problem_directly(problem uuid, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT EXISTS(SELECT 1 FROM problem_drafts WHERE id=problem AND owner_id=actor)
+        OR EXISTS(SELECT 1 FROM problem_testers WHERE problem_id=problem AND owner_id=actor)
+$function$
+CREATE OR REPLACE FUNCTION content_image_access(image_id uuid, uploader text, viewer text, include_private boolean)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+ SELECT EXISTS (
+   SELECT 1 FROM (
+     SELECT d.draft->>'markdown' AS body, d.owner_id AS author, d.id AS problem, NULL::uuid AS contest, NULL::timestamptz AS visible_at FROM problem_drafts d
+     UNION ALL SELECT d.draft->>'editorial', d.owner_id, d.id, NULL, NULL FROM problem_drafts d
+     UNION ALL SELECT d.scheduled_draft->>'markdown', d.owner_id, d.id, NULL, NULL FROM problem_drafts d
+     UNION ALL SELECT d.scheduled_draft->>'editorial', d.owner_id, d.id, NULL, NULL FROM problem_drafts d
+     UNION ALL SELECT d.published_draft->>'markdown', d.owner_id, d.id, NULL, '-infinity'::timestamptz FROM problem_drafts d
+     UNION ALL SELECT d.published_draft->>'editorial', d.owner_id, d.id, NULL, COALESCE(featured_reveal_at(d.id),'-infinity'::timestamptz) FROM problem_drafts d
+     UNION ALL SELECT b.markdown, b.owner_id, NULL, NULL, NULL FROM blog_posts b
+     UNION ALL SELECT b.published_markdown, b.owner_id, NULL, NULL, '-infinity'::timestamptz FROM blog_posts b
+     UNION ALL SELECT c.description, c.owner_id, NULL, c.id, '-infinity'::timestamptz FROM contests c WHERE include_private OR c.hidden_at IS NULL
+     UNION ALL SELECT cd.draft->>'description', cd.owner_id, NULL, cd.id, NULL FROM contest_drafts cd
+     UNION ALL SELECT cp.draft->>'markdown', c.owner_id, cp.problem_id, c.id, c.starts_at FROM contest_problems cp JOIN contests c ON c.id=cp.contest_id
+      WHERE include_private OR c.hidden_at IS NULL
+     UNION ALL SELECT cp.draft->>'editorial', c.owner_id, cp.problem_id, c.id, GREATEST(c.ends_at,featured_reveal_at(cp.problem_id)) FROM contest_problems cp JOIN contests c ON c.id=cp.contest_id
+      WHERE include_private OR c.hidden_at IS NULL
+   ) source
+   WHERE strpos(source.body, '/api/images/' || image_id::text) > 0
+     AND (source.author=uploader OR can_manage_problem(source.problem,uploader)
+          OR EXISTS(SELECT 1 FROM contest_setters s WHERE s.contest_id=source.contest AND s.owner_id=uploader)
+          OR EXISTS(SELECT 1 FROM contest_problems cp JOIN contests c ON c.id=cp.contest_id WHERE cp.problem_id=source.problem
+               AND (c.owner_id=uploader OR EXISTS(SELECT 1 FROM contest_setters s WHERE s.contest_id=c.id AND s.owner_id=uploader))))
+     AND (include_private OR source.visible_at<=statement_timestamp()
+          OR source.author=viewer OR can_manage_problem(source.problem,viewer)
+          OR EXISTS(SELECT 1 FROM contest_setters s WHERE s.contest_id=source.contest AND s.owner_id=viewer AND s.left_at IS NULL))
+ )
+$function$
+CREATE OR REPLACE FUNCTION contest_clarification_manager(contest uuid, problem uuid, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT actor<>'' AND (contest_setter(contest, actor) OR can_manage_problem_directly(problem, actor))
+$function$
+CREATE OR REPLACE FUNCTION contest_competitor(c contests, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT NOT contest_setter(c.id, actor)
+        AND NOT contest_problem_staff(c.id, actor, COALESCE(contest_results_final_at(c), 'infinity'))
+        AND NOT contest_excluded(c.id, actor)
+$function$
+CREATE OR REPLACE FUNCTION contest_excluded(contest uuid, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT EXISTS(SELECT 1 FROM contest_exclusions WHERE contest_id=contest AND owner_id=actor)
+$function$
+CREATE OR REPLACE FUNCTION contest_freeze_at(c contests)
+ RETURNS timestamp with time zone
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT c.ends_at-make_interval(mins => c.freeze_minutes)
+$function$
+CREATE OR REPLACE FUNCTION contest_onsite(c contests, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT c.onsite_division AND EXISTS(SELECT 1 FROM contest_participants p LEFT JOIN contest_teams t ON t.id=p.team_id
+        WHERE p.contest_id=c.id AND p.owner_id=actor
+            AND CASE WHEN p.team_id IS NULL THEN p.onsite_at ELSE t.onsite_at END IS NOT NULL)
+$function$
+CREATE OR REPLACE FUNCTION contest_problem_access(contest uuid, problem uuid, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT contest_setter(contest, actor) OR can_manage_problem_directly(problem, actor)
+$function$
+CREATE OR REPLACE FUNCTION contest_problem_staff(contest uuid, actor text, moment timestamp with time zone)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT EXISTS(SELECT 1 FROM contest_problems cp JOIN problem_drafts d ON d.id=cp.problem_id
+            WHERE cp.contest_id=contest AND d.owner_id=actor)
+        OR EXISTS(SELECT 1 FROM contest_problems cp JOIN problem_testers t ON t.problem_id=cp.problem_id
+            WHERE cp.contest_id=contest AND t.owner_id=actor AND t.created_at<moment)
+$function$
+CREATE OR REPLACE FUNCTION contest_results_final(c contests)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT COALESCE(contest_results_final_at(c)<=statement_timestamp(), false)
+$function$
+CREATE OR REPLACE FUNCTION contest_results_final_at(c contests)
+ RETURNS timestamp with time zone
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT CASE WHEN c.freeze_minutes IS NULL THEN c.ends_at ELSE c.revealed_at END
+$function$
+CREATE OR REPLACE FUNCTION contest_setter(contest uuid, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT EXISTS(SELECT 1 FROM contests WHERE id=contest AND owner_id=actor)
+        OR (EXISTS(SELECT 1 FROM contest_drafts WHERE id=contest AND owner_id=actor)
+            AND NOT EXISTS(SELECT 1 FROM contests WHERE id=contest))
+        OR EXISTS(SELECT 1 FROM contest_setters WHERE contest_id=contest AND owner_id=actor AND left_at IS NULL)
+$function$
+CREATE OR REPLACE FUNCTION contest_staff(contest uuid, actor text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT contest_setter(contest, actor) OR contest_problem_staff(contest, actor, 'infinity')
+$function$
+CREATE OR REPLACE FUNCTION contest_submission_public(c contests, submitted_at timestamp with time zone)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT submitted_at>=c.starts_at AND (contest_results_final(c) OR (c.ends_at<=statement_timestamp()
+        AND NOT COALESCE(submitted_at>=contest_freeze_at(c) AND submitted_at<c.ends_at, false))) AND c.hidden_at IS NULL
+$function$
+CREATE OR REPLACE FUNCTION contest_teammates(contest uuid, actor text)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT ARRAY(SELECT m.owner_id FROM contest_participants v JOIN contests c ON c.id=v.contest_id AND c.team_mode
+        JOIN contest_participants m ON m.contest_id=v.contest_id AND m.team_id=v.team_id
+        WHERE v.contest_id=contest AND v.owner_id=actor)
+$function$
+CREATE OR REPLACE FUNCTION featured_reveal_at(pid uuid)
+ RETURNS timestamp with time zone
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT reveal_at FROM featured_slots WHERE problem_id=pid AND kind='new'
+$function$
+CREATE OR REPLACE FUNCTION notify_first_accept()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF NEW.status='DONE' AND submission_full_score(NEW.result)
+       AND NOT COALESCE((NEW.job->>'easyTest')::boolean,false)
+       AND NOT COALESCE((NEW.job->>'generate')::boolean,false)
+       AND NOT COALESCE((NEW.job->>'validate')::boolean,false)
+       AND NOT can_manage_problem(NEW.problem_id,NEW.owner_id) THEN
+        INSERT INTO notifications(owner_id,problem_id,actor_id,kind)
+        SELECT owner_id,id,NEW.owner_id,'first_accept' FROM problem_drafts WHERE id=NEW.problem_id
+        ON CONFLICT DO NOTHING;
+    END IF;
+    RETURN NEW;
+END
+$function$
+CREATE OR REPLACE FUNCTION notify_problem_activity()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    INSERT INTO notifications(owner_id,problem_id,actor_id,kind)
+    SELECT owner_id,id,NEW.owner_id,TG_ARGV[0] FROM problem_drafts
+    WHERE id=NEW.problem_id AND owner_id<>NEW.owner_id;
+    RETURN NEW;
+END
+$function$
+CREATE OR REPLACE FUNCTION notify_user_editorial()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    INSERT INTO notifications(owner_id,problem_id,actor_id,kind,post_id)
+    SELECT d.owner_id,d.id,NEW.owner_id,'user_editorial',NEW.id FROM problem_drafts d
+    WHERE d.id=ANY(NEW.published_problem_ids) AND d.owner_id<>NEW.owner_id
+     AND d.published_draft IS NOT NULL AND NOT COALESCE(statement_timestamp()<featured_reveal_at(d.id),false)
+    ON CONFLICT DO NOTHING;
+    RETURN NEW;
+END
+$function$
+CREATE OR REPLACE FUNCTION problem_tags_hidden(pid uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT EXISTS (SELECT 1 FROM featured_slots WHERE problem_id=pid AND statement_timestamp()<reveal_at)
+$function$
+CREATE OR REPLACE FUNCTION remember_problem_publication()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    NEW.ever_published := NEW.ever_published OR NEW.published_draft IS NOT NULL;
+    IF NEW.published_draft IS NOT NULL THEN
+        DELETE FROM featured_applications WHERE problem_id=NEW.id;
+        NEW.scheduled_at := NULL;
+        NEW.scheduled_draft := NULL;
+        NEW.scheduled_version := NULL;
+    END IF;
+    RETURN NEW;
+END
+$function$
+CREATE OR REPLACE FUNCTION submission_cpu_time_ms(result jsonb)
+ RETURNS double precision
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+    SELECT max(CASE WHEN jsonb_typeof(c->'cpuTimeMs')='number' THEN (c->>'cpuTimeMs')::double precision END)
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(result->'cases')='array' THEN result->'cases' ELSE '[]'::jsonb END) AS c
+$function$
+CREATE OR REPLACE FUNCTION submission_full_score(result jsonb)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+    SELECT COALESCE(CASE WHEN jsonb_typeof(result->'scoring')='object'
+        THEN (result->'scoring'->>'score')::bigint=(result->'scoring'->>'maxScore')::bigint
+        ELSE result->>'verdict'='AC' END, false)
+$function$
