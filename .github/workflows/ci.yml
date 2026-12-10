@@ -380,6 +380,8 @@ jobs:
         part: [1, 2, 3, 4]
     env:
       TEST_DATABASE_URL: postgresql://openoj_test:test-only-password@127.0.0.1:5432/openoj_test?sslmode=disable
+      # A database test fails instead of skipping when it finds no server (api/internal/testdb).
+      REQUIRE_TEST_DATABASE: '1'
     steps:
       - name: Start PostgreSQL
         # In the background, so that the image downloads while the job sets up the rest. In memory
@@ -497,12 +499,35 @@ jobs:
       - name: Test the cost report
         run: python3 -m unittest discover -s cost-report/tests -v
 
+  guards:
+    # A pull request may not lose tests, add skips, leave a focused test or break the commit subject
+    # form. The checkout of a pull request is its merge commit: the first parent is the base, the
+    # second the pull request's head.
+    name: Check tests and commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Test the checks
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Compare the tests with the base
+        run: |
+          # Outside a pull request there is no base: the check still finds focused tests.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=HEAD^1; else base=HEAD; fi
+          python3 scripts/test-guard.py --base "$base" --head HEAD
+      - name: Check commit subjects
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/check-commits.py HEAD^1 HEAD^2
+
   test:
-    # Keep the existing required check; every API job must succeed before it passes. The cost report's tests ride
-    # along: a job that no required check needs would let a pull request merge while it fails.
+    # Keep the existing required check; every API job must succeed before it passes. The cost report's tests and the
+    # guards ride along: a job that no required check needs would let a pull request merge while it fails.
     name: Test and package API
     if: ${{ always() }}
-    needs: [api-test, api-checks, api-package, api-infra, cost-report]
+    needs: [api-test, api-checks, api-package, api-infra, cost-report, guards]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

@@ -15,6 +15,13 @@ Rules:
 
 指示を遂行してコードを変更したときは、毎度コミットをしてください。
 コミットメッセージは `prefix: 対応内容` の形式にしてください。
+プルリクエストのCIが`scripts/check-commits.py`で形式を確かめる。使えるprefixはそのファイルの`PREFIXES`。
+
+## テストを減らさない
+
+プルリクエストのCIは`scripts/test-guard.py`で、テストの数とスキップの数をベースと比べる。テストが減るか、スキップが増えると落ちる。`test.only`などのfocusは常に落ちる。
+減らす理由があるときは、コミットメッセージに`Test-Guard-Override: 理由`の行を書く。
+CIのAPIのテストは`REQUIRE_TEST_DATABASE`を設定しているので、DBのテストはスキップせずに失敗する。DBを使うGoのテストは`testdb.URL(t)`でURLを受け取る。
 
 ## 公開する情報
 

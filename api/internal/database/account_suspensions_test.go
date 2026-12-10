@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -13,16 +12,14 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"judge/api/internal/database"
+	"judge/api/internal/testdb"
 )
 
 // TestAccountSuspensionsMigrationLockTimeoutPostgres applies migration 053 while a transaction holds the contests
 // table, as a long request can during a deploy. Adding the column gives up after a few seconds instead of queueing
 // every request behind it, and the migration succeeds once the table is free.
 func TestAccountSuspensionsMigrationLockTimeoutPostgres(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL is required for PostgreSQL integration")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

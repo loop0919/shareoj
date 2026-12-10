@@ -4,22 +4,19 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"judge/api/internal/database"
+	"judge/api/internal/testdb"
 )
 
 // TestSubmissionListStatisticsAfterMigratePostgres applies migration 052 to a table that already holds runs, as a deploy
 // does, and checks that its statistics are gathered at once. CREATE STATISTICS gathers nothing by itself, and until
 // ANALYZE runs the planner ignores the statistics and sorts every run of a filtered list.
 func TestSubmissionListStatisticsAfterMigratePostgres(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL is required for PostgreSQL integration")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

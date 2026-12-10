@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -13,15 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"judge/api/internal/problems"
+	"judge/api/internal/testdb"
 )
 
 // newListTestPool gives a pool on a migrated schema of its own, dropped when the test ends.
 func newListTestPool(t *testing.T, name string) (context.Context, *pgxpool.Pool) {
 	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

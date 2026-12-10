@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"judge/api/internal/testdb"
 )
 
 // planNode is the part of an EXPLAIN (FORMAT JSON) node that the test reads.
@@ -41,10 +42,7 @@ func submissionScans(n planNode) []string {
 // while the statement's WHERE implies its predicate, so rewording a condition in publication.go can silently send
 // those statements back to reading the job and result of every run, without changing any result.
 func TestSolverQueriesUseTheirIndexesPostgres(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL required")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
