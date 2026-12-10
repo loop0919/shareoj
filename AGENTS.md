@@ -57,16 +57,13 @@ CIはGoに`golangci-lint`（gofumptを含む、設定は`.golangci.yml`）、Pyt
 ## ジャッジの配布と検証
 
 - `docs/judge/deployment-checks.md`の定型コマンドを使う。配布ごとに一時的な監視スクリプトを作り直さない。
-- 既存2台への通常配布は`judge/rollout.py run`を使う。受付停止・DB排出・設定同期を個別の一時スクリプトで代替せず、`state.json`の`status: passed`と`step: complete`を完了条件にする。
-- OSのセキュリティ更新は`judge/rollout.py rolling`で、受付も送り出しも止めずに配布する。レーンの切り替えとdigestの切り替えを個別の一時スクリプトで代替せず、完了条件は`run`と同じにする。
+- 既存2台への通常配布は`judge/rollout.py run`を使う。受付停止・DB排出・設定同期を個別の一時スクリプトで代替しない。
+- 配布が終わったかは`judge/rollout.py verdict --run-dir <dir>`で判定する。終了コード0（`verdict: passed`）だけを配布の完了として報告し、1は不合格、2は何も配っていない（`unchanged`、`restored`、`reverted`）、3は未完了である。報告には出力の`reason`と数値（切り替えの待ち、`rejected`、`je`）をそのまま使い、`switchMeasured: false`なら待ちを報告しない。`cleanup`があれば、その手順でテスト用の利用者を片付ける。
+- OSのセキュリティ更新は`judge/rollout.py rolling`で、受付も送り出しも止めずに配布する。レーンの切り替えとdigestの切り替えを個別の一時スクリプトで代替しない。
 - 形式が変わる配布も、`docs/judge/deployment-checks.md`の3条件を満たせば`rolling`を使う。満たせなければ`run`を使う。
-- `rolling`の`step: switch-watch-failed`は成功ではない。`switch-watch.json`の`maxWaitMs`、`baselineWaitMs`、`rejected`、`je`を添えて不合格と報告し、テスト用の利用者が残っていれば`judge/smoke-api.py --cleanup`で片付ける。
-- `switchWatch: "interrupted"`で`passed`になった`rolling`は切り替えを測っていない。待ちが10秒以内だったとは報告しない。
-- `rolling`の`status: unchanged`は、digestが変わらず何も配っていない状態である。配布したとは報告しない。
 - 新しい環境が壊れていたときは、旧ワーカーを止める前に限り`judge/rollout.py rolling-revert`で戻す。手でbridgeやAPIを戻さない。`status: reverted`になるまで再開する。
 - `reimage`のある`rolling`が止まったときは、原因を直して同じコマンドで再開する。諦めるときは、レーンを切り替える前なら`judge/rollout.py reimage-restore`で、切り替えた後で旧ワーカーを止める前なら`rolling-revert`で戻す。
 - 差し替えに失敗した台は`judge/rollout.py reimage-redo`でやり直す。手でボリュームを付け替えたり消したりしない。
-- `reimage-restore`の`status: restored`は、差し替えをやめて元のボリュームへ戻した状態である。配布したとは報告しない。
 - 要求のDLQからレーンへ再送しない。
 - 長時間の実機検証は`judge/verify.py`でSSMに登録し、receiptとJSONレポートを保存する。待機は`collect --wait`に任せ、単発のSSM進捗確認を何十回も繰り返さない。
 - 本番提出の検証は`judge/smoke-api.py`を使い、必要な場合だけ失敗ログを調査する。処理中や起動準備中を成功として報告しない。

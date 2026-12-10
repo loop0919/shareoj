@@ -1992,8 +1992,61 @@ def require_runtime_object(config, state):
         raise ValueError('the runtime archive is not in S3; set runtime_archive in the configuration') from None
 
 
+# The exit codes of verdict: only a completed rollout succeeds.
+VERDICT_EXIT = {'passed': 0, 'failed': 1, 'not-deployed': 2, 'unfinished': 3}
+
+
+def verdict(directory):
+    """Read a run directory and say whether the rollout may be reported as done. It reads only state.json and
+    switch-watch.json, so it needs no configuration and no AWS access. The result names its verdict, one of
+    VERDICT_EXIT, and the facts a report about it must give."""
+    try:
+        state = json.loads((directory / 'state.json').read_text())
+    except FileNotFoundError:
+        return dict(verdict='unfinished', reason='no state.json: the run has not started')
+    status, step = state.get('status'), state.get('step')
+    result = dict(status=status, step=step)
+    if step == 'switch-watch-failed':
+        # Checked before the status: the run ends failed here, and the report needs the watch's figures.
+        result.update(verdict='failed', reason='the switch latency check failed', switchWatch=state.get('switchWatch'))
+        try:
+            report = json.loads(watch_paths(directory)[0].read_text())
+        except (OSError, ValueError):
+            report = {}
+        result.update({key: report.get(key) for key in ('maxWaitMs', 'baselineWaitMs', 'rejected', 'je')})
+        if state.get('switchWatchLeftovers'):
+            result['cleanup'] = 'test users are left; remove them with judge/smoke-api.py --cleanup'
+        return result
+    if status == 'passed' and step == 'complete':
+        result.update(verdict='passed', reason='the rollout completed')
+        watch = state.get('switchWatch')
+        if isinstance(watch, dict):
+            result.update(switchMeasured=True, maxWaitMs=watch.get('maxWaitMs'))
+        elif watch is not None:
+            # An interrupted watch passes the rollout but measured nothing about the switch.
+            result.update(switchMeasured=False, switchWatch=watch,
+                          reason='the rollout completed, but the switch was not measured: do not report its wait')
+        return result
+    if status == 'unchanged':
+        return dict(result, verdict='not-deployed', reason='the digest did not change; nothing was deployed')
+    if status == 'restored':
+        return dict(result, verdict='not-deployed', reason='the reimage was given up and the old volumes are back')
+    if status == 'reverted':
+        return dict(result, verdict='not-deployed', reason='the rollout was reverted to the old environment')
+    if status == 'failed':
+        return dict(result, verdict='failed', reason=state.get('error') or 'the run failed')
+    return dict(result, verdict='unfinished', reason='the run has not finished; resume it with the same command')
+
+
 def main():
     global LOG_DIRECTORY
+    if sys.argv[1:2] == ['verdict']:
+        # Before the configuration and AWS: a verdict only reads the run directory.
+        parser = argparse.ArgumentParser(prog='rollout.py verdict', description=verdict.__doc__)
+        parser.add_argument('--run-dir', type=Path, required=True)
+        result = verdict(parser.parse_args(sys.argv[2:]).run_dir.resolve())
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+        sys.exit(VERDICT_EXIT[result['verdict']])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['prepare', 'finish', 'run', 'prune', 'rolling', 'rolling-revert', 'reimage-restore',
                                            'reimage-redo'])
