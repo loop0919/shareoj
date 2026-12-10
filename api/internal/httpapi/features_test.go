@@ -79,7 +79,9 @@ type world struct {
 	store    *problems.Store
 	serve    func(method, path, owner string, body any) (int, string)
 	problems map[string]string // name in the sentences → problem id
-	order    []string          // problem names in the order the contest lists them
+	runs     map[string]string // name in the sentences → submission id
+	drafts   map[string]*contests.DraftResult
+	order    []string // problem names in the order the contest lists them
 	contest  string
 	version  int64
 	input    contests.Input
@@ -133,6 +135,8 @@ func (w *world) open(ctx context.Context) error {
 		return rec.Code, rec.Body.String()
 	}
 	w.problems = map[string]string{}
+	w.runs = map[string]string{}
+	w.drafts = map[string]*contests.DraftResult{}
 	w.contest = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 	return nil
 }
@@ -208,14 +212,22 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		return nil
 	})
 
-	step(`^"([^"]+)" が凍結 (\d+) 分、長さ (\d+) 分のコンテストを次の配点で作っている:$`, func(owner string, freeze, length int, table *godog.Table) error {
+	step(`^"([^"]+)" が(凍結なし|凍結 \d+ 分)、長さ (\d+) 分のコンテストを次の配点で作っている:$`, func(owner, frozen string, length int, table *godog.Table) error {
 		rows, err := records(table, "問題", "点")
 		if err != nil {
 			return err
 		}
+		var freeze *int
+		if frozen != "凍結なし" {
+			minutes, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(frozen, "凍結 "), " 分"))
+			if err != nil {
+				return err
+			}
+			freeze = &minutes
+		}
 		penalty := 5
 		start := time.Now().Add(time.Hour)
-		w.input = contests.Input{Title: "Frozen", StartsAt: start, EndsAt: start.Add(time.Duration(length) * time.Minute), PenaltyMinutes: &penalty, FreezeMinutes: contests.Minutes{Value: &freeze}}
+		w.input = contests.Input{Title: "Frozen", StartsAt: start, EndsAt: start.Add(time.Duration(length) * time.Minute), PenaltyMinutes: &penalty, FreezeMinutes: contests.Minutes{Value: freeze}}
 		w.order = nil
 		for _, row := range rows {
 			id, ok := w.problems[row["問題"]]
@@ -323,6 +335,185 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 
 	step(`^"([^"]+)" が結果を公開する$`, func(owner string) {
 		w.status, w.body = w.serve("POST", "/my/contests/"+w.contest+"/reveal", owner, nil)
+	})
+
+	step(`^"([^"]+)" が問題 "([^"]+)" のテスターになっている$`, func(tester, problem string) error {
+		id, ok := w.problems[problem]
+		if !ok {
+			return fmt.Errorf("no problem %q", problem)
+		}
+		var owner string
+		if err := w.store.Pool().QueryRow(context.Background(), `SELECT owner_id FROM problem_drafts WHERE id=$1`, id).Scan(&owner); err != nil {
+			return err
+		}
+		var link struct {
+			Token string `json:"token"`
+		}
+		if err := w.request("POST", "/my/problems/"+id+"/tester-invitation", owner, nil, 200, &link); err != nil {
+			return err
+		}
+		return w.request("POST", "/my/tester-invitations/"+link.Token, tester, nil, 200, nil)
+	})
+
+	// A run whose cases are named: the names hint at the tests, so ADR 0043 withholds them while a contest runs.
+	step(`^"([^"]+)" が問題 "([^"]+)" に出した(提出|サンプル検証) "([^"]+)" がある$`, func(ctx context.Context, owner, problem, kind, name string) error {
+		id, ok := w.problems[problem]
+		if !ok {
+			return fmt.Errorf("no problem %q", problem)
+		}
+		job := `{}`
+		if kind == "サンプル検証" {
+			job = `{"easyTest":true}`
+		}
+		w.counter++
+		run := fmt.Sprintf("b0000000-0000-4000-8000-%012d", w.counter)
+		const result = `{"verdict":"WA","passed":1,"total":3,"cases":[{"name":"CASE_small","verdict":"AC","cpuTimeMs":5,"memoryBytes":1000},{"name":"CASE_max","verdict":"WA","cpuTimeMs":7,"memoryBytes":3000},{"name":"CASE_rest","verdict":"SKIPPED"}]}`
+		created := w.end.Add(-20 * time.Minute)
+		if err := w.exec(ctx, `INSERT INTO submissions(id,owner_id,problem_id,problem_version,problem_title,runtime,source,job,status,result,contest_id,created_at,finished_at)
+ VALUES($1,$2,$3,1,'Secret','cpp17','code',$4::jsonb,'DONE',$5::jsonb,$6,$7,$7)`, run, owner, id, job, result, w.contest, created); err != nil {
+			return err
+		}
+		w.runs[name] = run
+		return nil
+	})
+
+	step(`^(?:"([^"]+)"|ログインしていない人) が(自分の提出|コンテストの提出) "([^"]+)" を見ると、(ケースごとの結果|結果ごとの件数だけ)が見える$`, func(viewer, where, name, want string) error {
+		run, ok := w.runs[name]
+		if !ok {
+			return fmt.Errorf("no submission %q", name)
+		}
+		path := "/my/submissions/" + run
+		switch {
+		case where == "コンテストの提出" && viewer == "":
+			path = "/contests/" + w.contest + "/submissions/" + run
+		case where == "コンテストの提出":
+			path = "/my/contests/" + w.contest + "/submissions/" + run
+		}
+		status, body := w.serve("GET", path, viewer, nil)
+		if status != 200 {
+			return fmt.Errorf("GET %s as %q: %d %s", path, viewer, status, body)
+		}
+		named := strings.Contains(body, "CASE_")
+		counted := strings.Contains(body, `"caseVerdicts":{"AC":1,"SKIPPED":1,"WA":1}`)
+		// The run's own verdict and its slowest case stay either way.
+		if named == counted || !strings.Contains(body, `"cpuTimeMs":7`) {
+			return fmt.Errorf("GET %s as %q gives neither the cases nor only the counts: %s", path, viewer, body)
+		}
+		if named != (want == "ケースごとの結果") {
+			return fmt.Errorf("GET %s as %q: want %s: %s", path, viewer, want, body)
+		}
+		return nil
+	})
+
+	// A contest draft, given as rows of 項目 and 値. 開始 reads as "N 分後" or "N 分前", 問題 as "A=100, B=200";
+	// an empty value or a missing row leaves the field out.
+	step(`^"([^"]+)" がコンテストの下書き "([^"]+)" を次の内容で保存する:$`, func(owner, name string, table *godog.Table) error {
+		rows, err := records(table, "項目", "値")
+		if err != nil {
+			return err
+		}
+		var draft contests.Draft
+		for _, row := range rows {
+			value := row["値"]
+			if value == "" {
+				continue
+			}
+			switch row["項目"] {
+			case "タイトル":
+				draft.Title = value
+			case "開始":
+				var minutes int
+				var when string
+				if _, err := fmt.Sscanf(value, "%d 分%s", &minutes, &when); err != nil || (when != "後" && when != "前") {
+					return fmt.Errorf("開始 %q: write N 分後 or N 分前", value)
+				}
+				start := time.Now().Add(time.Duration(minutes) * time.Minute)
+				if when == "前" {
+					start = time.Now().Add(-time.Duration(minutes) * time.Minute)
+				}
+				draft.StartsAt = &start
+			case "長さ", "ペナルティ":
+				minutes, err := strconv.Atoi(strings.TrimSuffix(value, " 分"))
+				if err != nil {
+					return err
+				}
+				if row["項目"] == "長さ" {
+					draft.DurationMinutes = &minutes
+				} else {
+					draft.PenaltyMinutes = &minutes
+				}
+			case "問題":
+				for _, item := range strings.Split(value, ", ") {
+					problem, points, ok := strings.Cut(item, "=")
+					id, known := w.problems[problem]
+					n, err := strconv.Atoi(points)
+					if !ok || !known || err != nil {
+						return fmt.Errorf("問題 %q: write A=100 with a problem the scenario made", item)
+					}
+					draft.Problems = append(draft.Problems, contests.DraftProblem{ID: id, Points: &n})
+				}
+			default:
+				return fmt.Errorf("no draft field %q", row["項目"])
+			}
+		}
+		saved, ok := w.drafts[name]
+		if !ok {
+			w.counter++
+			saved = &contests.DraftResult{ID: fmt.Sprintf("dddddddd-dddd-4ddd-8ddd-%012d", w.counter)}
+			w.drafts[name] = saved
+		}
+		w.status, w.body = w.serve("PUT", "/my/contests/"+saved.ID+"/draft", owner, map[string]any{"version": saved.Version, "draft": draft})
+		if w.status == 200 {
+			return json.Unmarshal([]byte(w.body), saved)
+		}
+		return nil
+	})
+
+	step(`^下書き "([^"]+)" の公開できない理由は (なし|(?:"[^"]+"(?:, )?)+) である$`, func(name, list string) error {
+		saved, ok := w.drafts[name]
+		if !ok {
+			return fmt.Errorf("no draft %q", name)
+		}
+		want := names(list)
+		got := slices.Clone(saved.Issues)
+		slices.Sort(want)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			return fmt.Errorf("draft %q: issues %v, want %v", name, saved.Issues, want)
+		}
+		return nil
+	})
+
+	step(`^"([^"]+)" が下書き "([^"]+)" を公開する$`, func(owner, name string) error {
+		saved, ok := w.drafts[name]
+		if !ok {
+			return fmt.Errorf("no draft %q", name)
+		}
+		w.status, w.body = w.serve("PUT", "/my/contests/"+saved.ID+"/publication", owner, map[string]any{"version": saved.Version})
+		return nil
+	})
+
+	step(`^(?:"([^"]+)"|ログインしていない人) が下書き "([^"]+)" のコンテストを開くと (\d+) になる$`, func(viewer, name string, want int) error {
+		saved, ok := w.drafts[name]
+		if !ok {
+			return fmt.Errorf("no draft %q", name)
+		}
+		path := "/contests/" + saved.ID
+		if viewer != "" {
+			path = "/my/contests/" + saved.ID
+		}
+		return w.request("GET", path, viewer, nil, want, nil)
+	})
+
+	step(`^公開したコンテストは、開始の (\d+) 分後に終わる$`, func(minutes int) error {
+		var c contests.Contest
+		if w.status != 200 || json.Unmarshal([]byte(w.body), &c) != nil {
+			return fmt.Errorf("the last request did not publish a contest: %d %s", w.status, w.body)
+		}
+		if !c.EndsAt.Equal(c.StartsAt.Add(time.Duration(minutes) * time.Minute)) {
+			return fmt.Errorf("the contest runs from %v to %v, want %d minutes", c.StartsAt, c.EndsAt, minutes)
+		}
+		return nil
 	})
 
 	return patterns
