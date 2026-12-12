@@ -14,6 +14,7 @@ const ignoreCase = defineModel<boolean>('ignoreCase', { required: true })
 const settingError = defineModel<string>('settingError', { default: '' })
 // In the aggregate mode the score file and testlib's quitp give each case its score (ADR 0025).
 const props = defineProps<{ disabled: boolean, problemId: string, published: boolean, save: () => Promise<boolean>, scoringMode?: 'groups' | 'aggregate' }>()
+const { ignoreCaseReady } = useRuntimeConfig().public
 const aggregate = computed(() => props.scoringMode === 'aggregate')
 const { data: catalog, error: catalogError } = useJudgeCatalog()
 const available = computed(() => savedJudgeCodeRuntimes(catalog.value, catalogError.value, code.value?.runtime))
@@ -115,7 +116,7 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
         </div>
       </template>
     </div>
-    <InlineSwitch v-if="!code" v-model="ignoreCase" class="ignore-case" :disabled="disabled">
+    <InlineSwitch v-if="ignoreCaseReady && !code" v-model="ignoreCase" class="ignore-case" :disabled="disabled">
       <span>英字の大文字と小文字を区別しない（例：Yes と YES）</span>
     </InlineSwitch>
     <template v-if="code">

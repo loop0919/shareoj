@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -77,6 +78,11 @@ func (p problemHandler) problem(w http.ResponseWriter, r *http.Request, owner st
 			Draft   sentDraft `json:"draft"`
 		}
 		if !readJSONBody(w, r, &input, 3<<20) {
+			return
+		}
+		// ADR 0054: keep the setting off in production until the worker rollout passes.
+		if input.Draft.IgnoreCase && os.Getenv("AWS_LAMBDA_FUNCTION_NAME") != "" {
+			authError(w, 400, "invalid_draft")
 			return
 		}
 		available := p.Judging.RuntimeIDs()

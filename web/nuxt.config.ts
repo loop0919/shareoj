@@ -30,7 +30,7 @@ export default defineNuxtConfig({
     cognitoDomain: '',
     cognitoClientId: '',
     cognitoClientSecret: '',
-    public: { siteUrl: 'http://localhost:3000' },
+    public: { siteUrl: 'http://localhost:3000', ignoreCaseReady: process.env.OPENOJ_LAMBDA_BUILD !== '1' },
   },
   app: {
     head: {
