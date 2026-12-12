@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"judge/api/internal/contests"
+	"judge/api/internal/database"
 	"judge/api/internal/images"
 	"judge/api/internal/notifications"
 	"judge/api/internal/problems"
@@ -114,8 +115,17 @@ func (w *world) open(ctx context.Context) error {
 	if err = w.store.Migrate(ctx); err != nil {
 		return err
 	}
+	w.useRuntimes("cpp17")
+	w.problems = map[string]string{}
+	w.runs = map[string]string{}
+	w.drafts = map[string]*contests.DraftResult{}
+	w.contest = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	return nil
+}
+
+func (w *world) useRuntimes(enabled string) {
 	pool := w.store.Pool()
-	h := newHandler(AuthConfig{}, handlerDependencies{Store: w.store, Contests: &contests.Store{Pool: pool}, Images: &images.Store{Pool: pool}, Notifications: &notifications.Store{Pool: pool}, Profiles: profiles.New(pool), Submissions: &submissions.Store{Pool: pool}, JudgeImage: "sha256:" + strings.Repeat("a", 64), JudgeRuntime: "cpp17-isolate", JudgeEnabledRuntimes: "cpp17", Operators: map[string]bool{"ops": true}, Verifier: newCognitoVerifier(w.signing.server.URL, "client")})
+	h := newHandler(AuthConfig{}, handlerDependencies{Store: w.store, Contests: &contests.Store{Pool: pool}, Images: &images.Store{Pool: pool}, Notifications: &notifications.Store{Pool: pool}, Profiles: profiles.New(pool), Submissions: &submissions.Store{Pool: pool}, JudgeImage: "sha256:" + strings.Repeat("a", 64), JudgeRuntime: "cpp17-isolate", JudgeEnabledRuntimes: enabled, Operators: map[string]bool{"ops": true}, Verifier: newCognitoVerifier(w.signing.server.URL, "client")})
 	w.serve = func(method, path, owner string, body any) (int, string) {
 		raw := ""
 		if body != nil {
@@ -134,11 +144,6 @@ func (w *world) open(ctx context.Context) error {
 		h.ServeHTTP(rec, r)
 		return rec.Code, rec.Body.String()
 	}
-	w.problems = map[string]string{}
-	w.runs = map[string]string{}
-	w.drafts = map[string]*contests.DraftResult{}
-	w.contest = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
-	return nil
 }
 
 func (w *world) close(ctx context.Context) error {
@@ -188,6 +193,47 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		patterns = append(patterns, pattern)
 		sc.Step(pattern, fn)
 	}
+
+	step(`^提出に使える言語が "([^"]+)" だけである$`, w.useRuntimes)
+
+	step(`^"([^"]+)" が問題 "([^"]+)" に "([^"]+)" の判定コードを保存する$`, func(owner, name, runtime string) error {
+		path := "/my/problems/" + w.problems[name]
+		var p problems.Problem
+		if err := w.request("GET", path, owner, nil, 200, &p); err != nil {
+			return err
+		}
+		p.Draft.Checker = &problems.Generator{Runtime: runtime, Source: "int main(){}"}
+		return w.request("PUT", path, owner, map[string]any{"version": p.Version, "draft": p.Draft}, 200, nil)
+	})
+
+	step(`^"([^"]+)" が問題 "([^"]+)" を開くと判定コードの言語は "([^"]+)" である$`, func(owner, name, runtime string) error {
+		var p problems.Problem
+		if err := w.request("GET", "/my/problems/"+w.problems[name], owner, nil, 200, &p); err != nil {
+			return err
+		}
+		if p.Draft.Checker == nil || p.Draft.Checker.Runtime != runtime || p.Draft.Checker.Source != "int main(){}" {
+			return fmt.Errorf("expected unchanged checker source on %s", runtime)
+		}
+		return nil
+	})
+
+	step(`^"([^"]+)" が問題 "([^"]+)" の言語移行の失敗を知らせる$`, func(ctx context.Context, actor, name string) error {
+		_, err := database.NotifyRuntimeReplacement(ctx, w.store.Pool(), actor, []string{w.problems[name]})
+		return err
+	})
+
+	step(`^"([^"]+)" に問題 "([^"]+)" の言語移行の失敗の通知が届く$`, func(owner, name string) error {
+		var result struct{ Notifications []notifications.Notification }
+		if err := w.request("GET", "/my/notifications", owner, nil, 200, &result); err != nil {
+			return err
+		}
+		for _, n := range result.Notifications {
+			if n.Kind == "runtime_replacement" && n.ProblemID == w.problems[name] {
+				return nil
+			}
+		}
+		return fmt.Errorf("missing runtime notification for %s", name)
+	})
 
 	step(`^利用者 ((?:"[^"]+"(?:, )?)+) がいる$`, func(ctx context.Context, list string) error {
 		for _, name := range names(list) {
