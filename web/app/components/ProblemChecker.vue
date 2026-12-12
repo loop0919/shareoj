@@ -115,10 +115,9 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
         </div>
       </template>
     </div>
-    <label v-if="!code" class="ignore-case">
-      <input v-model="ignoreCase" type="checkbox" :disabled="disabled">
-      英字の大文字と小文字を区別しない（例：Yes と YES）
-    </label>
+    <InlineSwitch v-if="!code" v-model="ignoreCase" class="ignore-case" :disabled="disabled">
+      <span>英字の大文字と小文字を区別しない（例：Yes と YES）</span>
+    </InlineSwitch>
     <template v-if="code">
       <details class="code-spec" :open="specOpen" @toggle="specOpen = ($event.target as HTMLDetailsElement).open">
         <summary><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>{{ codeLabel }}の仕様</summary>
@@ -186,8 +185,7 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
 .checker-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 .checker-option { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 label { font-size: .75rem; }
-.ignore-case { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: .8125rem; width: fit-content; }
-.ignore-case input { margin: 0; }
+.checker-settings .ignore-case { margin-top: 6px; white-space: normal; }
 select, .margin-input input { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 4px; background: var(--color-paper); color: var(--color-ink); }
 /* The settings sit in rows with their names in a column, as in the code spec. */
 .error-judge-fields { display: grid; gap: 8px; margin-top: 16px; }
