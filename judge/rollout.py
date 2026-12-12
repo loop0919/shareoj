@@ -151,7 +151,16 @@ def ensure_pool(config, hold=4 * 3600):
     region = config['region']
     reservations = aws(region, 'ec2', 'describe-instances', '--filters', 'Name=tag:JudgePool,Values=' + config['pool'],
                        'Name=instance-state-name,Values=pending,running,stopping,stopped')['Reservations']
-    states = {i['InstanceId']: i['State']['Name'] for r in reservations for i in r['Instances']}
+    instances = [i for r in reservations for i in r['Instances']]
+    states = {i['InstanceId']: i['State']['Name'] for i in instances}
+    for instance in instances:
+        if any(t['Key'] == 'JudgeRole' and t['Value'] == 'spare' for t in instance.get('Tags', [])):
+            node = instance['InstanceId']
+            # Ordinary maintenance can target the five serving hosts, never a parked spare.
+            if not config.get('parallel_pool'):
+                if states[node] != 'stopped':
+                    raise ValueError('the spare must be parked before ordinary maintenance')
+                del states[node]
     # A host left out of a rollout would later be started with a stale runtime.
     if set(states) != set(config['nodes']):
         raise ValueError('EC2 pool hosts differ from deployment targets')
@@ -179,7 +188,14 @@ def wait_ssm_online(region, nodes):
     raise ValueError('EC2 pool hosts did not come online in SSM')
 
 
+def record_timing(directory, step, started):
+    with (directory / 'timings.jsonl').open('a') as log:
+        print(json.dumps(dict(step=step, seconds=round(time.monotonic() - started, 3))), file=log)
+
+
 def checkpoint(directory, state, step, **values):
+    with (directory / 'steps.jsonl').open('a') as log:
+        print(json.dumps(dict(step=step, at=time.time())), file=log)
     state.pop('error', None)
     state.update(step=step, status='running')
     state.update(values)
@@ -810,19 +826,93 @@ def new_hosts(config, directory, nodes):
     return found
 
 
-def pool_bursts(config):
-    """Return the burst hosts by name; every rolling target must carry a primary or burst role."""
+def pool_roles(config):
     reservations = aws(config['region'], 'ec2', 'describe-instances', '--instance-ids', *config['nodes'])['Reservations']
     hosts = []
     for instance in (i for r in reservations for i in r['Instances']):
         tags = {t['Key']: t['Value'] for t in instance.get('Tags', [])}
         hosts.append((tags.get('JudgeRole'), tags.get('Name', ''), instance['InstanceId']))
-    if sorted(h[2] for h in hosts) != sorted(config['nodes']) or any(h[0] not in ('primary', 'burst') for h in hosts):
+    if sorted(h[2] for h in hosts) != sorted(config['nodes']):
+        raise ValueError('EC2 roles differ from deployment targets')
+    return hosts
+
+
+def pool_bursts(config):
+    hosts = pool_roles(config)
+    if any(h[0] not in ('primary', 'burst') for h in hosts):
         raise ValueError('every rolling target needs a primary or burst JudgeRole tag')
     bursts = [node for _, node in sorted((name, node) for role, name, node in hosts if role == 'burst')]
     if not bursts:
         raise ValueError('a rolling update prepares the new environment on a burst host')
     return bursts
+
+
+def rotation(config):
+    hosts = pool_roles(config)
+    prefix = config['pool'] + '-judge-'
+    pair = {role: (name, node) for role, name, node in hosts if role in ('primary', 'spare')}
+    bursts = sorted((name, node) for role, name, node in hosts if role == 'burst')
+    if len(bursts) != 4 or set(pair) != {'primary', 'spare'} or len(hosts) != 6 or \
+            {name for name, _ in pair.values()} != {prefix + 'primary', prefix + 'spare'} or \
+            {name for _, name, _ in hosts} != set(config['worker_alarms']):
+        raise ValueError('rotation needs a primary, a spare, four bursts and their six alarms')
+    return dict(primary=pair['primary'][1], spare=pair['spare'][1],
+                names={node: name for _, name, node in hosts}, bursts=[node for _, node in bursts])
+
+
+def rolling_hosts(config, directory, state):
+    if not config.get('parallel_pool'):
+        return pool_bursts(config)
+    # Keep the original topology across a restart between the two tag writes.
+    if 'rotation' not in state:
+        layout = rotation(config)
+        state['rotation'] = layout
+        if 'reimage' not in config:
+            state['candidates'] = [layout['spare'], *layout['bursts']]
+        save(directory / 'state.json', state)
+    elif not state.get('switched') and rotation(config) != state['rotation']:
+        raise ValueError('pool roles changed before the primary was drained')
+    layout = state['rotation']
+    # A refresh bootstraps the spare with the other hosts in the second batch.
+    return state.get('candidates') or [*layout['bursts'], layout['spare']]
+
+
+def park(config, node):
+    aws(config['region'], 'ec2', 'delete-tags', '--resources', node, '--tags', 'Key=JudgeInstalledDigest')
+    aws(config['region'], 'ec2', 'stop-instances', '--instance-ids', node)
+    run('aws', 'ec2', 'wait', 'instance-stopped', '--region', config['region'], '--instance-ids', node)
+
+
+def promote(config, state):
+    """Both services use primary mode. Only the verified one is enabled when the roles change."""
+    layout = state['rotation']
+    old, new = layout['primary'], layout['spare']
+    if not state.get('oldWorkersStopped') or new not in state['candidates']:
+        raise ValueError('the old primary must be drained and disabled before rotation')
+    region = config['region']
+    names = layout['names']
+    alarms = aws(region, 'cloudwatch', 'describe-alarms', '--alarm-names', names[old], names[new])['MetricAlarms']
+    if {a['AlarmName'] for a in alarms} != {names[old], names[new]}:
+        raise ValueError('missing rotation alarm')
+    # PutMetricAlarm replaces the configuration. Copy only writable fields of our procstat alarms.
+    fields = ('AlarmName AlarmDescription ActionsEnabled OKActions AlarmActions InsufficientDataActions '
+              'MetricName Namespace Statistic Dimensions Period Unit EvaluationPeriods DatapointsToAlarm '
+              'Threshold ComparisonOperator').split()
+    for alarm in alarms:
+        if alarm.get('MetricName') != 'procstat_lookup_pid_count' or alarm.get('Dimensions') != [
+                dict(Name='Worker', Value=alarm['AlarmName'])]:
+            raise ValueError('unexpected worker alarm')
+        settings = {key: alarm[key] for key in fields if key in alarm}
+        settings['TreatMissingData'] = 'breaching' if alarm['AlarmName'] == names[new] else 'notBreaching'
+        aws(region, 'cloudwatch', 'put-metric-alarm', '--cli-input-json', json.dumps(settings))
+    for node, role in [(new, 'primary'), (old, 'spare')]:
+        aws(region, 'ec2', 'create-tags', '--resources', node, '--tags', 'Key=JudgeRole,Value=' + role)
+    path = ROOT / 'infra/judge/zz-rollout.auto.tfvars.json'
+    values = json.loads(path.read_text())
+    save(path, dict(values, spare_is_primary=names[new].endswith('-spare')))
+    park(config, old)
+    if rotation(config)['primary'] != new:
+        raise ValueError('primary rotation was not confirmed')
 
 
 def contest_guard(config, window=True):
@@ -891,20 +981,39 @@ def tag_digest(config, nodes, digest):
     aws(config['region'], 'ec2', 'create-tags', '--resources', *nodes, '--tags', 'Key=JudgeInstalledDigest,Value=' + digest)
 
 
+def retry_install(path, node, release):
+    # Only before sealing. Keep failed receipts and issue fresh download URLs for those hosts.
+    status_path = path / 'status.json'
+    if not status_path.exists():
+        return
+    status = json.loads(status_path.read_text())
+    if status['status'] != 'failed' or status['states'].get(node) not in ('Failed', 'TimedOut', 'Cancelled'):
+        return
+    receipt = json.loads((path / 'receipt.json').read_text())
+    if receipt['phase'] != 'install' or receipt['instances'] != [node] or receipt['releaseSHA256'] != release:
+        raise ValueError('failed install receipt does not match the deployment')
+    path.rename(path.with_name(path.name + '-failed-' + str(time.time_ns())))
+
+
 def prepare_hosts(config, directory, state, nodes, label, expected_digest=None):
     """Update the OS on hosts with stopped workers, install or fingerprint, then smoke-test them."""
+    started = time.monotonic()
     first = expected_digest is None
     receipt = ssm_step(directory, 'os-' + label, config, nodes,
                        lambda run_id: os_update_command(run_id, None if first else state['packages']))
     if first and 'packages' not in state:
-        lines = command_output(receipt, nodes[0]).strip().splitlines()
-        match = re.fullmatch(r'packages=([a-f0-9]{64}) kernel=(\S+)', lines[-1] if lines else '')
-        if not match:
-            raise ValueError('OS update did not report the package list')
-        checkpoint(directory, state, 'install-' + label, packages=match[1], kernel=match[2])
+        versions = {package_version(receipt, node) for node in nodes}
+        if len(versions) != 1:
+            raise ValueError('candidate package lists or kernels differ')
+        packages, kernel = versions.pop()
+        checkpoint(directory, state, 'install-' + label, packages=packages, kernel=kernel)
+    record_timing(directory, 'os-' + label, started)
+    started = time.monotonic()
     if config.get('release'):
         for node in nodes:
             install = directory / ('install-' + node)
+            if not (directory / ('seal-' + label)).exists() and not (directory / ('verify-' + label)).exists():
+                retry_install(install, node, state['releaseSHA256'])
             if not install.exists():
                 run(sys.executable, 'judge/deploy-ssm.py', '--instance', node, '--bucket', config['bucket'],
                     '--region', config['region'], '--release', config['release'], '--expected-sha256', state['releaseSHA256'],
@@ -914,24 +1023,53 @@ def prepare_hosts(config, directory, state, nodes, label, expected_digest=None):
     else:
         ssm_step(directory, 'fingerprint-' + label, config, nodes, 'set -eu\n/usr/bin/python3 /opt/judge/fingerprint.py\n')
     ssm_step(directory, 'seal-' + label, config, nodes, seal_command(expected_digest))
+    record_timing(directory, 'install-' + label, started)
+    started = time.monotonic()
     verification = directory / ('verify-' + label)
     if not verification.exists():
         run(sys.executable, 'judge/verify.py', 'submit', '--run-dir', str(verification), '--region', config['region'],
             *[option for node in nodes for option in ('--instance', node)])
-    run(sys.executable, 'judge/verify.py', 'collect', '--run-dir', str(verification), '--wait')
+    action = 'collect'
+    status_path = verification / 'status.json'
+    if status_path.exists() and (not first or not state.get('laneSwitchAttempted')):
+        status = json.loads(status_path.read_text())
+        if status['phase'] == 'smoke' and status['status'] == 'failed':
+            action = 'retry-failed'
+    try:
+        run(sys.executable, 'judge/verify.py', action, '--run-dir', str(verification), '--wait')
+    finally:
+        record_timing(directory, 'smoke-' + label, started)
     report = json.loads((verification / 'report.json').read_text())
-    publication(report['hosts'][nodes[0]], ','.join(config['runtimes']))
+    expected = set(nodes)
+    if report.get('ready') and not first and 'rotation' in state:
+        # Recollecting the start receipt of a bootstrap: the spare passed smoke but stayed disabled.
+        expected.remove(state['rotation']['spare'])
+    if set(report['hosts']) != expected:
+        raise ValueError('verification hosts differ from the prepared group')
+    for node in expected:
+        publication(report['hosts'][node], ','.join(config['runtimes']))
     if not first and report['runtimeDigest'] != expected_digest:
         raise ValueError('updated hosts differ from the switched runtime digest')
     return verification
 
 
-def start_workers(verification, request_queue=None):
+def package_version(receipt, node):
+    lines = command_output(receipt, node).strip().splitlines()
+    match = re.fullmatch(r'packages=([a-f0-9]{64}) kernel=(\S+)', lines[-1] if lines else '')
+    if not match:
+        raise ValueError('OS update did not report the package list')
+    return match.groups()
+
+
+def start_workers(verification, request_queue=None, exclude=None):
+    started = time.monotonic()
     receipt = json.loads((verification / 'receipt.json').read_text())
     if receipt['phase'] == 'smoke':
         run(sys.executable, 'judge/verify.py', 'start', '--run-dir', str(verification),
-            *(() if request_queue is None else ('--request-queue', request_queue)))
+            *(() if request_queue is None else ('--request-queue', request_queue)),
+            *(() if exclude is None else ('--exclude', exclude)))
     run(sys.executable, 'judge/verify.py', 'collect', '--run-dir', str(verification), '--wait')
+    record_timing(verification.parent, 'start-' + verification.name, started)
 
 
 def api_smoke(config, directory, nodes):
@@ -1230,7 +1368,7 @@ def release_hold(config):
 def installed_bursts(state, bursts):
     """The bursts that held a worker when the run began. A run that goes back enables only these: a host that joined
     in this run (newHosts) is left as it came, without a worker, for the next rolling."""
-    return [node for node in bursts if node not in state.get('newHosts', [])]
+    return [node for node in bursts if node not in state.get('newHosts', []) and node != state.get('rotation', {}).get('spare')]
 
 
 def finish_unchanged(config, directory, state, bursts, verification):
@@ -1248,6 +1386,15 @@ def finish_unchanged(config, directory, state, bursts, verification):
     # First, before the burst starts, which wait minutes for each worker and can fail: the primaries' alarms must not
     # stay off meanwhile. The held bursts' alarms are in alarm already, so turning the actions on notifies nothing.
     restore_alarms(config, state)
+    if 'candidates' in state:
+        start_workers(verification, request_queue=lane, exclude=first)
+        targets = state['rotation']['bursts']
+        lane_worker_ready(config, directory, targets, lane, digest, label='bursts')
+        tag_digest(config, targets, digest)
+        park(config, first)
+        checkpoint(directory, state, 'unchanged', status='unchanged', maintenanceHoldReleased=release_hold(config))
+        print(UNCHANGED, flush=True)
+        return
     start_workers(verification, request_queue=lane)
     tag_digest(config, [first], digest)
     bursts = installed_bursts(state, bursts)
@@ -1277,6 +1424,7 @@ def switch_steps(config, directory, state, first, rest, verification, handle):
     a resumed run continues after the last recorded one and never switches the bridge twice.
     """
     region, digest, previous = config['region'], state['runtimeDigest'], state['previousDigest']
+    batch = state.get('candidates', [first])
     if not state.get('digestSwitched'):
         checkpoint(directory, state, 'standby-first')
         # A run stopped right after the bridge update finds the bridge already switched, and the new lane busy.
@@ -1290,7 +1438,13 @@ def switch_steps(config, directory, state, first, rest, verification, handle):
                 raise ValueError('the standby lane is not empty')
             start_workers(verification, request_queue=state['activeQueue'])
             time.sleep(STANDBY_WAIT)
-            standby_ready(config, directory, first, state['activeQueue'])
+            if 'candidates' in state:
+                report = json.loads((verification / 'report.json').read_text())
+                if set(report['hosts']) != set(batch) or publication(report, ','.join(config['runtimes']))[0] != digest:
+                    raise ValueError('candidate startup reports disagree')
+                lane_worker_ready(config, directory, batch, state['activeQueue'], digest, label='standby')
+            else:
+                standby_ready(config, directory, first, state['activeQueue'])
             # The watch only measures; a watcher that cannot start fails the watch, never the switch.
             state.pop('switchWatch', None)
             state.pop('switchWatchFailed', None)
@@ -1327,7 +1481,7 @@ def switch_steps(config, directory, state, first, rest, verification, handle):
         # Meanwhile the API creates old-digest submissions, which the switched bridge rebinds, so nobody waits.
         time.sleep(bridge['Timeout'] + 5)
         update_env(region, config['api'], dict(JUDGE_CPP_IMAGE=digest))
-        tag_digest(config, [first], digest)
+        tag_digest(config, batch, digest)
         state['apiSwitched'] = True
         save(directory / 'state.json', state)
     settle_watch(config, directory, state, handle[0])
@@ -1336,13 +1490,15 @@ def switch_steps(config, directory, state, first, rest, verification, handle):
         checkpoint(directory, state, 'sync-settings')
         sync_settings(config, directory, digest, config['runtimes'], previous=previous, lane=state['activeLane'])
         checkpoint(directory, state, 'api-smoke-first')
-        state['firstApiReport'] = str(api_smoke(config, directory, [first]))
+        state['firstApiReport'] = str(api_smoke(config, directory, batch))
     if not state.get('oldWorkersStopped'):
         checkpoint(directory, state, 'drain-previous')
         # Old workers stop only once nothing is left for them; users are judged on the new lane meanwhile.
         # The stop exists only after a passed drain, so a resumed stop does not wait for another one.
         if not (directory / 'switch-stop').exists():
             drain_previous(config, directory, state, state['previousQueue'])
+        if 'candidates' in state and not (directory / 'switch-stop').exists():
+            healthy_workers(dict(config, nodes=batch), directory, digest, state['activeQueue'])
         checkpoint(directory, state, 'stop-old-workers')
         ssm_step(directory, 'switch-stop', config, rest, stop_command)
         state['oldWorkersStopped'] = True
@@ -1355,7 +1511,7 @@ def publish_rolling_runtimes(config, directory, state):
     if requested == config['runtimes']:
         return config
     hosts = set()
-    for label in ('first', 'rest'):
+    for label in (('first',) if 'candidates' in state else ('first', 'rest')):
         report = json.loads((directory / ('verify-' + label) / 'report.json').read_text())
         digest, published = publication(report, ','.join(requested))
         if digest != state['runtimeDigest'] or hosts & set(report['hosts']):
@@ -1389,6 +1545,13 @@ def refuse_reverted(state):
 
 def check_rolling_config(config):
     """Refuse a configuration rolling cannot use. main checks it before starting or holding any host."""
+    if type(config.get('parallel_pool', False)) is not bool:
+        raise ValueError('parallel_pool must be true or false')
+    if config.get('parallel_pool'):
+        if len(config['nodes']) != 6 or len(set(config['nodes'])) != 6 or not config.get('release'):
+            raise ValueError('parallel_pool requires six hosts and a worker release')
+        if 'reimage' in config and (not isinstance(config['reimage'], dict) or config['reimage'].get('refresh') is not True):
+            raise ValueError('parallel_pool bootstrap requires reimage.refresh')
     if not config.get('pool') or config.get('retire_nodes'):
         raise ValueError('a rolling update needs an EC2 pool and no retired hosts')
     # The new environment waits on the second lane; with one queue old and new workers would share it.
@@ -1530,9 +1693,10 @@ def rolling(config, directory, state):
     region = config['region']
     check_rolling_config(config)
     preflight(config)
-    bursts = pool_bursts(config)
+    bursts = rolling_hosts(config, directory, state)
     first = state.setdefault('firstHost', bursts[0])
-    rest = [node for node in config['nodes'] if node != first]
+    batch = state.get('candidates', [first])
+    rest = [node for node in config['nodes'] if node not in batch]
     if state.get('nothingToSwitch'):
         finish_unchanged(config, directory, state, bursts, directory / 'verify-first')
         return
@@ -1591,6 +1755,8 @@ def rolling(config, directory, state):
         aws(region, 'cloudwatch', 'disable-alarm-actions', '--alarm-names', *config['worker_alarms'])
         # Burst workers start at boot with the old digest; keep every burst out of the queue from here on.
         ssm_step(directory, 'hold-bursts', config, bursts, stop_command)
+        if 'candidates' in state and not state.get('laneSwitchAttempted'):
+            aws(region, 'ec2', 'delete-tags', '--resources', *batch, '--tags', 'Key=JudgeInstalledDigest')
         if 'reimage' in config:
             if not state.get('firstReimaged'):
                 # The first burst's worker is stopped; the primaries judge on the old environment meanwhile.
@@ -1606,7 +1772,11 @@ def rolling(config, directory, state):
                 checkpoint(directory, state, 'reimage-plan')
                 plan_gate(directory)
         checkpoint(directory, state, 'prepare-first')
-        verification = prepare_hosts(config, directory, state, [first], 'first')
+        verification = prepare_hosts(config, directory, state, batch, 'first')
+        if 'candidates' in state and not state.get('laneSwitchAttempted'):
+            # A burst role on the prospective primary would let it idle-stop.
+            ssm_step(directory, 'check-primary-role', config, [first],
+                     "set -eu\ngrep -Fxq JUDGE_POOL_ROLE=primary /opt/judge/worker.env\n")
         if not state.get('digestSwitched'):
             # Once switched, the saved digest is the one the bridge publishes.
             state['runtimeDigest'] = json.loads((verification / 'report.json').read_text())['runtimeDigest']
@@ -1622,7 +1792,7 @@ def rolling(config, directory, state):
                                  'root volume; nothing was switched. Put the burst back on its volume with reimage-restore') from None
             finish_unchanged(config, directory, state, bursts, verification)
             return
-        checkpoint(directory, state, 'prepare-rest', switched=True)
+        checkpoint(directory, state, 'rotate-primary' if 'candidates' in state else 'prepare-rest', switched=True)
     digest = state['runtimeDigest']
     aws(region, 'ec2', 'create-tags', '--resources', *config['nodes'], '--tags', 'Key=JudgeMaintenanceHoldUntil,Value=' + hold_time(ROLLING_HOLD))
     if 'reimage' in config and not state.get('restReimaged'):
@@ -1631,10 +1801,21 @@ def rolling(config, directory, state):
         reimage_hosts(config, directory, state, rest, 'rest')
         state['restReimaged'] = True
         save(directory / 'state.json', state)
-    verification = prepare_hosts(config, directory, state, rest, 'rest', expected_digest=digest)
-    checkpoint(directory, state, 'start-rest')
-    start_workers(verification, request_queue=state['activeQueue'])
-    tag_digest(config, rest, digest)
+    if 'candidates' in state:
+        promote(config, state)
+        config = dict(config, nodes=batch)
+    else:
+        verification = prepare_hosts(config, directory, state, rest, 'rest', expected_digest=digest)
+        checkpoint(directory, state, 'start-rest')
+        if 'rotation' in state:
+            spare = state['rotation']['spare']
+            start_workers(verification, request_queue=state['activeQueue'], exclude=spare)
+            park(config, spare)
+            config = dict(config, nodes=[n for n in config['nodes'] if n != spare])
+            rest = [n for n in rest if n != spare]
+        else:
+            start_workers(verification, request_queue=state['activeQueue'])
+        tag_digest(config, rest, digest)
     checkpoint(directory, state, 'api-smoke')
     # Every worker must read the lane in use: one left on the other lane is running but judges nothing.
     healthy_workers(config, directory, digest, state['activeQueue'])
@@ -1741,7 +1922,8 @@ def revert(config, directory, state):
             if not state.get('laneSwitchAttempted') or not bridge_switched(config, state):
                 raise ValueError(REVERT_WINDOW)
     region, digest, previous, first = config['region'], state['runtimeDigest'], state['previousDigest'], state['firstHost']
-    bursts = pool_bursts(config)
+    bursts = rolling_hosts(config, directory, state)
+    changed = state.get('candidates', [first])
     primaries = [node for node in config['nodes'] if node not in bursts]
     if not state.get('revertStarted'):
         # Every user goes back to the old lane, and only the primaries still read it: hold-bursts disabled the other
@@ -1785,10 +1967,10 @@ def revert(config, directory, state):
         checkpoint(directory, state, 'revert-stop')
         # Stop the new worker before the purge and the requeue. A worker still running could take a job from the
         # new lane, or finish one whose attempt the requeue is about to replace.
-        ssm_step(directory, 'revert-stop', config, [first], stop_command)
+        ssm_step(directory, 'revert-stop', config, changed, stop_command)
         # The host now holds the new environment. Without the tag the bridge never starts it as an old-environment
         # host: it starts a stopped host only when the tag matches its dispatch digest. A missing tag is no error.
-        aws(region, 'ec2', 'delete-tags', '--resources', first, '--tags', 'Key=JudgeInstalledDigest')
+        aws(region, 'ec2', 'delete-tags', '--resources', *changed, '--tags', 'Key=JudgeInstalledDigest')
         state['newWorkerStopped'] = True
         save(directory / 'state.json', state)
     if not state.get('firstHostStopped'):
@@ -1798,7 +1980,7 @@ def revert(config, directory, state):
         # actions return. Stopped, it stays down: without its digest tag the bridge never starts it. The next rolling
         # or run starts and prepares it again, unless the run swapped its root volume: then it goes back on its
         # original volume below.
-        aws(region, 'ec2', 'stop-instances', '--instance-ids', first)
+        aws(region, 'ec2', 'stop-instances', '--instance-ids', *changed)
         state['firstHostStopped'] = True
         save(directory / 'state.json', state)
     if not state.get('newLanePurgeSent'):
@@ -1855,7 +2037,9 @@ def revert(config, directory, state):
         # the old lane, so enabling them is enough, as it is for the first burst back on its original volume.
         # The enable waits until each worker is ready (minutes); the check then confirms the lane and digest, because
         # a burst that judges nothing gives no contest capacity.
-        targets = [node for node in installed_bursts(state, bursts) if state['revertVolume'] or node != first]
+        targets = [node for node in installed_bursts(state, bursts) if state['revertVolume'] or node not in changed]
+        if 'rotation' in state and 'candidates' not in state:
+            park(config, state['rotation']['spare'])
         if targets:
             ssm_step(directory, 'revert-bursts', config, targets, ENABLE_WORKER)
             lane_worker_ready(config, directory, targets, state['previousQueue'], previous, label='revert-bursts-check')
@@ -1895,7 +2079,7 @@ def restore(config, directory, state):
         raise ValueError('the lane was switched, so users are judged on the new environment; resume the rolling, '
                          'or use rolling-revert if the new environment is broken')
     region, previous = config['region'], state['previousDigest']
-    bursts = pool_bursts(config)
+    bursts = rolling_hosts(config, directory, state)
     if not state.get('volumeRestored'):
         # Saved before anything changes. From here rolling refuses the run, so nothing finishes the swap or prepares
         # the burst on the volume being taken off.
@@ -1919,6 +2103,8 @@ def restore(config, directory, state):
     # hold-bursts only stopped the workers. Every burst, the first one on its original volume included, holds the old
     # environment with a worker.env naming the old lane, so enabling them is enough; the check confirms lane and digest.
     bursts = installed_bursts(state, bursts)
+    if 'rotation' in state:
+        park(config, state['rotation']['spare'])
     ssm_step(directory, 'restore-bursts', config, bursts, ENABLE_WORKER)
     lane_worker_ready(config, directory, bursts, state['previousQueue'], previous, label='restore-bursts-check')
     checkpoint(directory, state, 'restored', status='restored', maintenanceHoldReleased=release_hold(config))
@@ -2058,6 +2244,8 @@ def main():
     os.chdir(ROOT)
     config = json.loads(args.config.read_text())
     # Present, not truthy: an empty or null block is refused here, and by check_config for rolling.
+    if config.get('parallel_pool') and args.action in ('prepare', 'finish', 'run'):
+        raise ValueError('parallel_pool is only for rolling')
     if 'reimage' in config and args.action in ('prepare', 'finish', 'run'):
         # Only rolling swaps root volumes. Refused before anything is read or saved, so that a maintenance rollout
         # never passes on the disks it was configured to replace.

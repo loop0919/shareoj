@@ -265,6 +265,32 @@ OSのセキュリティ更新は`judge/rollout.py rolling`で配布する。
 - mainへpushするとAPIが自動で配布される。workerの配布物は「APIが新機能の設定の保存を拒む版」のコミットから作り、新機能を有効にするコミットは`rolling`の完了後にpushする。
 - この順序は配布ツールでは検査しない。運用者が守る。
 
+### 予備機を使って5台を並行で検証する
+
+[ADR 0056](../adr/0056-rotate-judge-primary.md) の構成を使う場合も、上の3条件とコンテスト前の時間制限を守る。
+採点するのは最大5台である。予備機は配布の間だけ起動する。停止中にもディスクの費用がかかる。
+
+1. 初回は `infra/judge` で `burst_worker_count = 4`、`deployment_spare = true` を設定する。Terraform の plan で既存の台の差し替えがないことを確認してから適用する。予備機は起動した状態で作られるので、続けて初回の配布を行う。
+2. `judge/.build/rollout.json` の `parallel_pool` を `true` にする。`terraform -chdir=infra/judge output -json pool_hosts` にある6台のIDを `nodes`、名前を `worker_alarms` に指定する。レーン2本と `release` が必要である。運用者には両方の台のタグを変更し、CloudWatch のアラームを更新する権限が要る。
+3. 初回は[ルートボリュームを差し替える](#ルートボリュームを差し替える)の手順で `reimage.refresh` を `true` にする。環境をそろえるこの回は先行1台と残り5台の2段階で検証する。予備機は全言語の検証後、ワーカーを起動せずに停止する。次の回からは `reimage` を設定から外す。
+4. 毎回新しい実行ディレクトリで次を実行する。中断した配布の再開には同じディレクトリと設定を使う。
+
+```sh
+python3 judge/rollout.py rolling --config judge/.build/rollout.json --run-dir "$RUN_DIR"
+python3 judge/rollout.py verdict --run-dir "$RUN_DIR"
+```
+
+旧 primary が採点を続ける間に、予備機と burst 4台のパッケージとカーネルをそろえ、同じ配布物で全言語を検証する。
+同一 digest の5台が待機レーンで受信できる状態になってから切り替える。
+API の同時採点、旧レーンの排出、5台の再確認を終えるまで旧 primary を止めない。
+その後、旧 primary のワーカーを無効化し、役割タグ、アラーム、Terraform の `spare_is_primary` を更新して旧 primary を停止する。
+新しい言語を公開する場合はこの5台の合格記録を使う。digest に変更がなければ交代せず、元の予備機を停止する。
+
+- 実行ディレクトリの `steps.jsonl` に各工程の開始時刻、`timings.jsonl` にOS更新、インストール、全言語の検証、起動の秒数を記録する。切り替えの待ち時間と配布の合否には `verdict` を使う。
+- 検証に失敗した場合は、原因を確認して同じ配布を再開する。SSMで失敗、時間切れ、取消しが確定した台だけ、検証前のインストールまたは全言語の検証をやり直す。成功した台と実行中の台のコマンドIDは引き継ぐ。報告の欠落や digest の不一致は合格にしない。
+- 切り替え後に異常があれば、旧ワーカー停止前に限り下記の `rolling-revert` を使う。並行検証した5台はすべて更新済みなので停止し、旧 primary だけで採点する。増設の能力は修正版を配布して回復させる。
+- 受付を止める `run` や、従来の2段階の `rolling` を行う場合は、停止中の `spare` を除いた5台とそのアラームを指定し、`parallel_pool` を外す。
+
 ### レーンを使う導入の順序
 
 初回の1回だけ、次を行う。

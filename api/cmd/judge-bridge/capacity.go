@@ -149,7 +149,7 @@ func judgingHosts(hosts []host, digest string) int {
 	}
 	n := 0
 	for _, h := range hosts {
-		if h.State == "running" && h.Digest == digest {
+		if (h.Role == "primary" || h.Role == "burst") && h.State == "running" && h.Digest == digest {
 			n++
 		}
 	}

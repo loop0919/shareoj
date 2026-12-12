@@ -1110,7 +1110,8 @@ class RollingTests(PublishedFixture, unittest.TestCase):
             events.append(('prepare', label, tuple(nodes), expected_digest))
             verification = directory / ('verify-' + label)
             verification.mkdir(exist_ok=True)
-            (verification / 'report.json').write_text(json.dumps(dict(runtimeDigest=prepared)))
+            host = dict(runtimeDigest=prepared, passedRuntimes=['python314-isolate'], failedRuntimes=[], ready=True, runId='a' * 32)
+            (verification / 'report.json').write_text(json.dumps(dict(host, hosts=dict.fromkeys(nodes, host))))
             state.setdefault('packages', 'c' * 64)
             return verification
 
@@ -1212,6 +1213,128 @@ class RollingTests(PublishedFixture, unittest.TestCase):
                 position = events.index(item, position) + 1
             except ValueError:
                 self.fail(f'{item} not found after event {position}: {events[position:]}')
+
+    def parallel(self, events):
+        bursts = [self.first, self.other, 'i-0123456789abcdef3', 'i-0123456789abcdef4']
+        spare = 'i-0123456789abcdef5'
+        layout = dict(primary=self.primary, spare=spare, bursts=bursts)
+        extra = dict(rotation=lambda c: layout, promote=lambda c, s: events.append(('promote', s['oldWorkersStopped'])),
+                     park=lambda c, n: events.append(('park', n)),
+                     start_workers=lambda v, request_queue=None, exclude=None: events.append(('start', v.name, request_queue, exclude)))
+        return dict(parallel_pool=True, release='worker.tar.gz', nodes=[self.primary, spare, *bursts], extra=extra)
+
+    # @ADR-0056
+    def test_retry_keeps_successful_and_in_progress_install_receipts(self):
+        with tempfile.TemporaryDirectory() as name:
+            for result in ('Success', 'InProgress', 'Failed'):
+                path = Path(name) / result
+                path.mkdir()
+                rollout.save(path / 'status.json', dict(status='failed' if result == 'Failed' else 'pending',
+                                                        states={self.first: result}))
+                rollout.save(path / 'receipt.json', dict(phase='install', instances=[self.first], releaseSHA256='release'))
+                rollout.retry_install(path, self.first, 'release')
+                self.assertEqual(path.exists(), result != 'Failed')
+            self.assertEqual(len(list(Path(name).glob('Failed-failed-*/receipt.json'))), 1)
+
+    # @ADR-0056
+    def test_parallel_pool_only_stops_primary_after_all_candidates_pass(self):
+        events = []
+        options = self.parallel(events)
+        group = tuple(options['nodes'][1:])
+        state, _ = self.run_rolling(events=events, **options)
+        self.assertEqual(state['status'], 'passed')
+        self.assertInOrder(events, ('ssm', 'hold-bursts', group), ('prepare', 'first', group, None),
+                           ('ready', group, 'qb', self.new), ('api', group), ('healthy', self.new),
+                           ('ssm', 'switch-stop', (self.primary,)), ('promote', True), ('api', group))
+        self.assertEqual(len([e for e in events if e[0] == 'prepare']), 1)
+
+    # @ADR-0056
+    def test_parallel_bootstrap_installs_spare_but_keeps_it_disabled(self):
+        events = []
+        options = self.parallel(events)
+        spare = options['nodes'][1]
+        options['extra']['new_hosts'] = lambda *a: [spare]
+        state, _ = self.run_rolling(events=events, reimage=dict(self.reimage, refresh=True), **options)
+        self.assertEqual(state['status'], 'passed')
+        self.assertInOrder(events, ('start', 'verify-rest', 'qb', spare), ('park', spare),
+                           ('api', tuple(n for n in options['nodes'] if n != spare)))
+        self.assertNotIn('candidates', state)
+
+    # @ADR-0056
+    def test_parallel_unchanged_restores_bursts_and_parks_spare(self):
+        events = []
+        options = self.parallel(events)
+        spare = options['nodes'][1]
+        state, _ = self.run_rolling(events=events, prepared=self.old, **options)
+        self.assertEqual(state['status'], 'unchanged')
+        self.assertInOrder(events, ('start', 'verify-first', 'qa', spare), ('park', spare))
+        self.assertFalse(any(e[0] in ('env', 'promote') for e in events))
+
+    # @ADR-0056
+    def test_parallel_revert_stops_all_overwritten_hosts(self):
+        events = []
+        options = self.parallel(events)
+        with tempfile.TemporaryDirectory() as name:
+            state, live = self.stopped_rolling(Path(name), **options)
+            self.run_revert(state, live, Path(name), events, **options)
+        self.assertEqual(state['status'], 'reverted')
+        self.assertIn(('ssm', 'revert-stop', tuple(options['nodes'][1:])), events)
+        self.assertFalse(any(e[:2] == ('ssm', 'revert-bursts') for e in events))
+        self.assertIn(('api', (self.primary,)), events)
+
+    # @ADR-0056
+    def test_bad_candidate_or_package_difference_prevents_switch(self):
+        events = []
+        options = self.parallel(events)
+        def ready(config, directory, nodes, url, digest, label):
+            if label == 'standby':
+                raise RuntimeError('bad standby')
+        options['extra']['lane_worker_ready'] = ready
+        with self.assertRaisesRegex(RuntimeError, 'bad standby'):
+            self.run_rolling(events=events, **options)
+        self.assertFalse(any(e[0] == 'env' or e[:2] == ('ssm', 'switch-stop') for e in events))
+        with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'ssm_step'), patch.object(
+                rollout, 'command_output', side_effect=['packages=' + 'a' * 64 + ' kernel=' + k for k in ('old', 'new')]):
+            with self.assertRaisesRegex(ValueError, 'kernels differ'):
+                rollout.prepare_hosts({}, Path(name), {}, [self.first, self.other], 'first')
+
+    # @ADR-0056
+    def test_rotation_updates_both_roles_alarms_and_preserves_lane(self):
+        names = ['judge-dev-judge-' + name for name in ('primary', 'spare', 'burst-1', 'burst-2', 'burst-3', 'burst-4')]
+        nodes = self.parallel([])['nodes']
+        config = dict(pool='judge-dev', region='test', nodes=nodes, worker_alarms=names)
+        roles = ['primary', 'spare'] + ['burst'] * 4
+        alarms = {}
+        def aws(region, service, operation, *args):
+            if operation == 'describe-instances':
+                return dict(Reservations=[dict(Instances=[dict(InstanceId=node, Tags=[dict(Key='Name', Value=names[i]),
+                            dict(Key='JudgeRole', Value=roles[i])]) for i, node in enumerate(nodes)])])
+            if operation == 'create-tags':
+                roles[nodes.index(args[1])] = args[-1].split('=')[-1]
+            if operation == 'describe-alarms':
+                return dict(MetricAlarms=[dict(AlarmName=name, MetricName='procstat_lookup_pid_count', ActionsEnabled=False,
+                            Dimensions=[dict(Name='Worker', Value=name)], AlarmActions=['action']) for name in names[:2]])
+            if operation == 'put-metric-alarm':
+                saved = json.loads(args[-1])
+                self.assertEqual(saved['AlarmActions'], ['action'])
+                alarms[saved['AlarmName']] = saved['TreatMissingData']
+        with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'ROOT', Path(name)), patch.object(
+                rollout, 'aws', side_effect=aws), patch.object(rollout, 'park') as park:
+            path = Path(name) / 'infra/judge/zz-rollout.auto.tfvars.json'
+            path.parent.mkdir(parents=True)
+            path.write_text('{"request_lane":"b"}')
+            for swap in (True, False):
+                state = dict(rotation=rollout.rotation(config), oldWorkersStopped=True)
+                state['candidates'] = [state['rotation']['spare'], *nodes[2:]]
+                rollout.promote(config, state)
+                self.assertEqual(roles[int(swap)], 'primary')
+                self.assertEqual(alarms[names[int(swap)]], 'breaching')
+                self.assertEqual(alarms[names[int(not swap)]], 'notBreaching')
+                self.assertEqual(json.loads(path.read_text()), dict(request_lane='b', spare_is_primary=swap))
+                park.assert_called_with(config, nodes[int(not swap)])
+            roles[1] = 'primary'
+            with self.assertRaises(ValueError):
+                rollout.rotation(config)
 
     # @ADR-0039
     def test_rolling_switches_lanes_without_pausing_dispatch(self):

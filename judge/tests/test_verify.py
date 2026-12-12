@@ -65,3 +65,18 @@ class StartCommandTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# @ADR-0056
+class RetryTests(unittest.TestCase):
+    def test_only_terminal_smoke_failures_are_resubmitted(self):
+        statuses = ['Success', 'Failed', 'InProgress', 'Pending', 'TimedOut', 'Cancelled']
+        nodes = [str(i) for i in range(len(statuses))]
+        receipt = dict(region='test', instances=nodes, commands=dict(zip(nodes, statuses)), phase='smoke', runId='a' * 32)
+        with patch.object(verify, 'command_status', side_effect=statuses), patch.object(verify, 'submit') as submit:
+            verify.retry_failed_smoke(Path('run'), receipt)
+            self.assertEqual([call.args[2] for call in submit.call_args_list], ['1', '4', '5'])
+            self.assertEqual(receipt['failedCommands']['1'], ['Failed'])
+            receipt['phase'] = 'start'
+            with self.assertRaises(ValueError):
+                verify.retry_failed_smoke(Path('run'), receipt)

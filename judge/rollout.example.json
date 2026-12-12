@@ -11,6 +11,7 @@
   "dispatch_rule": "judge-dev-judge-dispatch",
   "result_mapping": "01234567-89ab-4def-8123-456789abcdef",
   "pool": "judge-dev",
+  "parallel_pool": false,
   "nodes": ["i-0123456789abcdef0", "i-0123456789abcdef1", "i-0123456789abcdef2"],
   "retire_nodes": [],
   "worker_alarms": ["judge-dev-judge-primary", "judge-dev-judge-burst-1", "judge-dev-judge-burst-2"],

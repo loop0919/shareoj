@@ -209,6 +209,23 @@ def merge_reports(receipt, reports):
                 runId=receipt['runId'], hosts=reports, ready=receipt['phase'] == 'start')
 
 
+def command_status(receipt, node, command):
+    result = aws(receipt['region'], 'ssm', 'list-command-invocations',
+                 '--command-id', command, '--instance-id', node, '--details')
+    invocations = result['CommandInvocations']
+    return invocations[0]['Status'] if invocations else 'Pending'
+
+
+def retry_failed_smoke(directory, receipt):
+    """Only repeat definitively failed smoke commands. Collection still verifies the whole batch."""
+    if receipt['phase'] != 'smoke' or set(receipt['commands']) != set(receipt['instances']):
+        raise ValueError('retry requires a complete smoke receipt')
+    for node, command in list(receipt['commands'].items()):
+        if command_status(receipt, node, command) in ('Failed', 'TimedOut', 'Cancelled'):
+            receipt.setdefault('failedCommands', {}).setdefault(node, []).append(command)
+            submit(directory, receipt, node, smoke_command(receipt['runId']))
+
+
 def collect(directory, receipt, wait=False, timeout=7200):
     deadline = time.monotonic() + timeout
     if set(receipt['commands']) != set(receipt['instances']):
@@ -216,10 +233,7 @@ def collect(directory, receipt, wait=False, timeout=7200):
     while True:
         states, reports = {}, {}
         for node, command in receipt['commands'].items():
-            result = aws(receipt['region'], 'ssm', 'list-command-invocations',
-                         '--command-id', command, '--instance-id', node, '--details')
-            invocations = result['CommandInvocations']
-            status = invocations[0]['Status'] if invocations else 'Pending'
+            status = command_status(receipt, node, command)
             states[node] = status
             if status == 'Success' and receipt['phase'] != 'install':
                 output = aws(receipt['region'], 'ssm', 'get-command-invocation',
@@ -256,13 +270,16 @@ def collect(directory, receipt, wait=False, timeout=7200):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['submit', 'collect', 'start'])
+    parser.add_argument('action', choices=['submit', 'collect', 'start', 'retry-failed'])
     parser.add_argument('--run-dir', type=Path, required=True)
     parser.add_argument('--instance', action='append', default=[])
     parser.add_argument('--region', default='ap-northeast-1')
     parser.add_argument('--wait', action='store_true')
     parser.add_argument('--request-queue')
+    parser.add_argument('--exclude', help='Leave a verified spare disabled when starting the batch')
     args = parser.parse_args()
+    if args.exclude and args.action != 'start':
+        parser.error('--exclude is only for start')
     if args.request_queue is not None and args.action != 'start':
         parser.error('--request-queue is only for start')
     check_request_queue(args.request_queue)
@@ -274,6 +291,8 @@ def main():
     receipt = json.loads((args.run_dir / 'receipt.json').read_text())
     if aws(receipt['region'], 'sts', 'get-caller-identity')['Account'] != receipt['account']:
         raise ValueError('AWS account differs from receipt')
+    if args.action == 'retry-failed':
+        retry_failed_smoke(args.run_dir, receipt)
     if args.action == 'start':
         if receipt['phase'] != 'smoke':
             raise ValueError('start has already been submitted; use collect')
@@ -281,6 +300,10 @@ def main():
             raise ValueError('smoke has not finished')
         report = json.loads((args.run_dir / 'report.json').read_text())
         save(args.run_dir / 'smoke-receipt.json', receipt)
+        if args.exclude:
+            if args.exclude not in receipt['instances'] or len(receipt['instances']) == 1:
+                raise ValueError('expected a spare in a multi-host verification')
+            receipt['instances'] = [node for node in receipt['instances'] if node != args.exclude]
         receipt.update(phase='start', commands={})
         if args.request_queue is not None:
             receipt['requestQueue'] = args.request_queue

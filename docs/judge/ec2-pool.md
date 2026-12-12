@@ -15,6 +15,10 @@ EC2の台は`infra/judge/ec2.tf`で作る。
 | `judge-dev-judge-primary` | **primary**：常時稼働する | 起動 |
 | `judge-dev-judge-burst-1`〜`-4` | **burst**：コンテストと採点待ちの滞留時に起動する | 停止 |
 
+[配布用に予備機を加える構成](deployment-checks.md#予備機を使って5台を並行で検証する)では、
+`judge-dev-judge-primary` と `judge-dev-judge-spare` が交代で常時稼働する。
+現在の役割は `JudgeRole` タグで確認する。`spare` はコンテストの台数に含めない。
+
 台の数は`burst_worker_count`（0〜6）で変える。
 増やす手順は[台を増やす](#台を増やす)にある。
 インスタンスIDは`terraform -chdir=infra/judge output -json pool_hosts`で確認できる。
@@ -126,13 +130,13 @@ APIはこれを読んで、`/capacity`の返事を作る。
 EC2の台へ配布するときは、`judge/rollout.example.json`を元に次の値を設定する。
 
 - `pool`：`JudgePool`タグの値（`judge-dev`）。
-- `nodes`：`pool_hosts`の全インスタンスID。停止中の台も含める。
+- `nodes`：`pool_hosts`のインスタンスID。停止中のburstも含める。予備機を含めるのは`parallel_pool`を有効にした配布だけ。
 - `worker_alarms`：`judge-dev-judge-primary`などの台ごとのアラーム名。
 - `retire_nodes`：切り替え時だけ、退役させるLightsailのSSM ID（`mi-`形式）を指定する。
 
 `pool`を指定すると、`rollout.py`は`prepare`、`run`、`finish`の最初に次を行う。
 
-1. `JudgePool`タグの付いた全インスタンスと`nodes`が一致することを確かめる。一致しなければ中断する。
+1. `JudgePool`タグの付いた全インスタンス（通常配布では停止中の予備機を除く）と`nodes`が一致することを確かめる。一致しなければ中断する。
 2. 全台の`JudgeMaintenanceHoldUntil`を現在+4時間にし、停止中の台を起動して、`running`とSSMのOnlineを待つ。
 
 `finish`では健全性を確かめた後に`JudgeInstalledDigest`を付け、完了時に`JudgeMaintenanceHoldUntil`を現在+15分に縮める。
@@ -212,7 +216,7 @@ terraform -chdir=infra/judge output -json pool_hosts
 
 primaryで、SSMの接続、IPv6のIMDSとインスタンスロール、時刻同期、APTを確かめる。
 SSMがOnlineになれば、エージェントはIMDSからインスタンスロールの認証情報を取得できている。
-`JUDGE_PRIMARY`には`pool_hosts`の`judge-dev-judge-primary`のIDを入れる。
+`JUDGE_PRIMARY`には`pool_hosts`で`role`が`primary`の台のIDを入れる。
 
 ```sh
 aws ssm describe-instance-information --filters Key=tag:JudgePool,Values=judge-dev \

@@ -64,3 +64,4 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0053](0053-lower-limit-floors.md) | Accepted（2026-12-08に配布） | 時間制限を5 msから、メモリ制限を1 MiBから選べるようにする |
 | [0054](0054-ignore-case.md) | Accepted | 通常判定と誤差ジャッジで英字の大文字と小文字を区別するか選べるようにする |
 | [0055](0055-move-judge-code-to-new-runtime-versions.md) | Accepted | 言語の版を上げるときに問題のコードを新しい版へ移す |
+| [0056](0056-rotate-judge-primary.md) | Accepted | 配布の予備機を加えて5台を並行で検証する |

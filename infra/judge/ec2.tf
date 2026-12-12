@@ -3,7 +3,8 @@
 # The pool has its own IPv6-only VPC; it has no route to the application VPC or database.
 locals {
   pool_hosts = merge(
-    { "${local.name}-judge-primary" = { role = "primary", index = 0 } },
+    { "${local.name}-judge-primary" = { role = var.spare_is_primary ? "spare" : "primary", index = 0 } },
+    var.deployment_spare ? { "${local.name}-judge-spare" = { role = var.spare_is_primary ? "primary" : "spare", index = 5 } } : {},
     { for i in range(var.burst_worker_count) : "${local.name}-judge-burst-${i + 1}" => { role = "burst", index = i + 1 } },
   )
   # The deploy-access role must not modify these resources; see infra/deploy-access.
@@ -11,7 +12,8 @@ locals {
   pool_environment = { for name, host in local.pool_hosts : name => join("\n", [
     "AWS_DEFAULT_REGION=${var.aws_region}",
     "AWS_EC2_METADATA_SERVICE_ENDPOINT_MODE=IPv6",
-    "JUDGE_POOL_ROLE=${host.role}",
+    # Both hosts in the rotation run as primary. The parked host has its service disabled.
+    "JUDGE_POOL_ROLE=${host.role == "burst" ? "burst" : "primary"}",
     "JUDGE_JOB_BUCKET=${aws_s3_bucket.jobs.id}",
     "JUDGE_TEST_DATA_BUCKET=${var.test_data_bucket == null ? "" : var.test_data_bucket.id}",
     "JUDGE_REQUEST_QUEUE_URL=${local.request_queue_urls[var.request_lane]}",

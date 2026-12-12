@@ -183,6 +183,18 @@ func TestPlanCapacity(t *testing.T) {
 	}
 }
 
+// @ADR-0056
+func TestSpareIsNeverCountedOrStarted(t *testing.T) {
+	hosts := []host{{Role: "primary", State: "running", Digest: poolDigest}, {Role: "spare", State: "running", Digest: poolDigest}}
+	if poolSize(hosts) != 1 || judgingHosts(hosts, poolDigest) != 1 {
+		t.Fatal("spare counted as serving")
+	}
+	hosts[1].State = "stopped"
+	if p := planCapacity(demand{Queued: 100}, hosts, poolDigest); len(p.Starts) != 0 {
+		t.Fatal(p)
+	}
+}
+
 func TestJudgingHostsCountsRunningHostsOfTheDigest(t *testing.T) {
 	hosts := poolHosts(host{State: "running"}, host{State: "running", Digest: "sha256:old"}, host{State: "pending"},
 		host{State: "stopped"}, host{State: "running", Digest: ""}, host{State: "stopping"})

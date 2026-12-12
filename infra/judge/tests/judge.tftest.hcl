@@ -403,3 +403,24 @@ run "reject_missing_runtimes" {
   variables { enabled_runtimes = [] }
   expect_failures = [var.enabled_runtimes]
 }
+
+# @ADR-0056
+run "rotate_primary" {
+  command = plan
+  variables {
+    burst_worker_count = 4
+    deployment_spare   = true
+    spare_is_primary   = true
+  }
+  assert {
+    condition = (
+      length(aws_instance.pool) == 6 &&
+      aws_instance.pool["judge-dev-judge-primary"].tags.JudgeRole == "spare" &&
+      aws_instance.pool["judge-dev-judge-spare"].tags.JudgeRole == "primary" &&
+      aws_cloudwatch_metric_alarm.worker["judge-dev-judge-primary"].treat_missing_data == "notBreaching" &&
+      aws_cloudwatch_metric_alarm.worker["judge-dev-judge-spare"].treat_missing_data == "breaching" &&
+      strcontains(output.pool_worker_environments["judge-dev-judge-spare"], "JUDGE_POOL_ROLE=primary")
+    )
+    error_message = "Only the active primary must alarm when stopped."
+  }
+}

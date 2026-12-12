@@ -27,6 +27,26 @@ variable "worker_count" {
     error_message = "worker_count must be an integer from 0 to 6."
   }
 }
+variable "deployment_spare" {
+  description = "Keep a sixth host for rolling deployments. Only the current primary stays online between deployments."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.deployment_spare || var.burst_worker_count == 4
+    error_message = "A deployment spare requires four burst workers."
+  }
+}
+
+variable "spare_is_primary" {
+  description = "Managed by rollout.py after a successful rotation."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.spare_is_primary || var.deployment_spare
+    error_message = "The spare cannot be primary without deployment_spare."
+  }
+}
+
 variable "burst_worker_count" {
   description = "Normally stopped EC2 hosts that the bridge starts for contests, besides the always-on primary."
   type        = number
