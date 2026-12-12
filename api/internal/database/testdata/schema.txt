@@ -355,7 +355,7 @@ judge_pool_status judge_pool_status_judging_hosts_check CHECK ((judging_hosts >=
 judge_pool_status judge_pool_status_pkey PRIMARY KEY (singleton)
 judge_pool_status judge_pool_status_singleton_check CHECK (singleton)
 notifications notifications_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
-notifications notifications_kind_check CHECK ((kind = ANY (ARRAY['favorite'::text, 'first_accept'::text, 'tester'::text, 'user_editorial'::text, 'contest_setter'::text, 'clarification_question'::text, 'clarification_answer'::text, 'clarification_published'::text, 'contest_results'::text, 'rejudge'::text])))
+notifications notifications_kind_check CHECK ((kind = ANY (ARRAY['favorite'::text, 'first_accept'::text, 'tester'::text, 'user_editorial'::text, 'contest_setter'::text, 'clarification_question'::text, 'clarification_answer'::text, 'clarification_published'::text, 'contest_results'::text, 'rejudge'::text, 'runtime_replacement'::text])))
 notifications notifications_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES user_profiles(owner_id) ON DELETE CASCADE
 notifications notifications_pkey PRIMARY KEY (id)
 notifications notifications_post_id_fkey FOREIGN KEY (post_id) REFERENCES blog_posts(id) ON DELETE CASCADE
@@ -746,6 +746,46 @@ BEGIN
         NEW.scheduled_version := NULL;
     END IF;
     RETURN NEW;
+END
+$function$
+CREATE OR REPLACE FUNCTION replace_judge_code_runtime(draft jsonb, old_runtime text, new_runtime text)
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE STRICT
+AS $function$
+    WITH RECURSIVE paths(i, path) AS (VALUES
+        (1, '{checker,runtime}'::text[]), (2, '{interactor,runtime}'), (3, '{runTwice,runtime}'),
+        (4, '{scoring,aggregator,runtime}'), (5, '{generators,validation,runtime}'),
+        (6, '{generators,input,runtime}'), (7, '{generators,output,runtime}')
+    ), changed(i, body) AS (
+        SELECT 0, draft
+        UNION ALL
+        SELECT p.i, CASE WHEN old_runtime <> '' AND new_runtime <> '' AND body #>> p.path = old_runtime
+            THEN jsonb_set(body, p.path, to_jsonb(new_runtime), false) ELSE body END
+        FROM changed c JOIN paths p ON p.i = c.i + 1
+    )
+    SELECT body FROM changed ORDER BY i DESC LIMIT 1
+$function$
+CREATE OR REPLACE FUNCTION replace_judge_code_runtimes(old_runtime text, new_runtime text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ STRICT
+AS $function$
+DECLARE problems bigint;
+        contests_changed bigint;
+BEGIN
+    UPDATE problem_drafts SET
+        draft = replace_judge_code_runtime(draft,old_runtime,new_runtime),
+        published_draft = replace_judge_code_runtime(published_draft,old_runtime,new_runtime),
+        scheduled_draft = replace_judge_code_runtime(scheduled_draft,old_runtime,new_runtime)
+    WHERE draft IS DISTINCT FROM replace_judge_code_runtime(draft,old_runtime,new_runtime)
+       OR published_draft IS DISTINCT FROM replace_judge_code_runtime(published_draft,old_runtime,new_runtime)
+       OR scheduled_draft IS DISTINCT FROM replace_judge_code_runtime(scheduled_draft,old_runtime,new_runtime);
+    GET DIAGNOSTICS problems = ROW_COUNT;
+    UPDATE contest_problems SET draft = replace_judge_code_runtime(draft,old_runtime,new_runtime)
+    WHERE draft IS DISTINCT FROM replace_judge_code_runtime(draft,old_runtime,new_runtime);
+    GET DIAGNOSTICS contests_changed = ROW_COUNT;
+    RETURN problems + contests_changed;
 END
 $function$
 CREATE OR REPLACE FUNCTION submission_cpu_time_ms(result jsonb)

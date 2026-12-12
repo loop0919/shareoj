@@ -306,4 +306,36 @@ func TestPrivateProblemsPostgres(t *testing.T) {
 	request("PUT", "/my/problems/"+id, alice, input(3), 400)
 	request("DELETE", "/my/problems/"+id+"?version=3", alice, nil, 204)
 	request("GET", "/my/problems/"+id, alice, nil, 404)
+	t.Run("saved runtime replacements", func(t *testing.T) {
+		for _, enabled := range []string{"cpp23-gcc", "none"} {
+			handler := newHandler(AuthConfig{}, handlerDependencies{Store: store, JudgeImage: "sha256:" + strings.Repeat("a", 64), JudgeRuntime: "cpp17-isolate", JudgeEnabledRuntimes: enabled, Verifier: newCognitoVerifier(f.server.URL, "client")})
+			target := "/my/problems/" + newSubmissionID()
+			body := `{"version":0,"draft":{"title":"p","markdown":"m","timeLimitMs":"2000","memoryLimitMb":"512","checker":{"runtime":"cpp17","source":"a"},"generators":{"input":{"runtime":"cpp17","source":"b"}}}}`
+			for _, method := range []string{"PUT", "GET"} {
+				req := httptest.NewRequest(method, target, strings.NewReader(body))
+				req.Header.Set("Authorization", "Bearer "+alice)
+				req.Header.Set("Content-Type", "application/json")
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+				var result problems.Problem
+				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				want := "cpp23-gcc"
+				if enabled == "none" {
+					want = "cpp17"
+				}
+				if result.Draft.Checker.Runtime != want || result.Draft.Generators.Input.Runtime != want {
+					t.Fatal(w.Body.String())
+				}
+				if enabled != "none" && method == "PUT" {
+					if len(result.ReplacedRuntimes) != 2 || result.ReplacedRuntimes[0].Code != "checker" || result.ReplacedRuntimes[1].Code != "input" {
+						t.Fatal(result.ReplacedRuntimes)
+					}
+				} else if result.ReplacedRuntimes != nil {
+					t.Fatal(result.ReplacedRuntimes)
+				}
+			}
+		}
+	})
 }

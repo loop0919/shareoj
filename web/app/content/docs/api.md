@@ -36,7 +36,7 @@ curl https://api.share-oj.net/problems
 | `/posts` | 公開記事の一覧 |
 | `/users/{handle}` | 公開プロフィール |
 | `/users?handles=a,b` | 複数ユーザーのアイコン（最大20件） |
-| `/runtimes` | 提出に使える言語 |
+| `/runtimes` | 提出に使える言語（`items`）と、旧IDから現在使えるIDへの対応表（`replacements`） |
 | `/stats` | 公開中の問題の数と提出の数（最大5分前の値） |
 
 チーム戦の順位表には、チームの行と個人参加の行が並びます。

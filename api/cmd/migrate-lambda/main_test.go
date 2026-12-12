@@ -75,3 +75,33 @@ func TestUnknownReportDoesNothing(t *testing.T) {
 		t.Fatalf("migrations %d, reports %v", r.migrations, r.reports)
 	}
 }
+
+// @ADR-0055
+func TestRuntimeMaintenanceOperations(t *testing.T) {
+	var r recorder
+	ops := r.operations()
+	ops.judgeCodeSources = func(_ context.Context, ids []string) ([]database.JudgeCodeSource, error) {
+		if !reflect.DeepEqual(ids, []string{"cpp17"}) {
+			t.Fatal(ids)
+		}
+		return []database.JudgeCodeSource{}, nil
+	}
+	ops.notifyRuntimeReplacement = func(_ context.Context, actor string, ids []string) (int, error) {
+		if actor != "operator" || !reflect.DeepEqual(ids, []string{"p"}) {
+			t.Fatal(actor, ids)
+		}
+		return 1, nil
+	}
+	for payload, want := range map[string]string{
+		`{"report":"judge-code-sources","runtimes":["cpp17"]}`:                           `{"judgeCodeSources":[]}`,
+		`{"operation":"notify-runtime-replacement","actor":"operator","problems":["p"]}`: `{"notified":1}`,
+	} {
+		out, err := handle(context.Background(), decode(t, payload), ops)
+		if err != nil || encode(t, out) != want {
+			t.Fatal(out, err)
+		}
+	}
+	if _, err := handle(context.Background(), request{Operation: "notify-runtime-replacement", Report: "judge-code-runtimes"}, ops); err == nil || r.migrations != 0 || len(r.reports) > 0 {
+		t.Fatal(r, err)
+	}
+}

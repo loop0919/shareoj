@@ -26,18 +26,26 @@ var version = "dev"
 
 var problemID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`)
 
+type runtimeReplacement struct {
+	Code string `json:"code"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 type state struct {
-	API     string `json:"api"`
-	ID      string `json:"id"`
-	Version int64  `json:"version"`
+	ReplacedRuntimes []runtimeReplacement `json:"-"`
+	API              string               `json:"api"`
+	ID               string               `json:"id"`
+	Version          int64                `json:"version"`
 	// Images maps the SHA-256 of an uploaded local image to its URL, so push sends each image once.
 	Images map[string]string `json:"images,omitempty"`
 }
 
 type problem struct {
-	ID      string `json:"id"`
-	Version int64  `json:"version"`
-	Draft   draft  `json:"draft"`
+	ReplacedRuntimes []runtimeReplacement `json:"replacedRuntimes,omitempty"`
+	ID               string               `json:"id"`
+	Version          int64                `json:"version"`
+	Draft            draft                `json:"draft"`
 }
 
 func push(ctx context.Context, directory string, c *apiClient, expected int64) (state, error) {
@@ -169,6 +177,7 @@ func push(ctx context.Context, directory string, c *apiClient, expected int64) (
 		return s, errors.New("unexpected save response; check the remote draft before retrying")
 	}
 	s.Version = result.Version
+	s.ReplacedRuntimes = result.ReplacedRuntimes
 	if err := atomicJSON(statePath, s); err != nil {
 		return s, fmt.Errorf("remote save succeeded at version %d, but local state could not be saved: %w", s.Version, err)
 	}
@@ -564,6 +573,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 				return err
 			}
 			fmt.Fprintf(out, "Saved draft %s (version %d)\n", saved.ID, saved.Version)
+			for _, change := range saved.ReplacedRuntimes {
+				_, _ = fmt.Fprintf(out, "note: %s runtime %s was saved as %s\n", change.Code, change.From, change.To)
+			}
 		}
 	}
 	return nil

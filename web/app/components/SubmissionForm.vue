@@ -2,7 +2,7 @@
 import type { Submission } from '../../shared/types/submission'
 import { shortId } from '~~/shared/utils/short-id'
 import type { ErrorCode } from '~/utils/api-error'
-import { usableRuntimes } from '~/utils/judge-catalog'
+import { restoredRuntime, usableRuntimes } from '~/utils/judge-catalog'
 import { hasSource, sourceLimit, sourceRefusal } from '~/utils/has-source'
 import { watchSubmission } from '~/utils/submission-watch'
 
@@ -19,7 +19,12 @@ const runtimeStorageKey = 'openoj.submission-runtime'
 onMounted(() => {
   try {
     const saved = localStorage.getItem(runtimeStorageKey)
-    if (saved !== null && (saved === '' || available.value.some(item => item.id === saved))) runtime.value = saved
+    if (saved === null) return
+    const selected = restoredRuntime(saved, catalog.value?.replacements)
+    if (selected === '' || available.value.some(item => item.id === selected)) {
+      runtime.value = selected
+      if (selected !== saved) rememberRuntime()
+    }
   } catch { /* Storage may be disabled by the browser. */ }
 })
 function rememberRuntime() {
@@ -27,7 +32,13 @@ function rememberRuntime() {
   catch { /* Keep language selection usable without storage. */ }
 }
 watch(available, items => {
-  if (runtime.value && !items.some(item => item.id === runtime.value)) runtime.value = items[0]?.id ?? ''
+  if (runtime.value && !items.some(item => item.id === runtime.value)) {
+    const selected = restoredRuntime(runtime.value, catalog.value?.replacements)
+    if (items.some(item => item.id === selected)) {
+      runtime.value = selected
+      rememberRuntime()
+    } else runtime.value = items[0]?.id ?? ''
+  }
 }, { immediate: true })
 const sending = ref(false)
 // 'sample-submit' runs the sample validation and submits only when every sample passes.

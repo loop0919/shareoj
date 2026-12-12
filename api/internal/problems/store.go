@@ -144,7 +144,8 @@ type TestFile struct {
 }
 
 type Problem struct {
-	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+	ReplacedRuntimes []RuntimeReplacement `json:"replacedRuntimes,omitempty"`
+	ScheduledAt      *time.Time           `json:"scheduledAt,omitempty"`
 	// The author also receives the problem's destinations and why it cannot go there.
 	Readiness          *Readiness `json:"readiness,omitempty"`
 	FeaturedPreference string     `json:"featuredPreference,omitempty"`

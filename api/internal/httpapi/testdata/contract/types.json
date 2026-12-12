@@ -1766,6 +1766,12 @@
         "readiness": {
           "$ref": "#/components/problems.Readiness"
         },
+        "replacedRuntimes": {
+          "items": {
+            "$ref": "#/components/problems.RuntimeReplacement"
+          },
+          "type": "array"
+        },
         "scheduledAt": {
           "format": "date-time",
           "type": "string"
@@ -1977,6 +1983,25 @@
         "publish",
         "contest",
         "featured"
+      ],
+      "type": "object"
+    },
+    "problems.RuntimeReplacement": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "from",
+        "to"
       ],
       "type": "object"
     },

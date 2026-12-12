@@ -1,6 +1,9 @@
 package submissions
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 type Runtime struct {
 	ID       string `json:"id"`
@@ -62,6 +65,37 @@ var Runtimes = []Runtime{
 // submissions keep a label and a whole language (LanguageRuntimeIDs) still keeps them, but a list's 言語 select does
 // not offer them one by one.
 var retiredRuntimes = map[string]bool{"cpp17": true, "java24": true}
+
+// See docs/judge/runtime-version-bump.md. Only translate IDs at admission, never in historical results.
+var runtimeReplacements = map[string]string{"cpp17": "cpp23-gcc"}
+
+func Replacement(id string, available []string) (string, bool) {
+	if slices.Contains(available, id) {
+		return "", false
+	}
+	for range len(runtimeReplacements) {
+		next, ok := runtimeReplacements[id]
+		if !ok {
+			break
+		}
+		if slices.Contains(available, next) {
+			return next, true
+		}
+		id = next
+	}
+	return "", false
+}
+
+func (p Config) Replacements() map[string]string {
+	result := map[string]string{}
+	available := p.RuntimeIDs()
+	for id := range runtimeReplacements {
+		if next, ok := Replacement(id, available); ok {
+			result[id] = next
+		}
+	}
+	return result
+}
 
 // Languages lists the languages a submission list can be narrowed to, in catalogue order, each with its runtimes
 // that are not retired. A language whose runtimes are all retired is left out.

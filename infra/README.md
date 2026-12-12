@@ -215,8 +215,9 @@ aws lambda invoke --function-name "$JUDGE_MIGRATION_FUNCTION" \
 jq '.judgeCodeRuntimes | group_by(.runtime) | map({runtime: .[0].runtime, problems: (map(.problemId) | unique | length)})' /tmp/judge-code-runtimes.json
 ```
 
-各要素は`runtime`、`problemId`、`copy`（`draft`、`published`、`scheduled`）、`code`（`checker`、`interactor`、`runTwice`、`aggregator`、`validation`、`input`、`output`）を持つ。
-結果には問題のIDが含まれるので、リポジトリに保存しない。
+各要素は`runtime`、`problemId`、`copy`（`draft`、`published`、`scheduled`、`contest`）、コンテスト用の写しだけにある`contestId`、`code`（`checker`、`interactor`、`runTwice`、`aggregator`、`validation`、`input`、`output`）を持つ。
+結果と非公開のソースは `.local/runtime-bump/` に置き、コミットしない。
+ソースの取得（`judge-code-sources`）と問題の管理者への通知（`notify-runtime-replacement`）には[言語の版上げの手順](../docs/judge/runtime-version-bump.md)のコマンドを使う。
 
 ## フロントエンドのデプロイ
 

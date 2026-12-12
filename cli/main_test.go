@@ -673,3 +673,28 @@ func TestInitUsesProblemTemplate(t *testing.T) {
 		}
 	}
 }
+
+// @ADR-0055
+func TestPushReportsReplacedRuntimes(t *testing.T) {
+	dir := example(t)
+	t.Setenv("SHAREOJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("SHAREOJ_ACCESS_TOKEN", "author")
+	config := strings.ReplaceAll(template, "cpp23-gcc", "cpp17")
+	write(t, filepath.Join(dir, "problem.toml"), config)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != "PUT" {
+			w.WriteHeader(404)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"id":%q,"version":1,"replacedRuntimes":[{"code":"input","from":"cpp17","to":"cpp23-gcc"}]}`, strings.TrimPrefix(r.URL.Path, "/my/problems/"))
+	}))
+	defer server.Close()
+	var out strings.Builder
+	if err := run(context.Background(), []string{"push", dir, "--api", server.URL}, &out); err != nil || !strings.Contains(out.String(), "note: input runtime cpp17 was saved as cpp23-gcc") {
+		t.Fatal(err, out.String())
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "problem.toml")); err != nil || string(b) != config {
+		t.Fatal(err)
+	}
+}

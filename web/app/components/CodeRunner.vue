@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { codeRunInputLimit, type CodeRun } from '~~/shared/types/code-run'
 import type { ErrorCode } from '~/utils/api-error'
-import { usableRuntimes } from '~/utils/judge-catalog'
+import { restoredRuntime, usableRuntimes } from '~/utils/judge-catalog'
 import { hasSource, sourceLimit, sourceRefusal } from '~/utils/has-source'
 import { executionTime, memoryUsage } from '~/utils/submission-usage'
 
@@ -25,9 +25,11 @@ onMounted(() => {
     if (typeof draft?.source === 'string') source.value = draft.source
     if (typeof draft?.stdin === 'string') stdin.value = draft.stdin
     const draftRuntime = typeof draft?.runtime === 'string' ? draft.runtime : ''
-    savedRuntime = draftRuntime
-    const usable = [draftRuntime, localStorage.getItem(submissionRuntimeKey) ?? ''].find(id => id && available.value.some(item => item.id === id))
+    savedRuntime = restoredRuntime(draftRuntime, catalog.value?.replacements)
+    const fallback = restoredRuntime(localStorage.getItem(submissionRuntimeKey) ?? '', catalog.value?.replacements)
+    const usable = [savedRuntime, fallback].find(id => id && available.value.some(item => item.id === id))
     if (usable) { runtime.value = usable; savedRuntime = usable }
+    if (usable && draftRuntime && usable !== draftRuntime) saveDraft()
   } catch { /* Storage may be disabled by the browser, or hold a broken draft. */ }
   restored = true
   // The layout resolves the account after hydration, so wait for it before reading the last run.
@@ -37,14 +39,15 @@ onMounted(() => {
     void restoreLatest()
   }, { immediate: true })
 })
-watch([runtime, source, stdin], () => {
-  if (!restored) return
+function saveDraft() {
   if (runtime.value) savedRuntime = runtime.value
   try { localStorage.setItem(draftKey, JSON.stringify({ runtime: savedRuntime, source: source.value, stdin: stdin.value })) }
   catch { /* Keep running usable without storage. */ }
-})
+}
+watch([runtime, source, stdin], () => { if (restored) saveDraft() })
 watch(available, items => {
   if (items.some(item => item.id === runtime.value)) return
+  savedRuntime = restoredRuntime(savedRuntime, catalog.value?.replacements)
   // Coming back from maintenance, return to the saved language before falling back to the first one.
   if (runtime.value || items.length) runtime.value = items.find(item => item.id === savedRuntime)?.id ?? items[0]?.id ?? ''
 }, { immediate: true })

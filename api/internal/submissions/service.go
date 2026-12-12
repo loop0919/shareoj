@@ -115,6 +115,9 @@ func (s Service) storedRuntime(id string) string {
 			return available.ID + suffix
 		}
 	}
+	if next, ok := Replacement(strings.TrimSuffix(id, suffix), s.RuntimeIDs()); ok {
+		return next + suffix
+	}
 	return ""
 }
 

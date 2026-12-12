@@ -5,7 +5,7 @@ import { shortId } from '../utils/short-id'
 const problemNotification = z.object({
   id: z.string().uuid(), problemId: z.string().uuid(), contestId: z.string().uuid().optional(), problemIndex: z.number().int().nonnegative().optional(),
   title: z.string(), actor: z.string(),
-  kind: z.enum(['favorite', 'first_accept', 'tester', 'user_editorial', 'rejudge']), createdAt: z.string(),
+  kind: z.enum(['favorite', 'first_accept', 'tester', 'user_editorial', 'rejudge', 'runtime_replacement']), createdAt: z.string(),
 })
 // A co-setter joining names the contest or, before publication, its draft; the two share the id (ADR 0022).
 // Questions, answers and published results name the contest only.
@@ -18,11 +18,13 @@ export type Notification = z.infer<typeof notificationsSchema>['notifications'][
 
 export const notificationMessages = { favorite: 'がお気に入りに追加しました', first_accept: 'が初めて正解しました', tester: 'がテスターに参加しました', user_editorial: 'がユーザー解説を書きました', contest_setter: 'が共同作成者に加わりました',
   clarification_question: 'が質問しました', clarification_answer: 'が質問に回答しました', clarification_published: 'が質問・回答を全体公開しました', contest_results: 'が結果を公開しました',
+  runtime_replacement: 'が言語の版を上げました。この問題に、新しい版でコンパイルできないコードがあります',
   rejudge: 'がリジャッジしました' }
 export const notificationTitle = (item: Notification) => item.title.trim() || ('problemId' in item ? '無題の問題' : '無題のコンテスト')
 // A user editorial opens the editorial tab, where the new post is listed. A new co-setter opens the contest's
 // management, where the owner can remove someone who joined through a leaked link.
 export function notificationLink(item: Notification) {
+  if (item.kind === 'runtime_replacement') return `/problems/new?problem=${item.problemId}`
   if (item.kind === 'rejudge') {
     if (item.contestId && item.problemIndex !== undefined) return contestSubmissionsPath(item.contestId, 'my-submissions', item.problemIndex)
     return `/problems/${shortId(item.problemId)}?view=my-submissions`

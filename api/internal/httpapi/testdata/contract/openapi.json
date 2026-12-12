@@ -1657,9 +1657,17 @@
           },
           "maintenance": {
             "type": "boolean"
+          },
+          "replacements": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "廃止した処理系のIDと、今利用できる移行先のID。",
+            "type": "object"
           }
         },
         "required": [
+          "replacements",
           "items",
           "maintenance",
           "languages"

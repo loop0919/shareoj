@@ -131,3 +131,38 @@ func TestLanguagesGroupRuntimes(t *testing.T) {
 		t.Fatalf("rust: %v", rust)
 	}
 }
+
+// @ADR-0055
+func TestReplacementFollowsChainToAvailableRuntime(t *testing.T) {
+	old := runtimeReplacements
+	defer func() { runtimeReplacements = old }()
+	runtimeReplacements = map[string]string{"a": "b", "b": "c", "c": "a"}
+	for _, tc := range []struct {
+		available []string
+		want      string
+	}{
+		{[]string{"c"}, "c"}, {[]string{"b", "c"}, "b"}, {[]string{"a", "c"}, ""}, {nil, ""}, {[]string{"z"}, ""},
+	} {
+		if got, ok := Replacement("a", tc.available); got != tc.want || ok != (tc.want != "") {
+			t.Fatal(tc, got, ok)
+		}
+	}
+}
+
+// @ADR-0055
+func TestStoredRuntimeReadsRetiredCPP17AsCPP23(t *testing.T) {
+	s := Service{Config: Config{JudgeImage: "sha256:" + strings.Repeat("a", 64), JudgeRuntime: "cpp17-isolate", JudgeEnabledRuntimes: "cpp23-gcc,python314"}}
+	for id, want := range map[string]string{"cpp17": "cpp23-gcc-isolate", "cpp17-isolate": "cpp23-gcc-isolate", "cpp17-local": "", "java24": ""} {
+		if got := s.storedRuntime(id); got != want {
+			t.Errorf("%s: got %s", id, got)
+		}
+	}
+	s.JudgeEnabledRuntimes = "cpp17,cpp23-gcc"
+	if got := s.storedRuntime("cpp17"); got != "cpp17-isolate" {
+		t.Fatal(got)
+	}
+	s.JudgeEnabledRuntimes = "none"
+	if got := s.Replacements(); got == nil || len(got) > 0 {
+		t.Fatal(got)
+	}
+}

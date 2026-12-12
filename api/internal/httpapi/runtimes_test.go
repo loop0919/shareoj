@@ -9,7 +9,8 @@ import (
 	"judge/api/internal/submissions"
 )
 
-func TestRetiredCPP17IsHiddenAndRejected(t *testing.T) {
+// @ADR-0055
+func TestRetiredCPP17IsHiddenAndReadAsReplacement(t *testing.T) {
 	p := submissionHandler{Service: submissions.Service{
 		Config: submissions.Config{
 			JudgeImage: "sha256:" + strings.Repeat("a", 64), JudgeRuntime: "cpp17-isolate",
@@ -26,7 +27,13 @@ func TestRetiredCPP17IsHiddenAndRejected(t *testing.T) {
 			t.Fatalf("unpublished runtime: %+v", runtime)
 		}
 	}
-	for _, runtime := range []string{"cpp17", "cpp17-isolate", "cpp17-local"} {
+	rec := httptest.NewRecorder()
+	p.runtimes(rec, httptest.NewRequest("GET", "/runtimes", nil))
+	var catalogResult runtimesResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &catalogResult); err != nil || catalogResult.Replacements["cpp17"] != "cpp23-gcc" {
+		t.Fatal(rec.Body.String())
+	}
+	for _, runtime := range []string{"java24", "cpp17-local"} {
 		r := httptest.NewRequest("POST", "/my/submissions", strings.NewReader(`{"problemId":"11111111-1111-4111-8111-111111111111","runtime":"`+runtime+`","source":"int main(){}"}`))
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

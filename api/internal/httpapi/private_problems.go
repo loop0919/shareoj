@@ -66,6 +66,7 @@ func (p problemHandler) problem(w http.ResponseWriter, r *http.Request, owner st
 		return
 	}
 	var result problems.Problem
+	var changes []problems.RuntimeReplacement
 	var err error
 	switch r.Method {
 	case http.MethodGet:
@@ -78,6 +79,8 @@ func (p problemHandler) problem(w http.ResponseWriter, r *http.Request, owner st
 		if !readJSONBody(w, r, &input, 3<<20) {
 			return
 		}
+		available := p.Judging.RuntimeIDs()
+		changes = problems.ReplaceRuntimes(&input.Draft.Draft, func(id string) (string, bool) { return submissions.Replacement(id, available) })
 		if input.Version < 0 || input.Version > 9007199254740990 || !problems.ValidDraft(input.Draft.Draft, submissions.RuntimeIDs()) {
 			authError(w, 400, "invalid_draft")
 			return
@@ -124,6 +127,7 @@ func (p problemHandler) problem(w http.ResponseWriter, r *http.Request, owner st
 		problemError(w, err)
 		return
 	}
+	result.ReplacedRuntimes = changes
 	writeAuthJSON(w, 200, result)
 }
 

@@ -13,6 +13,7 @@ import (
 	"judge/api/internal/submissions"
 )
 
+// @ADR-0055
 func TestLocalDockerQueue(t *testing.T) {
 	ctx := context.Background()
 	db := migratedDB(t)
@@ -46,17 +47,21 @@ func TestLocalDockerQueue(t *testing.T) {
 		}
 		return svc.Create(ctx, "alice", fmt.Sprintf("%08d-3333-4333-8333-333333333333", next), submissions.CreateInput{ProblemID: pid, Runtime: runtime, Source: source, Generation: generation})
 	}
-	for _, runtime := range []string{"cpp17", "cpp17-local", "cpp23-gcc-isolate", "python314-isolate", "java24"} {
+	for _, runtime := range []string{"cpp17-isolate", "java24-local", "cpp23-gcc-isolate", "python314-isolate", "java24"} {
 		if _, err := create(runtime, "source", nil); !errors.Is(err, submissions.ErrInvalid) {
 			t.Fatal(runtime, err)
 		}
 	}
-	for _, runtime := range []string{"cpp23-gcc", "python314"} {
+	for _, requested := range []string{"cpp23-gcc", "python314", "cpp17", "cpp17-local"} {
+		runtime := requested
+		if requested == "cpp17" || requested == "cpp17-local" {
+			runtime = "cpp23-gcc"
+		}
 		source := "print(sum(map(int,input().split())))"
 		if runtime == "cpp23-gcc" {
 			source = "#include <iostream>\nstatic_assert(__cplusplus > 202002L);\nint main(){int a,b;std::cin>>a>>b;std::cout<<a+b;}"
 		}
-		item, err := create(runtime, source, nil)
+		item, err := create(requested, source, nil)
 		if err != nil || item.Runtime != runtime+"-local" {
 			t.Fatal(item, err)
 		}

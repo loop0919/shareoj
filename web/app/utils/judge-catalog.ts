@@ -3,6 +3,10 @@ export function usableRuntimes<T>(catalog: { items?: T[], maintenance?: boolean 
   return error || catalog?.maintenance ? [] : catalog?.items ?? []
 }
 
+export function restoredRuntime(saved: string, replacements: Record<string, string> | undefined): string {
+  return replacements && Object.hasOwn(replacements, saved) ? replacements[saved]! : saved
+}
+
 // New judge code starts in C++23 (GCC) unless only others are offered; with none it keeps that name, shown as unavailable.
 export function preferredRuntime(items: { id: string }[]): string {
   return items.find(item => item.id === 'cpp23-gcc')?.id ?? items[0]?.id ?? 'cpp23-gcc'
