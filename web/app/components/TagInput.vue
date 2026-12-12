@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { maxTags, normalizeTag, tagError, tagKey, tagListSchema, type Tag } from '~~/shared/types/tag'
-import { canonicalTag, searchTags, tagUsage } from '~/utils/tag-search'
+import { maxTags, normalizeTag, tagError, tagListSchema, type Tag } from '~~/shared/types/tag'
+import { searchTags, tagUsage } from '~/utils/tag-search'
 
-// Suggests the tags already in use, so spellings converge instead of splitting into 「DP」「dp」「動的計画法」.
 const model = defineModel<string[]>({ required: true })
 const props = defineProps<{ id: string, label: string, disabled?: boolean }>()
 const root = ref<HTMLElement>()
@@ -21,19 +20,18 @@ type Option = { name: string, note: string, exact: boolean }
 const options = computed<Option[]>(() => {
   const value = normalizeTag(text.value)
   if (!value) return []
-  const taken = new Set(model.value.map(tagKey))
-  const list: Option[] = searchTags(known.value, value).filter(tag => !taken.has(tagKey(tag.name))).slice(0, 8)
+  const list: Option[] = searchTags(known.value, value).filter(tag => !model.value.includes(tag.name)).slice(0, 8)
     .map(tag => ({ name: tag.name, note: tagUsage(tag), exact: tag.exact }))
-  if (!taken.has(tagKey(value)) && !known.value.some(tag => tagKey(tag.name) === tagKey(value)) && !tagError(value)) list.push({ name: value, note: '新しいタグ', exact: false })
+  if (!model.value.includes(value) && !known.value.some(tag => tag.name === value) && !tagError(value)) list.push({ name: value, note: '新しいタグ', exact: false })
   return list
 })
 const open = computed(() => focused.value && !dismissed.value && options.value.length > 0)
-// Enter picks a tag in use that matches after folding case, width and kana; otherwise it adds the typed text.
+// A suggestion in another case requires an explicit choice.
 watch(options, list => { active.value = list[0]?.exact ? 0 : -1 })
 
 // Adding returns the next list, or nothing with a message. A split adds several tags before the parent updates the model.
 function add(list: string[], name: string) {
-  if (list.some(tag => tagKey(tag) === tagKey(name))) { message.value = `「${name}」はすでに追加されています。`; return }
+  if (list.includes(name)) { message.value = `「${name}」はすでに追加されています。`; return }
   if (list.length >= maxTags) { message.value = `タグは${maxTags}個までです。`; return }
   message.value = ''
   return [...list, name]
@@ -43,7 +41,7 @@ function commit(list: string[], raw: string) {
   if (!value) return list
   const error = tagError(value)
   if (error) { message.value = error; return }
-  return add(list, canonicalTag(known.value, value))
+  return add(list, value)
 }
 function apply(next: string[] | undefined) {
   if (!next) return

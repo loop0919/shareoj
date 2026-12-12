@@ -1,24 +1,27 @@
-import { normalizeTag, tagKey, type Tag } from '~~/shared/types/tag'
+import { normalizeTag, type Tag } from '~~/shared/types/tag'
 
-// Folds case, width, katakana and separators, so 「ﾀﾞｲｸｽﾄﾗ」「だいくすとら」 and 「segment-tree」「Segment Tree」 meet.
+// Keep letter case for Enter, while matching kana and separators as before.
 function fold(value: string) {
-  return normalizeTag(value).toLowerCase()
+  return normalizeTag(value)
     .replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60))
     .replace(/[\s\-_・.]/g, '')
 }
 
-// Lower is better: same spelling after folding, then prefix, substring, and letters in order with gaps.
+// Prefer a case-sensitive match. Other spellings are still useful suggestions.
 function score(name: string, query: string) {
   if (name === query) return 0
-  if (name.startsWith(query)) return 1
-  if (name.includes(query)) return 2
+  name = name.toLowerCase()
+  query = query.toLowerCase()
+  if (name === query) return 1
+  if (name.startsWith(query)) return 2
+  if (name.includes(query)) return 3
   let from = 0
   for (const ch of query) {
     const next = name.indexOf(ch, from)
     if (next < 0) return undefined
     from = next + ch.length
   }
-  return 3
+  return 4
 }
 
 export type TagMatch = Tag & { exact: boolean }
@@ -29,17 +32,11 @@ export function searchTags(items: Tag[], query: string): TagMatch[] {
   if (!folded) return []
   const ranked: { tag: Tag, score: number, uses: number }[] = []
   for (const tag of items) {
-    const value = score(fold(tag.name), folded)
+    const value = tag.name === query ? -1 : score(fold(tag.name), folded)
     if (value !== undefined) ranked.push({ tag, score: value, uses: tag.problemCount + tag.postCount })
   }
   return ranked.sort((a, b) => a.score - b.score || b.uses - a.uses || a.tag.name.localeCompare(b.tag.name))
-    .map(r => ({ ...r.tag, exact: r.score === 0 }))
-}
-
-// Reuses the spelling already in use when a tag differs from it only in letter case.
-export function canonicalTag(items: Tag[], value: string) {
-  const key = tagKey(value)
-  return items.find(tag => tagKey(tag.name) === key)?.name ?? normalizeTag(value)
+    .map(r => ({ ...r.tag, exact: r.score <= 0 }))
 }
 
 export function tagUsage(tag: Tag) {
