@@ -59,6 +59,11 @@ def validate_job(job, runtime):
         raise ValueError('generation mode')
     if sum(job.get(field) is not None for field in ('checker', 'interactor', 'runTwice', 'errorJudge')) > 1:
         raise ValueError('conflicting judge modes')
+    if type(job.get('ignoreCase', False)) is not bool:
+        raise ValueError('invalid ignoreCase')
+    if job.get('ignoreCase') and (job.get('generate') or job.get('validate') or
+                                  any(job.get(field) is not None for field in ('checker', 'interactor', 'runTwice'))):
+        raise ValueError('conflicting judge modes')
     if job.get('errorJudge') is not None:
         tolerance.validate(job['errorJudge'])
         if job.get('generate') or job.get('validate'):
@@ -274,7 +279,7 @@ def number(value, maximum):
     return value
 
 
-def case_result(reply, index, case, generate=False, validate=False, error_judge=None):
+def case_result(reply, index, case, generate=False, validate=False, error_judge=None, ignore_case=False):
     if reply.get('index') != index or reply.get('status') not in ('', 'RE', 'SG', 'TO'):
         raise ValueError('invalid case response')
     for key in ('oom', 'overflow'):
@@ -294,9 +299,12 @@ def case_result(reply, index, case, generate=False, validate=False, error_judge=
         if generate or validate:
             differs = False
         elif error_judge is not None:
-            differs = not tolerance.matches(output, case['output'].encode(), error_judge)
+            differs = not tolerance.matches(output, case['output'].encode(), error_judge, ignore_case=ignore_case)
         else:
-            differs = re.findall(rb'[^ \t\n\r\v\f]+', output) != re.findall(rb'[^ \t\n\r\v\f]+', case['output'].encode())
+            expected = case['output'].encode()
+            if ignore_case:
+                output, expected = output.lower(), expected.lower()
+            differs = output.split() != expected.split()
         if differs:
             verdict = 'WA'
         else:
@@ -386,6 +394,8 @@ def judge(job, runtime, load_file=None, progress=None, save_output=None):
     generated_bytes = job.get('generationBaseBytes', 0)
     # A worker without run-twice judges such a job as a plain one, so the bridge stores an unmarked result as JE (ADR 0036).
     marker = dict(runTwice=True) if job.get('runTwice') else dict(errorJudge=True) if job.get('errorJudge') is not None else {}
+    if job.get('ignoreCase'):
+        marker['ignoreCase'] = True
     result = dict(verdict='AC', passed=0, total=len(job['cases']), cases=[], **marker)
     tle_count = 0
     checker = job.get('checker')
@@ -500,7 +510,7 @@ def judge(job, runtime, load_file=None, progress=None, save_output=None):
                                              timeLimitMs=job['timeLimitMs'], memoryLimitMb=job['memoryLimitMb']))
                 reply['index'] = index
                 item = case_result(reply, index, case, job.get('generate', False), job.get('validate', False) or checker is not None,
-                                   job.get('errorJudge'))
+                                   job.get('errorJudge'), job.get('ignoreCase', False))
                 if checker is not None and item['verdict'] == 'AC':
                     protocol = checker.get('protocol', 'legacy')
                     checked = sandbox.execute(dict(runtime=checker['runtime'] + '-isolate', input=reply['output'], protocol=protocol,
@@ -595,7 +605,7 @@ def judge(job, runtime, load_file=None, progress=None, save_output=None):
 def validate_code_run(job, runtime):
     if job.get('runtimeDigest') != runtime or job.get('runtime') not in RUNTIMES:
         raise telemetry.PlatformError('runtime_mismatch')
-    if job.get('codeRun') is not True or any(key in job for key in ('cases', 'checker', 'interactor', 'runTwice', 'errorJudge', 'scoring', 'generate', 'validate')):
+    if job.get('codeRun') is not True or any(key in job for key in ('cases', 'checker', 'interactor', 'runTwice', 'errorJudge', 'ignoreCase', 'scoring', 'generate', 'validate')):
         raise ValueError('code run mode')
     source = job.get('source')
     if not isinstance(source, str) or not 0 < len(source.encode()) <= sandbox.SOURCE_LIMIT or '\0' in source:

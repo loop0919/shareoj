@@ -89,6 +89,7 @@ type problemConfig struct {
 	Checker    *codeConfig           `toml:"checker"`
 	Interactor *codeConfig           `toml:"interactor"`
 	RunTwice   *codeConfig           `toml:"run_twice"`
+	IgnoreCase *bool                 `toml:"ignore_case"`
 	ErrorJudge *errorJudgeConfig     `toml:"error_judge"`
 	Scoring    *scoringConfig        `toml:"scoring"`
 	Tests      *testConfig           `toml:"tests"`
@@ -324,6 +325,12 @@ func buildDraft(root *os.Root, c problemConfig) (built, error) {
 		if config != nil {
 			chosen++
 		}
+	}
+	if c.IgnoreCase != nil {
+		if *c.IgnoreCase && chosen > 0 {
+			return built{}, errors.New("ignore_case is only available for plain judging and error_judge")
+		}
+		d.set("ignoreCase", *c.IgnoreCase)
 	}
 	if c.ErrorJudge != nil {
 		chosen++

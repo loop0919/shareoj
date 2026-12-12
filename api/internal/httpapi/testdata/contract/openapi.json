@@ -322,6 +322,9 @@
           "id": {
             "type": "string"
           },
+          "ignoreCase": {
+            "type": "boolean"
+          },
           "interactive": {
             "type": "boolean"
           },
@@ -1394,6 +1397,9 @@
           },
           "id": {
             "type": "string"
+          },
+          "ignoreCase": {
+            "type": "boolean"
           },
           "interactive": {
             "type": "boolean"

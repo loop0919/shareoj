@@ -317,6 +317,9 @@
         "id": {
           "type": "string"
         },
+        "ignoreCase": {
+          "type": "boolean"
+        },
         "interactive": {
           "type": "boolean"
         },
@@ -1232,6 +1235,9 @@
         "generators": {
           "$ref": "#/components/problems.Generators"
         },
+        "ignoreCase": {
+          "type": "boolean"
+        },
         "interactor": {
           "$ref": "#/components/problems.Generator"
         },
@@ -1869,6 +1875,9 @@
         "id": {
           "type": "string"
         },
+        "ignoreCase": {
+          "type": "boolean"
+        },
         "interactive": {
           "type": "boolean"
         },
@@ -2398,6 +2407,9 @@
           "type": "number"
         },
         "errorJudge": {
+          "type": "boolean"
+        },
+        "ignoreCase": {
           "type": "boolean"
         },
         "interactive": {

@@ -15,6 +15,7 @@ import (
 	"testing"
 )
 
+// @ADR-0054
 func TestPullLifecycle(t *testing.T) {
 	t.Setenv("SHAREOJ_CONFIG_DIR", t.TempDir())
 	t.Setenv("SHAREOJ_ACCESS_TOKEN", "author")
@@ -190,6 +191,7 @@ func TestPullLifecycle(t *testing.T) {
 			judge["marginPercent"] = margin
 		}
 		variant.set("errorJudge", judge)
+		variant.set("ignoreCase", true)
 		remote.Draft = variant
 		dir := filepath.Join(t.TempDir(), "error-judge")
 		if _, err := pull(ctx, id, dir, client); err != nil {
@@ -200,6 +202,9 @@ func TestPullLifecycle(t *testing.T) {
 		want := `{"mode":"relative","epsilon":"1e-9"}`
 		if margin != "" {
 			want = `{"mode":"relative","epsilon":"1e-9","marginPercent":"0.5"}`
+		}
+		if string(got["ignoreCase"]) != "true" {
+			t.Fatalf("ignore_case: %s", got["ignoreCase"])
 		}
 		if err != nil || string(got["errorJudge"]) != want || got["checker"] != nil {
 			t.Fatalf("error_judge %q: %s %v", margin, got["errorJudge"], err)

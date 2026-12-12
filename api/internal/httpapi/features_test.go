@@ -212,6 +212,33 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		return nil
 	})
 
+	step(`^"([^"]+)" が問題 "([^"]+)" を(通常判定|誤差ジャッジ)で英字の大小を(区別する|区別しない)設定にして公開する$`, func(owner, name, mode, setting string) error {
+		path := "/my/problems/" + w.problems[name]
+		var p problems.Problem
+		if err := w.request("GET", path, owner, nil, 200, &p); err != nil {
+			return err
+		}
+		p.Draft.IgnoreCase = setting == "区別しない"
+		if mode == "誤差ジャッジ" {
+			p.Draft.ErrorJudge = &problems.ErrorJudge{Mode: "either", Epsilon: "1e-6"}
+		}
+		if err := w.request("PUT", path, owner, map[string]any{"version": p.Version, "draft": p.Draft}, 200, &p); err != nil {
+			return err
+		}
+		return w.request("PUT", path+"/publication", owner, map[string]any{"version": p.Version, "publish": true}, 200, nil)
+	})
+
+	step(`^問題 "([^"]+)" の公開情報では英字の大小を(区別する|区別しない)$`, func(name, setting string) error {
+		var p problems.PublicProblem
+		if err := w.request("GET", "/problems/"+w.problems[name], "", nil, 200, &p); err != nil {
+			return err
+		}
+		if p.IgnoreCase != (setting == "区別しない") {
+			return fmt.Errorf("ignoreCase=%t, want %s", p.IgnoreCase, setting)
+		}
+		return nil
+	})
+
 	step(`^"([^"]+)" が(凍結なし|凍結 \d+ 分)、長さ (\d+) 分のコンテストを次の配点で作っている:$`, func(owner, frozen string, length int, table *godog.Table) error {
 		rows, err := records(table, "問題", "点")
 		if err != nil {

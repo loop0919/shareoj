@@ -246,6 +246,10 @@ func (b bridge) sendSubmission(ctx context.Context, tx pgx.Tx, id, attempt, sour
 			judgeModes++
 		}
 	}
+	if job.IgnoreCase && (judgeModes > 0 || job.Generate || job.Validate) {
+		stage = "finish_je"
+		return finishAsJE(ctx, tx, "conflicting_judge_modes", id, attempt)
+	}
 	if job.ErrorJudge != nil {
 		judgeModes++
 	}
@@ -260,6 +264,9 @@ func (b bridge) sendSubmission(ctx context.Context, tx pgx.Tx, id, attempt, sour
 	}
 	if job.RunTwice != nil {
 		request["runTwice"] = job.RunTwice
+	}
+	if job.IgnoreCase {
+		request["ignoreCase"] = true
 	}
 	if job.ErrorJudge != nil {
 		request["errorJudge"] = job.ErrorJudge

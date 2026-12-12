@@ -113,6 +113,9 @@ samples = ["sample1"]
 testlib形式の判定コードでは、`protocol = "testlib"` も指定します。
 判定コードの書き方は[判定方法の設定](/docs/checkers)を見てください。
 
+通常判定と誤差ジャッジで半角英字の大文字と小文字を区別しない場合は、`problem.toml` の最初のテーブルより前に `ignore_case = true` と書きます。
+区別する設定に戻すには `ignore_case = false` と書きます。省略すると、`push` は下書きの設定を引き継ぎます。判定コードを指定すると、この設定は解除されます。
+
 誤差ジャッジはコードを書かず、`[error_judge]` に `mode`、`epsilon`、`margin_percent` を文字列で書きます。
 `[checker]`、`[interactor]`、`[run_twice]`、`[error_judge]` の4つのうち、2つ以上は同時に指定できません。
 `margin_percent` は判定の余裕（パーセント）で、省略すると 0.1 になります。

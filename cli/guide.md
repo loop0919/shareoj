@@ -111,6 +111,9 @@ samples = ["sample1"]
 `testlib` は `cpp23-gcc` と `cpp23-clang` に対応します。
 生成器には `protocol` を指定しません。
 
+通常判定と誤差ジャッジで半角英字の大文字と小文字を区別しない場合は、`problem.toml` の最初のテーブルより前に `ignore_case = true` と書きます。
+区別する設定に戻すには `ignore_case = false` と書きます。省略すると、`push` は下書きの設定を引き継ぎます。判定コードを指定すると、この設定は解除されます。
+
 誤差ジャッジを使う場合は、コードを書かずに `[error_judge]` を指定します。
 `[checker]`、`[interactor]`、`[run_twice]`、`[error_judge]` の4つのうち、2つ以上は同時に設定できません。
 `mode` は `absolute`、`relative`、`either` のいずれかで、`epsilon` は `"1e-1"` から `"1e-12"` までのいずれかです。

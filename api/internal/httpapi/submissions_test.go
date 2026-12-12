@@ -103,6 +103,7 @@ func TestDraftCaseLimitIndependentOfTL(t *testing.T) {
 }
 
 // @ADR-0032
+// @ADR-0054
 func TestSubmissionsPostgres(t *testing.T) {
 	dsn := testdb.URL(t)
 	ctx := context.Background()
@@ -941,7 +942,7 @@ func TestSubmissionsPostgres(t *testing.T) {
 	t.Run("error judge settings are pinned and the job stays a plain comparison", func(t *testing.T) {
 		const errorID = "88888888-8888-4888-8888-88888888888a"
 		margin := "5"
-		edraft := problems.Draft{Title: "Error judge", Markdown: "Real numbers", TimeLimitMS: "1000", MemoryLimitMB: "512", ErrorJudge: &problems.ErrorJudge{Mode: "relative", Epsilon: "1e-6", MarginPercent: &margin}, TestCases: []problems.TestCase{{Input: "1", Output: "0.5"}}}
+		edraft := problems.Draft{IgnoreCase: true, Title: "Error judge", Markdown: "Real numbers", TimeLimitMS: "1000", MemoryLimitMB: "512", ErrorJudge: &problems.ErrorJudge{Mode: "relative", Epsilon: "1e-6", MarginPercent: &margin}, TestCases: []problems.TestCase{{Input: "1", Output: "0.5"}}}
 		ep, err := store.Save(ctx, "alice", errorID, 0, edraft)
 		if err != nil {
 			t.Fatal(err)
@@ -951,6 +952,7 @@ func TestSubmissionsPostgres(t *testing.T) {
 		if err = json.Unmarshal([]byte(request("POST", "/my/submissions", "alice", ebody, 202)), &esub); err != nil {
 			t.Fatal(err)
 		}
+		edraft.IgnoreCase = false
 		edraft.ErrorJudge.Epsilon = "1e-2"
 		if ep, err = store.Save(ctx, "alice", errorID, ep.Version, edraft); err != nil {
 			t.Fatal(err)
@@ -960,7 +962,7 @@ func TestSubmissionsPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		var pinned submissions.Job
-		if err = json.Unmarshal(raw, &pinned); err != nil || pinned.ErrorJudge == nil || pinned.ErrorJudge.Mode != "relative" || pinned.ErrorJudge.Epsilon != "1e-6" ||
+		if err = json.Unmarshal(raw, &pinned); err != nil || !pinned.IgnoreCase || pinned.ErrorJudge == nil || pinned.ErrorJudge.Mode != "relative" || pinned.ErrorJudge.Epsilon != "1e-6" ||
 			pinned.ErrorJudge.MarginPercent == nil || *pinned.ErrorJudge.MarginPercent != "5" || len(pinned.Cases) != 1 {
 			t.Fatalf("error judge snapshot: %s %v", raw, err)
 		}
@@ -1015,7 +1017,8 @@ func TestSubmissionsPostgres(t *testing.T) {
 				t.Fatal("rejudge", n, err)
 			}
 			var epsilon string
-			if err = store.Pool().QueryRow(ctx, `SELECT COALESCE(job->'errorJudge'->>'epsilon','') FROM submissions WHERE id=$1`, esub.ID).Scan(&epsilon); err != nil || epsilon != "1e-9" {
+			var ignoreCase bool
+			if err = store.Pool().QueryRow(ctx, `SELECT COALESCE(job->'errorJudge'->>'epsilon',''),COALESCE((job->>'ignoreCase')::bool,false) FROM submissions WHERE id=$1`, esub.ID).Scan(&epsilon, &ignoreCase); err != nil || epsilon != "1e-9" || ignoreCase {
 				t.Fatalf("rejudged job lost its error judge settings: %q %v", epsilon, err)
 			}
 		})

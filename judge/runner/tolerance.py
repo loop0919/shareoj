@@ -94,7 +94,19 @@ def _tokens(data):
     yield from data[start:].split()
 
 
-def matches(actual, expected, config):
+def _equal_ignore_case(got, want):
+    """Fold ASCII only, without copying a whole long token out of its memoryview."""
+    if len(got) != len(want):
+        return False
+    if len(got) <= MAX_TOKEN:
+        return got.lower() == want.lower()
+    for start in range(0, len(got), _CHUNK):
+        if bytes(got[start:start + _CHUNK]).lower() != bytes(want[start:start + _CHUNK]).lower():
+            return False
+    return True
+
+
+def matches(actual, expected, config, *, ignore_case=False):
     """Whether the actual output matches the expected output under a validated config."""
     if type(actual) is not bytes or type(expected) is not bytes:
         raise TypeError('outputs must be bytes')
@@ -108,7 +120,7 @@ def matches(actual, expected, config):
     multiply = context.multiply
     number = _NUMBER.fullmatch
     for got, want in zip(_tokens(actual), _tokens(expected), strict=True):
-        if got == want:
+        if got == want or (ignore_case and _equal_ignore_case(got, want)):
             continue
         if len(got) > MAX_TOKEN or len(want) > MAX_TOKEN:
             return False

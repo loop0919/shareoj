@@ -228,6 +228,33 @@ function errorJudgeFields(page: Page) {
   }
 }
 
+test('通常判定と誤差ジャッジで英字の大文字と小文字の区別を切り替える', { tag: '@ADR-0054' }, async ({ page }) => {
+  await page.route('**/api/runtimes', route => route.fulfill({ json: { items: runtimes } }))
+  await Promise.all([page.waitForResponse('**/api/runtimes'), page.goto('/problems/new?fresh=1')])
+  await page.getByLabel('問題のタイトル').fill('Yes または No')
+  await openChecker(page)
+  const { method } = errorJudgeFields(page)
+  const toggle = page.getByRole('checkbox', { name: /大文字と小文字を区別しない/ })
+  await expect(toggle).not.toBeChecked()
+  await toggle.check()
+  expect((await saveWithButton(page)).ignoreCase).toBe(true)
+  await page.reload()
+  await openChecker(page)
+  await expect(toggle).toBeChecked()
+  await method.selectOption('errorJudge')
+  await expect(toggle).toBeChecked()
+  await toggle.uncheck()
+  expect(await saveWithButton(page)).toMatchObject({ ignoreCase: false, errorJudge: errorJudgeDefaults })
+  await toggle.check()
+  expect(await saveWithButton(page)).toMatchObject({ ignoreCase: true, errorJudge: errorJudgeDefaults })
+  for (const mode of ['special', 'interactive', 'runTwice']) {
+    await method.selectOption(mode)
+    await expect(toggle).toHaveCount(0)
+  }
+  await method.selectOption('normal')
+  await expect(toggle).not.toBeChecked()
+})
+
 test('誤差ジャッジを選ぶと下書きに errorJudge が入る', async ({ page }) => {
   await page.route('**/api/runtimes', route => route.fulfill({ json: { items: runtimes } }))
   await Promise.all([page.waitForResponse('**/api/runtimes'), page.goto('/problems/new?fresh=1')])
@@ -468,20 +495,25 @@ test('誤差ジャッジからほかの判定方法へ切り替えると errorJu
   expect(judges(draft)).toEqual([])
 })
 
-test('問題ページに誤差ジャッジの条件を表示する', async ({ page, context }) => {
+test('問題ページに誤差ジャッジの条件を表示する', { tag: '@ADR-0054' }, async ({ page, context }) => {
+  const caseNote = page.getByText('出力の英字は大文字と小文字を区別しません。')
   const notice = '誤差ジャッジ：絶対誤差または相対誤差が10-6以下なら正解です。'
   await page.goto(`/problems/${shortId('afafafaf-afaf-4faf-8faf-afafafafafaf')}`)
   await expect(page.getByText(notice, { exact: true })).toBeVisible()
   await expect(page.getByText(notice, { exact: true }).locator('sup')).toHaveText('-6')
+  await expect(caseNote).toBeVisible()
   await page.goto(`/contests/${shortId('b0b0b0b0-b0b0-4b0b-8b0b-b0b0b0b0b0b0')}/A`)
+  await expect(caseNote).toBeVisible()
   await expect(page.getByText(notice, { exact: true })).toBeVisible()
   await expect(page.getByText(notice, { exact: true }).locator('sup')).toHaveText('-6')
   await page.goto(`/problems/${shortId('11111111-1111-4111-8111-111111111111')}`)
+  await expect(caseNote).toHaveCount(0)
   await expect(page.getByText('誤差ジャッジ', { exact: false })).toHaveCount(0)
   // The author's preview of an unpublished problem shows the condition too, and never the margin.
   const draftId = 'b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1'
   await context.addCookies([{ name: 'openoj_access', value: 'valid-access', url: 'http://127.0.0.1:13000' }])
   await page.goto(`/problems/${shortId(draftId)}`)
+  await expect(caseNote).toBeVisible()
   await expect(page.getByText('誤差ジャッジ：相対誤差が10-9以下なら正解です。', { exact: true })).toBeVisible()
   const preview = await (await context.request.get(`/api/problems/${draftId}`)).json()
   expect(preview.errorJudge).toEqual({ mode: 'relative', epsilon: '1e-9' })

@@ -176,6 +176,7 @@ func sortedKeys(keys map[string]bool) []string {
 
 // TestSchemaAgreesWithCheck writes each problem.toml into a problem directory and compares the schema's verdict with
 // the CLI's. The schema must never refuse what the CLI reads, and the mistakes listed here are ones it catches too.
+// @ADR-0054
 func TestSchemaAgreesWithCheck(t *testing.T) {
 	schema, _ := problemSchema(t)
 	dir := example(t)
@@ -257,6 +258,10 @@ func TestSchemaAgreesWithCheck(t *testing.T) {
 		{"checker and error_judge", base + judge("checker", "cpp23-gcc", "-") + errorJudge("either", "1e-6", "-"), false},
 		{"interactor and error_judge", base + judge("interactor", "cpp23-gcc", "-") + errorJudge("either", "1e-6", "-"), false},
 		{"run_twice and error_judge", base + judge("run_twice", "cpp23-gcc", "-") + errorJudge("either", "1e-6", "-"), false},
+		{"ignore case", base + "ignore_case = true\n", true},
+		{"ignore case and error judge", base + "ignore_case = true\n" + errorJudge("either", "1e-6", "-"), true},
+		{"ignore case and checker", base + "ignore_case = true\n" + judge("checker", "cpp23-gcc", "-"), false},
+		{"case sensitive checker", base + "ignore_case = false\n" + judge("checker", "cpp23-gcc", "-"), true},
 		{"error_judge", base + errorJudge("relative", "1e-12", "-"), true},
 		{"error_judge margins", base + errorJudge("absolute", "1e-1", "100.000000"), true},
 		{"error_judge three digit margin", base + errorJudge("absolute", "1e-1", "099.5"), true},

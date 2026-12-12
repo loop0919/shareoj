@@ -56,6 +56,7 @@ func TestErrorJudgeShape(t *testing.T) {
 	}
 }
 
+// @ADR-0054
 func TestErrorJudgeIsExclusive(t *testing.T) {
 	known := []string{"python314"}
 	code := &Generator{Runtime: "python314", Source: "x"}
@@ -66,6 +67,11 @@ func TestErrorJudgeIsExclusive(t *testing.T) {
 		edit  func(*Draft)
 		valid bool
 	}{
+		{"ignore case", func(d *Draft) { d.IgnoreCase = true }, true},
+		{"ignore case with error judge", func(d *Draft) { d.IgnoreCase, d.ErrorJudge = true, ej() }, true},
+		{"ignore case with checker", func(d *Draft) { d.IgnoreCase, d.Checker = true, code }, false},
+		{"ignore case with interactor", func(d *Draft) { d.IgnoreCase, d.Interactor = true, code }, false},
+		{"ignore case with run twice", func(d *Draft) { d.IgnoreCase, d.RunTwice = true, code }, false},
 		{"alone", func(d *Draft) { d.ErrorJudge = ej() }, true},
 		{"with margin", func(d *Draft) {
 			d.ErrorJudge = &ErrorJudge{Mode: "relative", Epsilon: "1e-9", MarginPercent: marginPtr("5")}

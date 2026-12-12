@@ -43,6 +43,10 @@
       "minimum": 1,
       "maximum": 10
     },
+    "ignore_case": {
+      "description": "通常判定と誤差ジャッジで、英字（A〜Z）の大文字と小文字を区別しない。",
+      "type": "boolean"
+    },
     "generators": {
       "description": "テストケースを作るコード。",
       "type": "object",
@@ -173,9 +177,9 @@
   },
   "dependencies": {
     "scoring": ["tests"],
-    "checker": { "properties": { "interactor": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
-    "interactor": { "properties": { "checker": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
-    "run_twice": { "properties": { "checker": false, "interactor": false, "error_judge": false }, "additionalProperties": true },
+    "checker": { "properties": { "ignore_case": { "const": false }, "interactor": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
+    "interactor": { "properties": { "ignore_case": { "const": false }, "checker": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
+    "run_twice": { "properties": { "ignore_case": { "const": false }, "checker": false, "interactor": false, "error_judge": false }, "additionalProperties": true },
     "error_judge": { "properties": { "checker": false, "interactor": false, "run_twice": false }, "additionalProperties": true }
   },
   "if": {

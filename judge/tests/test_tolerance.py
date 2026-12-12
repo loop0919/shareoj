@@ -322,8 +322,20 @@ class ToleranceTests(unittest.TestCase):
                     with self.subTest(size=size, a=a[:80], b=b[:80]):
                         self.assertIs(tolerance.matches(a, b, ABSOLUTE_6), reference(a, b, ABSOLUTE_6))
 
+    # @ADR-0054
+    def test_ignore_case_preserves_non_ascii_and_chunk_boundaries(self):
+        got = b'Y' * (2 * tolerance._CHUNK + 1)
+        want = got.lower()
+        self.assertTrue(tolerance.matches(got, want, ABSOLUTE_6, ignore_case=True))
+        self.assertFalse(tolerance.matches(got, want[:-1] + b'x', ABSOLUTE_6, ignore_case=True))
+        self.assertTrue(tolerance.matches(b'Y\xff', b'y\xff', ABSOLUTE_6, ignore_case=True))
+        self.assertFalse(tolerance.matches(b'Y\xff', b'y\xfe', ABSOLUTE_6, ignore_case=True))
+
+    # @ADR-0054
     def test_extra_memory_does_not_grow_with_the_output(self):
         huge = b'7' * (16 << 20)
+        upper = b'A' * len(huge)
+        lower = b'a' * len(huge)
         other = huge[:-1] + b'8'
         prefixed = b'1 ' + huge
         prefixed_close = b'1.0000001 ' + huge
@@ -334,6 +346,7 @@ class ToleranceTests(unittest.TestCase):
         # tracemalloc slows each allocation down, so the numbers are fewer than the words.
         tracemalloc.start()
         try:
+            self.assertTrue(tolerance.matches(upper, lower, ABSOLUTE_6, ignore_case=True))
             self.assertIs(tolerance.matches(huge, huge, ABSOLUTE_6), True)
             self.assertIs(tolerance.matches(other, huge, ABSOLUTE_6), False)
             self.assertIs(tolerance.matches(prefixed, prefixed_close, ABSOLUTE_6), True)
@@ -383,6 +396,40 @@ class ErrorJudgeHostTests(unittest.TestCase):
         for bad in (dict(judge, epsilon='1e-13'), dict(judge, mode='x'), {}, 'absolute', dict(judge, extra=1)):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 host.validate_job(dict(base, errorJudge=bad), 'sha256:test')
+
+    # @ADR-0054
+    def test_ignore_case_in_plain_and_error_judging(self):
+        for judge in (None, ABSOLUTE_6):
+            with self.subTest(judge=judge):
+                for options in ({}, {'ignoreCase': False}):
+                    self.assertEqual(self.run_job('yEs', 'Yes', judge, **options)['verdict'], 'WA')
+                result = self.run_job('yEs\tNo', 'YES NO', judge, ignoreCase=True, easyTest=True)
+                self.assertEqual(result['verdict'], 'AC')
+                self.assertTrue(result['ignoreCase'])
+                self.assertEqual(result.get('errorJudge'), True if judge else None)
+                details = result['cases'][0]['sampleDetails']
+                self.assertEqual(details['actualOutput']['text'], 'yEs\tNo')
+                self.assertEqual(details['expectedOutput']['text'], 'YES NO\n')
+                for wrong in ('yesno', 'yes', 'yes x', 'yes no x', 'ＹＥＳ no'):
+                    self.assertEqual(self.run_job(wrong, 'YES NO', judge, ignoreCase=True)['verdict'], 'WA')
+                self.assertEqual(self.run_job('É', 'é', judge, ignoreCase=True)['verdict'], 'WA')
+        self.assertEqual(self.run_job('YES 0.5000001', 'yes 0.5', ignoreCase=True)['verdict'], 'WA')
+        self.assertEqual(self.run_job('YES 0.5000001', 'yes 0.5', ABSOLUTE_6, ignoreCase=True)['verdict'], 'AC')
+        self.assertEqual(self.run_job('YES 0.50001', 'yes 0.5', ABSOLUTE_6, ignoreCase=True)['verdict'], 'WA')
+
+    # @ADR-0054
+    def test_ignore_case_requires_a_builtin_comparison(self):
+        from test_scoring import host
+        from test_run_twice import twice_job
+        base = twice_job()
+        code = base.pop('runTwice')
+        for field in ('checker', 'interactor', 'runTwice', 'generate', 'validate'):
+            value = True if field in ('generate', 'validate') else code
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'conflicting judge modes'):
+                host.validate_job(dict(base, ignoreCase=True, **{field: value}), 'sha256:test')
+        for bad in (1, 'false', None):
+            with self.assertRaisesRegex(ValueError, 'invalid ignoreCase'):
+                host.validate_job(dict(base, ignoreCase=bad), 'sha256:test')
 
     def test_host_compares_with_tolerance(self):
         judge = dict(mode='absolute', epsilon='1e-6')

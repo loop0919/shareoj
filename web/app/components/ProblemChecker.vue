@@ -9,6 +9,7 @@ const checker = defineModel<ProblemDraft['checker']>({ required: true })
 const interactor = defineModel<ProblemDraft['interactor']>('interactor', { required: true })
 const runTwice = defineModel<ProblemDraft['runTwice']>('runTwice', { required: true })
 const errorJudge = defineModel<ProblemDraft['errorJudge']>('errorJudge', { required: true })
+const ignoreCase = defineModel<boolean>('ignoreCase', { required: true })
 // Why a setting typed here cannot go into the draft yet; the page refuses every save while it is set.
 const settingError = defineModel<string>('settingError', { default: '' })
 // In the aggregate mode the score file and testlib's quitp give each case its score (ADR 0025).
@@ -28,6 +29,7 @@ const method = computed({
     checker.value = value === 'special' ? previous : null
     interactor.value = value === 'interactive' ? previous : null
     runTwice.value = value === 'runTwice' ? previous : null
+    if (value !== 'normal' && value !== 'errorJudge') ignoreCase.value = false
     // The error judge has settings and no code, so like 通常判定 it sets the code aside. It starts from its defaults.
     errorJudge.value = value === 'errorJudge' ? { mode: 'either', epsilon: '1e-6', marginPercent: defaultMargin } : null
   },
@@ -113,6 +115,10 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
         </div>
       </template>
     </div>
+    <label v-if="!code" class="ignore-case">
+      <input v-model="ignoreCase" type="checkbox" :disabled="disabled">
+      英字の大文字と小文字を区別しない（例：Yes と YES）
+    </label>
     <template v-if="code">
       <details class="code-spec" :open="specOpen" @toggle="specOpen = ($event.target as HTMLDetailsElement).open">
         <summary><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>{{ codeLabel }}の仕様</summary>
@@ -180,7 +186,9 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
 .checker-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 .checker-option { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 label { font-size: .75rem; }
-select, input { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 4px; background: var(--color-paper); color: var(--color-ink); }
+.ignore-case { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: .8125rem; width: fit-content; }
+.ignore-case input { margin: 0; }
+select, .margin-input input { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 4px; background: var(--color-paper); color: var(--color-ink); }
 /* The settings sit in rows with their names in a column, as in the code spec. */
 .error-judge-fields { display: grid; gap: 8px; margin-top: 16px; }
 .error-judge-fields > div { display: grid; grid-template-columns: 5.5em minmax(0, max-content); align-items: center; gap: 12px; }

@@ -21,7 +21,7 @@ const runTwiceContest = {
   problems: [{ id: runTwiceProblem.id, title: runTwiceProblem.title, points: 100 }],
 }
 // An error-judge problem, on its own and in a contest of its own. The public API never returns the margin.
-const errorJudgeProblem = { ...problem, id: 'afafafaf-afaf-4faf-8faf-afafafafafaf', title: '誤差ジャッジの問題', errorJudge: { mode: 'either', epsilon: '1e-6' } }
+const errorJudgeProblem = { ...problem, ignoreCase: true, id: 'afafafaf-afaf-4faf-8faf-afafafafafaf', title: '誤差ジャッジの問題', errorJudge: { mode: 'either', epsilon: '1e-6' } }
 const errorJudgeContest = {
   ...runTwiceContest, id: 'b0b0b0b0-b0b0-4b0b-8b0b-b0b0b0b0b0b0', title: '誤差ジャッジのコンテスト',
   problems: [{ id: errorJudgeProblem.id, title: errorJudgeProblem.title, points: 100 }],
@@ -233,7 +233,7 @@ createServer(async (req, res) => {
     // An unpublished error-judge problem; its preview leaves the margin out.
     if (path === '/my/problems/b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1') return res.end(JSON.stringify({
       id: 'b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1', version: 1, publishedVersion: 0, updatedAt: '2026-09-10T00:00:00Z',
-      draft: { title: '非公開の誤差ジャッジ', markdown: '保存済みの問題文', timeLimitMs: '2000', memoryLimitMb: '512', errorJudge: { mode: 'relative', epsilon: '1e-9', marginPercent: '0.5' } },
+      draft: { ignoreCase: true, title: '非公開の誤差ジャッジ', markdown: '保存済みの問題文', timeLimitMs: '2000', memoryLimitMb: '512', errorJudge: { mode: 'relative', epsilon: '1e-9', marginPercent: '0.5' } },
     }))
     // The fixture session is alice, the author of the featured problem whose editorial is still hidden.
     if (path === `/my/problems/${featuredProblem.id}/publication`) return res.end(JSON.stringify({ ...featuredProblem, editorial: '定期便の解説本文' }))

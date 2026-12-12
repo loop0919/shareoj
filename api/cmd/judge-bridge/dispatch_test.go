@@ -121,11 +121,15 @@ func TestUnsendableSubmissionBecomesJEAndDispatchContinues(t *testing.T) {
 	}
 }
 
+// @ADR-0054
 func TestConflictingJudgeModesBecomeJE(t *testing.T) {
 	code := &problems.Generator{Runtime: "python314", Source: "print(1)"}
 	cases := []submissions.Case{{Input: "1", Output: "1"}}
 	errorJudge := &problems.ErrorJudge{Mode: "absolute", Epsilon: "1e-6"}
 	for name, job := range map[string]submissions.Job{
+		"checker and ignore case":    {Checker: code, IgnoreCase: true},
+		"interactor and ignore case": {Interactor: code, IgnoreCase: true},
+		"run twice and ignore case":  {RunTwice: code, IgnoreCase: true},
 		"checker and error judge":    {Checker: code, ErrorJudge: errorJudge},
 		"interactor and error judge": {Interactor: code, ErrorJudge: errorJudge},
 		"run twice and error judge":  {RunTwice: code, ErrorJudge: errorJudge},
@@ -172,15 +176,20 @@ func TestMemoryLimitsOutsideTheRangeBecomeJE(t *testing.T) {
 	}
 }
 
+// @ADR-0054
 func TestErrorJudgeSettingsReachTheWorker(t *testing.T) {
 	margin := "5"
-	for name, errorJudge := range map[string]*problems.ErrorJudge{
-		"with margin":    {Mode: "either", Epsilon: "1e-9", MarginPercent: &margin},
-		"without margin": {Mode: "absolute", Epsilon: "1e-6"},
-		"plain job":      nil,
+	for name, job := range map[string]submissions.Job{
+		"with margin":               {ErrorJudge: &problems.ErrorJudge{Mode: "either", Epsilon: "1e-9", MarginPercent: &margin}},
+		"without margin":            {ErrorJudge: &problems.ErrorJudge{Mode: "absolute", Epsilon: "1e-6"}},
+		"plain job":                 {},
+		"plain ignoring case":       {IgnoreCase: true},
+		"error judge ignoring case": {IgnoreCase: true, ErrorJudge: &problems.ErrorJudge{Mode: "either", Epsilon: "1e-6"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			raw, _ := json.Marshal(submissions.Job{Image: testDigest, TimeLimitMS: 1000, MemoryLimitMB: 256, Cases: []submissions.Case{{Input: "1", Output: "1"}}, ErrorJudge: errorJudge})
+			job.Image, job.TimeLimitMS, job.MemoryLimitMB = testDigest, 1000, 256
+			job.Cases = []submissions.Case{{Input: "1", Output: "1"}}
+			raw, _ := json.Marshal(job)
 			f := newDispatchFixture(t, "", raw)
 			if err := f.b.dispatch(context.Background()); err != nil {
 				t.Fatal(err)
@@ -192,6 +201,10 @@ func TestErrorJudgeSettingsReachTheWorker(t *testing.T) {
 			if err := json.Unmarshal(f.puts[0], &request); err != nil {
 				t.Fatal(err)
 			}
+			if flag, present := request["ignoreCase"]; present != job.IgnoreCase || present && string(flag) != "true" {
+				t.Fatalf("unexpected ignoreCase: %s", request["ignoreCase"])
+			}
+			errorJudge := job.ErrorJudge
 			want, _ := json.Marshal(errorJudge)
 			got, present := request["errorJudge"]
 			if errorJudge == nil && present || errorJudge != nil && string(got) != string(want) {

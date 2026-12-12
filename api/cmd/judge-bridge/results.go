@@ -247,6 +247,8 @@ func (b bridge) results(ctx context.Context, event events.SQSEvent) events.SQSEv
 				// A judge older than the error judge compared an error-judge job exactly, so the submission becomes JE
 				// rather than failing a correct answer with rounding noise.
 				reason = "unmarked_error_judge_result"
+			case errors.Is(err, submissions.ErrUnmarkedIgnoreCase):
+				reason = "unmarked_ignore_case_result"
 			}
 			if reason != "" {
 				observe("failure", "platform", reason, e.ID, e.Attempt)

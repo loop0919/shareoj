@@ -67,7 +67,7 @@ export type Standing = {
 // authors are the contest's setters; canReadEditorial is the server's answer for this viewer. The page reads the API's
 // answer as it comes, without the defaults publicProblemSchema adds, so the fields the API leaves out when empty, false
 // or hidden (omitempty) are optional here.
-type OmittedWhenEmpty = 'tags' | 'difficultyDistribution' | 'testers' | 'specialJudge' | 'interactive' | 'runTwice' | 'errorJudge' | 'editorial'
+type OmittedWhenEmpty = 'tags' | 'difficultyDistribution' | 'testers' | 'specialJudge' | 'interactive' | 'runTwice' | 'ignoreCase' | 'errorJudge' | 'editorial'
 export type ContestProblemDetail = Omit<PublicProblem, 'timeLimitMs' | 'memoryLimitMb' | OmittedWhenEmpty> & Partial<Pick<PublicProblem, OmittedWhenEmpty>> & { timeLimitMs: string, memoryLimitMb: string, authors?: string[], canReadEditorial?: boolean }
 export const contestStatus = { scheduled: '開催予定', running: '開催中', ended: '終了' }
 export const contestViews = { overview: '概要', problems: '問題', standings: '順位表', 'my-submissions': '自分の提出', submissions: 'すべての提出', editorials: '解説', clarifications: '質問', run: 'コード実行' }

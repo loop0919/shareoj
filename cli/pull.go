@@ -88,6 +88,7 @@ func exportDraft(ctx context.Context, root *os.Root, remote problem, c *apiClien
 		Checker, Interactor        *program
 		RunTwice                   *program
 		ErrorJudge                 *errorJudgeDraft
+		IgnoreCase                 *bool
 		Scoring                    *scoring
 		TestCases                  []testCase
 	}
@@ -98,7 +99,7 @@ func exportDraft(ctx context.Context, root *os.Root, remote problem, c *apiClien
 	if err := decodeJSON(data, &d); err != nil {
 		return err
 	}
-	config := problemConfig{Title: d.Title, Statement: "statement.md", Difficulty: d.Difficulty}
+	config := problemConfig{Title: d.Title, Statement: "statement.md", Difficulty: d.Difficulty, IgnoreCase: d.IgnoreCase}
 	if config.TimeMS, err = strconv.Atoi(d.TimeLimitMS); err != nil {
 		return errors.New("invalid time limit from server")
 	}

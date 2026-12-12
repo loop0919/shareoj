@@ -110,6 +110,7 @@ type Draft struct {
 	Interactor    *Generator  `json:"interactor,omitempty"`
 	RunTwice      *Generator  `json:"runTwice,omitempty"`
 	ErrorJudge    *ErrorJudge `json:"errorJudge,omitempty"`
+	IgnoreCase    bool        `json:"ignoreCase,omitempty"`
 	Checker       *Generator  `json:"checker,omitempty"`
 	Generators    *Generators `json:"generators,omitempty"`
 	Scoring       *Scoring    `json:"scoring,omitempty"`

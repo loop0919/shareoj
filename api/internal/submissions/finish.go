@@ -14,8 +14,7 @@ func (s *Store) Finish(ctx context.Context, id string, result Result) error {
 }
 
 // FinishAttempt registers generated files and completes only the current attempt, atomically. It stores nothing and
-// returns ErrUnscored when a partial-scoring job comes back without scores, or ErrUnmarkedRunTwice (ErrUnmarkedErrorJudge) when a
-// run-twice (error-judge) job comes back without the worker's mark, so that the caller records a JE instead.
+// returns an error if scores or a required worker mark are missing, so that the caller records a JE instead.
 func (s *Store) FinishAttempt(ctx context.Context, id, attempt string, result Result) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
@@ -43,6 +42,13 @@ func (s *Store) FinishAttempt(ctx context.Context, id, attempt string, result Re
 	if err = errorJudgeMark(job, &result); err != nil {
 		return err
 	}
+	if result.IgnoreCase && !job.IgnoreCase {
+		return testfiles.ErrInvalid
+	}
+	if job.IgnoreCase && !result.IgnoreCase && result.Verdict != "JE" {
+		return ErrUnmarkedIgnoreCase
+	}
+	result.IgnoreCase = false
 	result.Interactive = job.Interactor != nil || job.RunTwice != nil
 	if err = scoreResult(job, &result); err != nil {
 		return err

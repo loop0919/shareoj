@@ -29,6 +29,9 @@ var ErrUnmarkedRunTwice = errors.New("run-twice result without the worker's mark
 // than the error judge sends after comparing the output exactly.
 var ErrUnmarkedErrorJudge = errors.New("error-judge result without the worker's mark")
 
+// ErrUnmarkedIgnoreCase reports a worker that may have compared case-sensitively.
+var ErrUnmarkedIgnoreCase = errors.New("case-insensitive result without the worker's mark")
+
 type Case = problems.TestCase
 
 const GenerationOutputLimit = 512 << 20
@@ -39,6 +42,7 @@ type Job struct {
 	Interactor          *problems.Generator                                       `json:"interactor,omitempty"`
 	RunTwice            *problems.Generator                                       `json:"runTwice,omitempty"`
 	ErrorJudge          *problems.ErrorJudge                                      `json:"errorJudge,omitempty"`
+	IgnoreCase          bool                                                      `json:"ignoreCase,omitempty"`
 	Checker             *problems.Generator                                       `json:"checker,omitempty"`
 	GenerationBaseBytes int64                                                     `json:"generationBaseBytes,omitempty"`
 	GenerationPrefix    string                                                    `json:"generationPrefix,omitempty"`
@@ -106,6 +110,7 @@ type Result struct {
 	// ErrorJudge is the worker's mark on every non-JE result of an error-judge job. FinishAttempt checks it against the
 	// job and never stores it.
 	ErrorJudge bool `json:"errorJudge,omitempty" hidden:"true"`
+	IgnoreCase bool `json:"ignoreCase,omitempty" hidden:"true"`
 }
 
 // MaxCaseScore bounds a case score, so that raw scores such as query counts reach the aggregator as they are.
@@ -233,6 +238,7 @@ const localRuntimes = `('cpp17-local','cpp23-gcc-local','python314-local')`
 // submission.
 func judgeFields(draft string) string {
 	return `'checker',` + draft + `->'checker','interactor',` + draft + `->'interactor','runTwice',` + draft + `->'runTwice','errorJudge',` + draft + `->'errorJudge',
+  'ignoreCase',` + draft + `->'ignoreCase',
   'timeLimitMs',(` + draft + `->>'timeLimitMs')::int,'memoryLimitMb',(` + draft + `->>'memoryLimitMb')::int`
 }
 
@@ -251,6 +257,8 @@ func judgeReady(draft, runtime, checkerRuntimes, sampleCheck string) string {
 		return `COALESCE(` + draft + `->'` + key + `','null'::jsonb) = 'null'::jsonb`
 	}
 	return `(` + draft + `->>'memoryLimitMb')::int BETWEEN 1 AND 512
+  AND (COALESCE(` + draft + `->>'ignoreCase','false')='false' OR
+    (` + unset("checker") + ` AND ` + unset("interactor") + ` AND ` + unset("runTwice") + `))
   AND (` + unset("checker") + ` OR
     (` + unset("errorJudge") + ` AND
      ` + draft + `->'checker'->>'runtime'=ANY(` + checkerRuntimes + `) AND

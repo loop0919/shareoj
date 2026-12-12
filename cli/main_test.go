@@ -231,6 +231,7 @@ func TestPushLifecycle(t *testing.T) {
 	}
 }
 
+// @ADR-0054
 func TestPushMergeRules(t *testing.T) {
 	dir := example(t)
 	t.Setenv("SHAREOJ_CONFIG_DIR", t.TempDir())
@@ -259,6 +260,17 @@ func TestPushMergeRules(t *testing.T) {
 		return generators
 	}
 	mustPush()
+	for _, tc := range []struct{ option, want string }{
+		{"ignore_case = true\n", "true"},
+		{"", "true"},
+		{"ignore_case = false\n", "false"},
+	} {
+		write(t, filepath.Join(dir, "problem.toml"), tc.option+template)
+		mustPush()
+		if got := string(remote.Draft["ignoreCase"]); got != tc.want {
+			t.Fatalf("push %q: ignoreCase=%s, want %s", tc.option, got, tc.want)
+		}
+	}
 	before := generatorsOf()
 	// Generators are replaced per role, so omitted roles keep the remote programs.
 	inputOnly := strings.Replace(template, "[generators.output]\nsource = \"output.cpp\"\nruntime = \"cpp23-gcc\"\n\n", "", 1)
@@ -323,6 +335,10 @@ func TestPushMergeRules(t *testing.T) {
 	if _, ok := remote.Draft["runTwice"]; ok || string(remote.Draft["interactor"]) != interactor {
 		t.Fatalf("interactor over run_twice: %s %s", remote.Draft["interactor"], remote.Draft["runTwice"])
 	}
+	write(t, filepath.Join(dir, "problem.toml"), "ignore_case = true\n"+template)
+	if _, err := push(ctx, dir, client, -1); err == nil || !strings.Contains(err.Error(), "judge code") {
+		t.Fatalf("ignore_case with remote interactor: %v", err)
+	}
 	// An error judge replaces every remote program judge, is kept when nothing is specified, and is replaced by any of them.
 	errorJudge := `{"mode":"either","epsilon":"1e-6"}`
 	remote.Draft.set("checker", program{Runtime: "python3", Source: "print(4)\n"})
@@ -347,9 +363,13 @@ func TestPushMergeRules(t *testing.T) {
 		"\n[interactor]\nsource = \"interactor.py\"\nruntime = \"python3\"\nprotocol = \"legacy\"\n",
 		"\n[run_twice]\nsource = \"run_twice.py\"\nruntime = \"python3\"\n",
 	} {
+		remote.Draft.set("ignoreCase", true)
 		remote.Draft["errorJudge"] = json.RawMessage(errorJudge)
 		write(t, filepath.Join(dir, "problem.toml"), template+block)
 		mustPush()
+		if remote.Draft["ignoreCase"] != nil {
+			t.Fatal("judge code kept ignoreCase")
+		}
 		if _, ok := remote.Draft["errorJudge"]; ok {
 			t.Fatalf("errorJudge kept over %s", block)
 		}

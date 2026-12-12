@@ -206,10 +206,20 @@ func mergeDraft(local, remote draft) error {
 	kinds := []string{"checker", "interactor", "runTwice", "errorJudge"}
 	for _, kind := range kinds {
 		if local[kind] != nil {
+			if kind != "errorJudge" {
+				delete(remote, "ignoreCase")
+			}
 			for _, other := range kinds {
 				if other != kind {
 					delete(remote, other)
 				}
+			}
+		}
+	}
+	if string(remote["ignoreCase"]) == "true" {
+		for _, key := range []string{"checker", "interactor", "runTwice"} {
+			if remote[key] != nil && string(remote[key]) != "null" {
+				return errors.New("the remote draft uses judge code: remove ignore_case or change the judging method first")
 			}
 		}
 	}

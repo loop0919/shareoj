@@ -15,6 +15,7 @@ import (
 
 // A worker older than the error-judge design judges a error-judge job as a plain problem, where printing nothing can pass. The bridge
 // keeps a error-judge result only with the worker's mark, as it keeps a partial-scoring result only with scores.
+// @ADR-0054
 func TestErrorJudgeResultsNeedTheWorkerMark(t *testing.T) {
 	ctx := context.Background()
 	db := migratedDB(t)
@@ -24,11 +25,12 @@ func TestErrorJudgeResultsNeedTheWorkerMark(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	const attempt = "22222222-2222-4222-8222-222222222222"
 	ids := map[string]string{}
-	for i, name := range []string{"unmarked", "marked", "unmarked judge error", "marked plain", "plain", "unmarked scored"} {
+	for i, name := range []string{"unmarked", "marked", "unmarked judge error", "marked plain", "plain", "unmarked scored", "unmarked ignore case", "marked ignore case"} {
 		job := submissions.Job{Image: digest, TimeLimitMS: 1000, MemoryLimitMB: 256, Cases: []submissions.Case{{Name: "01", Input: "1", Output: ""}}}
 		if !strings.HasSuffix(name, "plain") {
 			job.ErrorJudge = &problems.ErrorJudge{Mode: "absolute", Epsilon: "1e-6"}
 		}
+		job.IgnoreCase = strings.HasSuffix(name, "ignore case")
 		if name == "unmarked scored" {
 			job.Scoring = &problems.Scoring{Mode: "groups", Groups: []problems.ScoringGroup{{Name: "g", Points: 100}}}
 		}
@@ -67,6 +69,20 @@ func TestErrorJudgeResultsNeedTheWorkerMark(t *testing.T) {
 			t.Fatal(string(raw))
 		}
 		return status, string(raw), r
+	}
+	if !final("unmarked ignore case", accepted(true)) {
+		t.Fatal("unmarked ignoreCase result not handled")
+	}
+	if _, _, got := stored("unmarked ignore case"); got.Verdict != "JE" || !strings.Contains(logs.String(), "unmarked_ignore_case_result") {
+		t.Fatal("worker ignored ignoreCase", got)
+	}
+	marked := accepted(true)
+	marked.IgnoreCase = true
+	if !final("marked ignore case", marked) {
+		t.Fatal("marked ignoreCase result rejected")
+	}
+	if _, raw, got := stored("marked ignore case"); got.Verdict != "AC" || strings.Contains(raw, "ignoreCase") {
+		t.Fatal(raw)
 	}
 	if !final("unmarked", accepted(false)) {
 		t.Fatal("unmarked result not handled")

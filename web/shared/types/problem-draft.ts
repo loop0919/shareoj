@@ -44,6 +44,7 @@ export const problemDraftSchema = z.object({
   checker: judgeCodeSchema.nullable().default(null),
   interactor: judgeCodeSchema.nullable().default(null),
   runTwice: judgeCodeSchema.nullable().default(null),
+  ignoreCase: z.boolean().default(false),
   errorJudge: errorJudgeSchema.nullable().default(null),
   generators: generatorsSchema.default(emptyGenerators),
   scoring: scoringSchema.nullable().default(null),

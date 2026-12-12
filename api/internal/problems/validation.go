@@ -65,6 +65,9 @@ func ValidDraft(d Draft, knownRuntimes []string) bool {
 	judgeCodes := 0
 	for _, code := range []*Generator{d.Checker, d.Interactor, d.RunTwice} {
 		if code != nil {
+			if d.IgnoreCase {
+				return false
+			}
 			judgeCodes++
 		}
 	}
