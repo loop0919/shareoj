@@ -646,6 +646,69 @@
       "output": "20\n22\n"
     }
   ],
+  "kizu035-isolate": [
+    {
+      "name": "stdin",
+      "source": "import std;\n\nfn main() -> std::io::Error!void {\n    let io = std::io::blocking();\n    let allocator = std::mem::page_allocator();\n    let text = try std::io::read_stdin_alloc(io, allocator, std::mem::Limit::Unlimited);\n    defer text.deinit(allocator);\n    let bytes = text.as_bytes();\n    var scan = std::io::scanner(bytes);\n    var sum: i64 = 0;\n    while scan.next_i64() |v| {\n        sum = sum + v;\n    }\n    var out = std::io::stdout_writer();\n    try out.write_i64(io, sum);\n    try out.write_byte(io, '\\n');\n    try out.flush(io);\n    return;\n}\n",
+      "verdict": "AC",
+      "input": "1 2\n"
+    },
+    {
+      "name": "wrong",
+      "source": "fn main() {\n    print(4);\n}\n",
+      "verdict": "WA"
+    },
+    {
+      "name": "syntax",
+      "source": "fn main( {\n",
+      "verdict": "CE"
+    },
+    {
+      "name": "exception",
+      "source": "error Failure {\n    Raised,\n}\n\nfn main() -> Failure!void {\n    return Failure::Raised;\n}\n",
+      "verdict": "RE"
+    },
+    {
+      "name": "timeout",
+      "source": "fn main() {\n    while true {}\n}\n",
+      "verdict": "TLE"
+    },
+    {
+      "name": "output",
+      "source": "fn main() {\n    while true {\n        print(\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\");\n    }\n}\n",
+      "verdict": "OLE",
+      "timeLimitMs": 5000
+    },
+    {
+      "name": "memory",
+      "source": "import std::array;\nimport std::mem;\n\nfn main() -> mem::Error!void {\n    let allocator = mem::page_allocator();\n    var data = array::new_alloc<u8>(allocator);\n    defer data.deinit(allocator);\n    var chunk = [65536]u8{};\n    let bytes = chunk.as_mut_bytes();\n    while true {\n        try data.push_bytes_alloc(allocator, bytes);\n    }\n    return;\n}\n",
+      "verdict": "MLE"
+    },
+    {
+      "name": "stdlib",
+      "source": "import std::array;\nimport std::map;\nimport std::mem;\nimport std::sort;\nimport std::string;\nimport std::testing;\n\nfn main() -> array::Error!void {\n    region r(mem::page_backing()) {\n        var words = string::split(var r, \"c,a,b\", \",\");\n        try sort::strings(var words);\n        let joined = string::join(var r, words, \"\");\n        let joined_bytes = joined.as_bytes();\n        testing::expect(mem::equal_bytes(joined_bytes, \"abc\"));\n        var sums = map::new<i64, i64>(var r);\n        var i: i64 = 1;\n        while i <= 4 {\n            let previous = sums.get(i % 2) orelse 0;\n            let _ = sums.put(var r, i % 2, previous + i);\n            i = i + 1;\n        }\n        testing::expect(sums.len() == 2);\n        print((sums.get(1) orelse 0) - 1);\n    }\n    return;\n}\n",
+      "verdict": "AC"
+    },
+    {
+      "name": "cleanup",
+      "source": "import std;\nimport std::testing;\n\nfn main() -> std::fs::Error!void {\n    let io = std::io::blocking();\n    testing::expect(!(try std::fs::exists(io, \"marker\")));\n    try std::fs::write_file(io, \"marker\", \"x\");\n    print(3);\n    return;\n}\n",
+      "verdict": "AC"
+    },
+    {
+      "name": "interactive",
+      "source": "import std;\nimport std::mem;\nimport std::testing;\n\nfn main() -> std::io::Error!void {\n    let io = std::io::blocking();\n    var reader = std::io::stdin_reader();\n    var out = std::io::stdout_writer();\n    var n: i64 = 10;\n    while n < 12 {\n        try out.write_i64(io, n);\n        try out.write_byte(io, '\\n');\n        try out.flush(io);\n        region r(mem::page_backing()) {\n            if try reader.read_line(io, var r) |line| {\n                let bytes = line.as_bytes();\n                let x = std::io::parse_i64(mem::trim_ascii(bytes)) orelse 0;\n                testing::expect(x == 2 * n);\n            } else {\n                testing::fail(\"missing answer\");\n            }\n        }\n        n = n + 1;\n    }\n    return;\n}\n",
+      "verdict": "AC",
+      "input": "20\n22\n",
+      "output": "10\n11\n"
+    },
+    {
+      "name": "response",
+      "source": "import std;\nimport std::mem;\nimport std::testing;\n\nfn main() -> std::io::Error!void {\n    let io = std::io::blocking();\n    var reader = std::io::stdin_reader();\n    var out = std::io::stdout_writer();\n    var i = 0;\n    while i < 2 {\n        region r(mem::page_backing()) {\n            if try reader.read_line(io, var r) |line| {\n                let bytes = line.as_bytes();\n                if std::io::parse_i64(mem::trim_ascii(bytes)) |x| {\n                    try out.write_i64(io, 2 * x);\n                    try out.write_byte(io, '\\n');\n                    try out.flush(io);\n                } else {\n                    testing::fail(\"not an integer\");\n                }\n            } else {\n                testing::fail(\"missing input\");\n            }\n        }\n        i = i + 1;\n    }\n    return;\n}\n",
+      "verdict": "AC",
+      "input": "10\n11\n",
+      "output": "20\n22\n"
+    }
+  ],
   "commonlisp-sbcl26-isolate": [
     {
       "name": "stdin",

@@ -19,7 +19,8 @@ def failure_program(name):
         'go127-isolate': 'package main\nfunc main(){panic("rejected")}',
         'nim22-isolate': 'doAssert false',
         'goose20263-isolate': 'fn main() { abort("rejected"); }',
-        'kizu025-isolate': 'import std::testing;\n\nfn main() {\n    testing::fail("rejected");\n}\n',
+        **{key: 'import std::testing;\n\nfn main() {\n    testing::fail("rejected");\n}\n'
+           for key in ('kizu025-isolate', 'kizu035-isolate')},
         'commonlisp-sbcl26-isolate': '(error "rejected")',
         'fsharp10-isolate': 'failwith "rejected"',
         'gleam119-isolate': 'pub fn main() {\n  panic as "rejected"\n}\n',

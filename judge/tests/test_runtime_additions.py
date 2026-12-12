@@ -48,16 +48,26 @@ with open(sys.argv[1], 'wb', buffering=0) as file:
         self.assertEqual(compile[compile.index('--cc') + 1], '/opt/judge-runtimes/gcc/bin/gcc')
         self.assertEqual([env for env in runtime['env'] if env.startswith('GOOSE_HOME=')], ['GOOSE_HOME=/box/goose-home'])
 
+    def test_kizu_guide_examples_match_the_versioned_stdin_smokes(self):
+        root = Path(__file__).resolve().parents[2]
+        docs = (root / 'web/app/content/docs/languages.md').read_text()
+        example = docs.split('```kizu\n', 1)[1].split('```', 1)[0]
+        fixtures = json.loads((root / 'judge/runner/language-smoke.json').read_text())
+        for name, code in [('kizu035-isolate', example), ('kizu025-isolate', example.replace('read_stdin_alloc', 'read_stdin'))]:
+            stdin = next(case for case in fixtures[name] if case['name'] == 'stdin')
+            self.assertEqual(stdin['source'], code)
+
     def test_kizu_links_with_the_host_ld_and_keeps_its_cache_in_the_box(self):
-        runtime = RUNTIMES['kizu025-isolate']
-        self.assertEqual(runtime['compile'], ['/opt/judge-runtimes/kizu/bin/kizu', 'build', '--target', 'native', '--opt',
-                                              '/box/main.kizu', '-o', '/box/main'])
-        self.assertEqual((runtime['artifact'], runtime['run']), ('native', ['/box/main']))
-        self.assertEqual(sorted(runtime['env']), ['KIZU_CACHE_DIR=/box/kizu-cache', 'TMPDIR=/box'])
-        # kizu finds ld on the box's PATH, and isolate keeps refusing file locks while it compiles.
-        args = sandbox.run_args('kizu025-isolate', 30, 40, 1024, compile_phase=True)
-        self.assertEqual([arg for arg in args if arg.startswith('--env=PATH=')], ['--env=PATH=/usr/bin:/bin'])
-        self.assertFalse(any(arg.startswith('--syscalls=') for arg in args))
+        for name, tree in [('kizu025-isolate', 'kizu'), ('kizu035-isolate', 'kizu035')]:
+            runtime = RUNTIMES[name]
+            self.assertEqual(runtime['compile'], [f'/opt/judge-runtimes/{tree}/bin/kizu', 'build', '--target', 'native', '--opt',
+                                                  '/box/main.kizu', '-o', '/box/main'])
+            self.assertEqual((runtime['artifact'], runtime['run']), ('native', ['/box/main']))
+            self.assertEqual(sorted(runtime['env']), ['KIZU_CACHE_DIR=/box/kizu-cache', 'TMPDIR=/box'])
+            # kizu finds ld on the box's PATH, and isolate keeps refusing file locks while it compiles.
+            args = sandbox.run_args(name, 30, 40, 1024, compile_phase=True)
+            self.assertEqual([arg for arg in args if arg.startswith('--env=PATH=')], ['--env=PATH=/usr/bin:/bin'])
+            self.assertFalse(any(arg.startswith('--syscalls=') for arg in args))
 
     def test_sbcl_compiles_and_runs_with_the_preloaded_image(self):
         runtime = RUNTIMES['commonlisp-sbcl26-isolate']

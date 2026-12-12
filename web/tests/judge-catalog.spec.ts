@@ -150,7 +150,7 @@ test('runtimes fall under their language in the order of the languages, and the 
 function groupsOf(select: Locator) {
   return select.locator('optgroup').evaluateAll(groups => groups.map(group => [(group as HTMLOptGroupElement).label, ...[...group.querySelectorAll('option')].map(option => option.textContent)]))
 }
-const fixtureGroups = [['C++', 'C++23 (GCC)', 'C++17 (GCC)'], ['Python', 'Python 3.14']]
+const fixtureGroups = [['C++', 'C++23 (GCC)', 'C++17 (GCC)'], ['Kizu', 'Kizu 0.35.0'], ['Python', 'Python 3.14']]
 
 for (const { name, path } of [
   { name: 'submission form', path: '/problems/11111111-1111-4111-8111-111111111111' },
@@ -159,7 +159,7 @@ for (const { name, path } of [
   test(`the ${name} lists each runtime under its language`, async ({ page }) => {
     await page.goto(path)
     const select = page.getByRole('combobox', { name: '言語', exact: true })
-    await expect(select.locator('optgroup')).toHaveCount(2)
+    await expect(select.locator('optgroup')).toHaveCount(fixtureGroups.length)
     expect(await groupsOf(select)).toEqual(fixtureGroups)
     // Runtimes no language lists stay pickable below the groups.
     await expect(select.locator(':scope > option')).toHaveText(['-- 未選択 --', 'Whitespace (whitespacers 1.3)', 'Text (cat 9.4)'])
@@ -180,7 +180,7 @@ test('the problem editor lists each judge code runtime under its language', asyn
   await page.getByRole('switch', { name: '集計コードで採点する' }).check()
   const aggregator = page.getByLabel('集計コードの言語')
   for (const select of [generator, checker, aggregator]) {
-    await expect(select.locator('optgroup')).toHaveCount(2)
+    await expect(select.locator('optgroup')).toHaveCount(fixtureGroups.length)
     expect(await groupsOf(select)).toEqual(fixtureGroups)
     // Text cannot be judge code; Whitespace has no language in this catalogue.
     await expect(select.locator(':scope > option')).toHaveText(['Whitespace (whitespacers 1.3)'])

@@ -292,16 +292,19 @@ def goose():
         raise RuntimeError('Goose probe printed the wrong output')
 
 
-def kizu():
+def kizu(tree):
     # Verify the input here too, so this step can extend an already deployed runtime tree.
-    item = json.loads((INPUT / 'sources.json').read_text())['files']['kizu.tar.gz']
-    with (INPUT / 'kizu.tar.gz').open('rb') as f:
+    archive = tree + '.tar.gz'
+    item = json.loads((INPUT / 'sources.json').read_text())['files'][archive]
+    with (INPUT / archive).open('rb') as f:
         if hashlib.file_digest(f, 'sha256').hexdigest() != item['sha256']:
             raise RuntimeError('Kizu archive checksum changed')
     # The compiler finds its standard library in lib/kizu/std beside bin/. Native builds use neither the browser
     # module loader nor the record of how the release binary itself was linked.
-    target = ROOT / 'kizu'
-    unpack('kizu.tar.gz', target)
+    target = ROOT / tree
+    if target.exists():
+        raise RuntimeError('Kizu runtime already exists: ' + tree)
+    unpack(archive, target)
     shutil.rmtree(target / 'lib/kizu/browser')
     (target / 'bin/kizu.kizu-build.json').unlink()
     run('chmod', '-R', 'a+rX', target)
@@ -309,7 +312,7 @@ def kizu():
     save_lock(INPUT / 'sources.json')
     # Build and run a program the way submissions are, with the box's PATH: kizu links with the host's /usr/bin/ld and
     # build-essential's crt files, so a builder or worker without them stops here.
-    probe = WORK / 'kizu-probe'
+    probe = WORK / (tree + '-probe')
     probe.mkdir(exist_ok=True)
     (probe / 'main.kizu').write_text('fn main() {\n    print(3);\n}\n')
     box = dict(PATH='/usr/bin:/bin', HOME=str(probe), LANG='C.UTF-8', KIZU_CACHE_DIR=str(probe / 'kizu-cache'),
@@ -673,7 +676,7 @@ def finish():
     pending.append(ROOT / 'sbcl/bin/sbcl-judge')
     pending += list((ROOT / 'erlang').glob('erts-*/bin/beam.smp'))
     pending.append(ROOT / 'fix/fix')
-    pending.append(ROOT / 'kizu/bin/kizu')
+    pending += [ROOT / name / 'bin/kizu' for name in ('kizu', 'kizu035')]
     seen = set()
     while pending:
         path = pending.pop()
@@ -702,7 +705,7 @@ def finish():
     # Keep inventory of vendored native objects and source cache alongside package-manager locks.
     checksums = {}
     for subtree in ('ruby-deps', 'truffleruby-deps', 'haskell-deps', 'deno-deps', 'addition-native', 'golf', 'goose', 'sbcl',
-                    'fsharp-tools', 'fsharp-libs', 'erlang', 'gleam', 'gleam-project', 'fix', 'fix-project', 'kizu'):
+                    'fsharp-tools', 'fsharp-libs', 'erlang', 'gleam', 'gleam-project', 'fix', 'fix-project', 'kizu', 'kizu035'):
         for path in sorted((ROOT / subtree).rglob('*')):
             if path.is_file() and not path.is_symlink():
                 with path.open('rb') as f:
@@ -710,11 +713,12 @@ def finish():
     (ROOT / 'build-manifest/additions/content-sha256.json').write_text(json.dumps(checksums, sort_keys=True) + '\n')
     for name in ('node', 'bun', 'deno', 'ghc', 'cabal', 'ruby', 'truffleruby', 'js-deps',
                  'deno-deps', 'ruby-deps', 'truffleruby-deps', 'haskell-deps', 'addition-native', 'golf', 'goose', 'sbcl',
-                 'fsharp-tools', 'fsharp-libs', 'erlang', 'gleam', 'gleam-project', 'fix', 'fix-project', 'kizu'):
+                 'fsharp-tools', 'fsharp-libs', 'erlang', 'gleam', 'gleam-project', 'fix', 'fix-project', 'kizu', 'kizu035'):
         run('chmod', '-R', 'a+rX', ROOT / name)
 
 
 if __name__ == '__main__':
     {'toolchains': toolchains, 'javascript': javascript, 'ruby-native': ruby_native,
      'ruby': ruby, 'truffleruby': lambda: ruby(True), 'haskell': haskell, 'golf': golf, 'goose': goose, 'sbcl': sbcl,
-     'fsharp': fsharp, 'gleam': gleam, 'fix': fix, 'kizu': kizu, 'finish': finish}[sys.argv[1]]()
+     'fsharp': fsharp, 'gleam': gleam, 'fix': fix, 'kizu': lambda: kizu('kizu'),
+     'kizu035': lambda: kizu('kizu035'), 'finish': finish}[sys.argv[1]]()

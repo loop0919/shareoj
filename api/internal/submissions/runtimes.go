@@ -40,6 +40,7 @@ var Runtimes = []Runtime{
 	{"nim22", "Nim 2.2", "nim"}, {"go127", "Go 1.27", "go"},
 	{"goose20263", "Goose 2026.3", "goose"},
 	{"kizu025", "Kizu 0.25.0", "kizu"},
+	{"kizu035", "Kizu 0.35.0", "kizu"},
 	{"haskell-ghc910", "Haskell (GHC 9.10 LTS)", "haskell"},
 	{"commonlisp-sbcl26", "Common Lisp (SBCL 2.6)", "commonlisp"},
 	{"fsharp10", "F# 10 (.NET 10)", "fsharp"},
@@ -67,7 +68,7 @@ var Runtimes = []Runtime{
 var retiredRuntimes = map[string]bool{"cpp17": true, "java24": true}
 
 // See docs/judge/runtime-version-bump.md. Only translate IDs at admission, never in historical results.
-var runtimeReplacements = map[string]string{"cpp17": "cpp23-gcc"}
+var runtimeReplacements = map[string]string{"cpp17": "cpp23-gcc", "kizu025": "kizu035"}
 
 func Replacement(id string, available []string) (string, bool) {
 	if slices.Contains(available, id) {

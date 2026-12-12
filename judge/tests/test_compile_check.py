@@ -17,6 +17,8 @@ class CompileCheckTests(unittest.TestCase):
         self.assertIn('-std=c++23', argv)
         self.assertEqual(checker.required_trees(argv), {'gcc', 'include'})
         self.assertEqual(checker.compile_command('python314')[0], 'main.py')
+        self.assertEqual(checker.required_trees(checker.compile_command('kizu035')[1]), {'kizu035'})
+        self.assertEqual(checker.required_trees(checker.compile_command('kizu025')[1]), {'kizu'})
         with self.assertRaises(ValueError):
             checker.compile_command('nope')
 

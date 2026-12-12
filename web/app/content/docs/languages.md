@@ -26,6 +26,7 @@
 | Go 1.27 | Go 1.27.1 | `go127` |
 | Goose 2026.3 | Goose v2026.3 / GCC 16.2.0 | `goose20263` |
 | Kizu 0.25.0 | Kizu v0.25.0 | `kizu025` |
+| Kizu 0.35.0 | Kizu v0.35.0 | `kizu035` |
 | Haskell (GHC 9.10 LTS) | GHC 9.10.3 / Stackage LTS 24系列 | `haskell-ghc910` |
 | Common Lisp (SBCL 2.6) | SBCL 2.6.10 | `commonlisp-sbcl26` |
 | F# 10 (.NET 10) | .NET 10.0.12 / SDK 10.0.401 | `fsharp10` |
@@ -56,9 +57,11 @@ Javaは`Main`クラスの`public static void main(String[] args)`から実行し
 Gooseは`fn main()`を含めてください。 標準入力は`import os;`で使える`read_stdin`や`read_line`で読み、インタラクティブ問題では`flush_stdout()`でフラッシュしてください。 整数の桁あふれは検査せずに折り返します。 使えるのは標準ライブラリだけで、gitから取得するパッケージには対応していません。
 
 Kizuは`fn main()`を含めてください。
-次の例のように、標準入力は`std::io::read_stdin`でまとめて読み、`std::io::scanner`で整数を取り出せます。
+次の例は Kizu 0.35.0 用です。標準入力は`std::io::read_stdin_alloc`でまとめて読み、`std::io::scanner`で整数を取り出せます。
+0.25.0 では、例の`read_stdin_alloc`を`read_stdin`に変えてください。
 出力は`std::io::stdout_writer()`に書き、`flush`で書き出します。
-インタラクティブ問題では、`std::io::read_stdin`は入力の終わりまで待つので、`std::io::stdin_reader()`の`read_line`で1行ずつ読んでください。
+インタラクティブ問題では、`std::io::stdin_reader()`で作ったリーダーから1行ずつ読みます。0.35.0 では`reader.read_line(io, var r)`、0.25.0 では`reader.read_line(var r, io)`の順で引数を渡してください。
+バイト列を配列に追加するメソッドも、0.25.0 の`append_bytes_alloc`から 0.35.0 の`push_bytes_alloc`に変わりました。
 `print`は使わず、出力のたびに`flush`を呼んでください。
 
 ```kizu
@@ -67,7 +70,7 @@ import std;
 fn main() -> std::io::Error!void {
     let io = std::io::blocking();
     let allocator = std::mem::page_allocator();
-    let text = try std::io::read_stdin(io, allocator, std::mem::Limit::Unlimited);
+    let text = try std::io::read_stdin_alloc(io, allocator, std::mem::Limit::Unlimited);
     defer text.deinit(allocator);
     let bytes = text.as_bytes();
     var scan = std::io::scanner(bytes);
@@ -176,6 +179,9 @@ output only問題の答えの提出に使います。
 - Kizu 0.25.0
   - コンパイル: `kizu build --target native --opt main.kizu -o main`
   - 実行: `./main`
+- Kizu 0.35.0
+  - コンパイル: `kizu build --target native --opt main.kizu -o main`
+  - 実行: `./main`
 - Haskell (GHC 9.10 LTS)
   - コンパイル: `ghc -O2 -threaded -rtsopts Main.hs -o main`
   - 実行: `./main +RTS -N1 -RTS`
@@ -275,6 +281,9 @@ output only問題の答えの提出に使います。
   - 実行: `/box/main`
 - Kizu 0.25.0
   - コンパイル: `/opt/judge-runtimes/kizu/bin/kizu build --target native --opt /box/main.kizu -o /box/main`
+  - 実行: `/box/main`
+- Kizu 0.35.0
+  - コンパイル: `/opt/judge-runtimes/kizu035/bin/kizu build --target native --opt /box/main.kizu -o /box/main`
   - 実行: `/box/main`
 - Haskell (GHC 9.10 LTS)
   - コンパイル: `/opt/judge-runtimes/ghc/bin/ghc -O2 -threaded -rtsopts -j1 -L/opt/judge-runtimes/addition-native/lib @/opt/judge-runtimes/haskell-deps/compile.args /box/Main.hs -o /box/main`

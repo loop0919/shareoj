@@ -16,6 +16,7 @@ const runtimeLabels = new Map([
   ['go127', 'Go 1.27'],
   ['goose20263', 'Goose 2026.3'],
   ['kizu025', 'Kizu 0.25.0'],
+  ['kizu035', 'Kizu 0.35.0'],
   ['haskell-ghc910', 'Haskell (GHC 9.10 LTS)'],
   ['commonlisp-sbcl26', 'Common Lisp (SBCL 2.6)'],
   ['fsharp10', 'F# 10 (.NET 10)'],

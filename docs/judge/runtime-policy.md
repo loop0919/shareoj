@@ -24,6 +24,7 @@
 | Whitespace | 構文検査 | Lightsail / isolate | 実装済み、未配布、実機smoke未実施 |
 | Goose 2026.3 | あり | Lightsail / isolate | 2026年10月29日に公開、実機smoke合格 |
 | Kizu 0.25.0 | あり | Lightsail / isolate | 2026年12月8日に公開、実機smoke合格 |
+| Kizu 0.35.0 | あり | EC2 / isolate | ローカルで検証済み。実機smokeと公開は未実施 |
 | Common Lisp（SBCL 2.6） | あり | Lightsail / isolate | 2026年11月18日に公開、実機smoke合格 |
 | F# 10（.NET 10） | あり | Lightsail / isolate | 2026年11月18日に公開、実機smoke合格 |
 | Gleam 1.19（Erlang/OTP 29） | あり | Lightsail / isolate | 2026年11月18日に公開、実機smoke合格 |

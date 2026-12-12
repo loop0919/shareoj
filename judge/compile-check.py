@@ -61,7 +61,7 @@ def prepare(archive, root, trees):
             raise ValueError(f'missing runtime tree: {name}')
 
 
-def compile_in_box(root, argv, filename, source):
+def compile_in_box(root, argv, filename, source, env=()):
     name = 'judge-check-' + uuid.uuid4().hex
     # Only the selected compiler and a single source file are visible to this compilation.
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as log:
@@ -73,7 +73,7 @@ def compile_in_box(root, argv, filename, source):
                '--user=65534:65534', '--cap-drop=ALL', '--security-opt=no-new-privileges',
                '--read-only', '--tmpfs=/tmp:rw,size=256m', '--tmpfs=/box:rw,size=256m,mode=1777',
                '-v', f'{root}/judge-runtimes:{ROOT}:ro', '-v', f'{path}:/box/{filename}:ro',
-               '-w', '/box', IMAGE, *argv]
+               '-w', '/box', *[arg for value in env for arg in ('-e', value)], IMAGE, *argv]
         try:
             result = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=40)
         except subprocess.TimeoutExpired:
@@ -97,14 +97,20 @@ def main():
     if len(mapping) != len(args.map):
         parser.error('duplicate runtime')
     sources = json.loads(args.sources.read_text())['judgeCodeSources']
-    trees = set()
+    trees, environments = set(), {}
     for target in mapping.values():
-        trees.update(required_trees(compile_command(target)[1]))
+        _, argv = compile_command(target)
+        trees.update(required_trees(argv))
+        environments[tuple(argv)] = RUNTIMES[target + '-isolate'].get('env', ())
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         if sources:
             prepare(args.archive, root, trees)
-        report = check(sources, mapping, lambda *args: compile_in_box(root, *args))
+
+        def run(argv, filename, source):
+            return compile_in_box(root, argv, filename, source, environments[tuple(argv)])
+
+        report = check(sources, mapping, run)
         args.out.write_text(json.dumps(report, indent=2) + '\n')
 
 

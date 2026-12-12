@@ -2,8 +2,8 @@ import { expect, test } from './fixtures/account'
 import { shortId } from '../shared/utils/short-id'
 
 const problemId = '11111111-1111-4111-8111-111111111111'
-const items = [{ id: 'cpp23-gcc', label: 'C++23' }, { id: 'python314', label: 'Python' }]
-const replacements = { cpp17: 'cpp23-gcc', python313: 'python314' }
+const items = [{ id: 'cpp23-gcc', label: 'C++23' }, { id: 'python314', label: 'Python' }, { id: 'kizu035', label: 'Kizu 0.35.0' }]
+const replacements = { cpp17: 'cpp23-gcc', python313: 'python314', kizu025: 'kizu035' }
 
 for (const [saved, current] of Object.entries(replacements)) {
   test(`保存した ${saved} を ${current} に移す`, { tag: '@ADR-0055' }, async ({ page }) => {

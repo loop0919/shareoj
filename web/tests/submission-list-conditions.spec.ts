@@ -84,7 +84,7 @@ const someRuns = () => [
   run(8, 'ui_test', 'python314', 60, 100, 'WA'),
 ]
 // The fixture's catalogue.
-const languageRuntimes: Record<string, string[]> = { cpp: ['cpp17', 'cpp23-gcc'], python: ['python314', 'pypy311'], rust: ['rust2024'] }
+const languageRuntimes: Record<string, string[]> = { cpp: ['cpp17', 'cpp23-gcc'], kizu: ['kizu035'], python: ['python314', 'pypy311'], rust: ['rust2024'] }
 // The API answers 400 to a language or a runtime its catalogue does not list, and to both at once.
 const refused = (query: Record<string, string>) => (query.language !== undefined && !Object.hasOwn(languageRuntimes, query.language))
   || (query.runtime !== undefined && !Object.values(languageRuntimes).flat().includes(query.runtime))
@@ -148,7 +148,8 @@ test('the problem page lists submissions by the chosen conditions', { tag: '@ADR
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   const language = page.getByRole('combobox', { name: '言語' })
   await expect(language.locator(':scope > option')).toHaveText(['すべて'])
-  await expect(language.locator('optgroup')).toHaveCount(3)
+  await expect(language.locator('optgroup')).toHaveCount(4)
+  await expect(language.locator('optgroup[label="Kizu"] option')).toHaveText(['Kizu 0.35.0'])
   await expect(language.locator('optgroup[label="C++"] option')).toHaveText(['C++（すべて）', 'C++17 (GCC)', 'C++23 (GCC)'])
   await expect(language.locator('optgroup[label="Rust"] option')).toHaveText(['Rust (Edition 2024)'])
   await expect(language.locator('optgroup[label="Python"] option')).toHaveText(['Python（すべて）', 'Python (CPython 3.14)', 'Python (PyPy 3.11)'])

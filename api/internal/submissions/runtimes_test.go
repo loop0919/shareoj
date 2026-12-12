@@ -78,7 +78,7 @@ func TestLanguagesGroupRuntimes(t *testing.T) {
 		}
 	}
 	// Java lists one runtime now, so it has no 「（すべて）」 choice.
-	want := []string{"c", "cpp", "javascript", "python", "ruby", "typescript"}
+	want := []string{"c", "cpp", "javascript", "kizu", "python", "ruby", "typescript"}
 	sort.Strings(multi)
 	if !reflect.DeepEqual(multi, want) {
 		t.Fatalf("languages listing more than one runtime: %v", multi)
@@ -164,5 +164,21 @@ func TestStoredRuntimeReadsRetiredCPP17AsCPP23(t *testing.T) {
 	s.JudgeEnabledRuntimes = "none"
 	if got := s.Replacements(); got == nil || len(got) > 0 {
 		t.Fatal(got)
+	}
+}
+
+// @ADR-0055
+func TestKizuVersionTransition(t *testing.T) {
+	s := Service{Config: Config{JudgeImage: "sha256:" + strings.Repeat("a", 64), JudgeRuntime: "cpp17-isolate", JudgeEnabledRuntimes: "kizu025"}}
+	if s.storedRuntime("kizu035") != "" || s.storedRuntime("kizu025") != "kizu025-isolate" {
+		t.Fatal("new Kizu must not be offered before publication")
+	}
+	s.JudgeEnabledRuntimes = "kizu025,kizu035"
+	if s.storedRuntime("kizu035") != "kizu035-isolate" || s.storedRuntime("kizu025") != "kizu025-isolate" || len(s.Replacements()) != 0 {
+		t.Fatal("both Kizu versions must be independently selectable")
+	}
+	s.JudgeEnabledRuntimes = "kizu035"
+	if s.storedRuntime("kizu025") != "kizu035-isolate" || s.Replacements()["kizu025"] != "kizu035" {
+		t.Fatal("old Kizu ID must be translated after retirement")
 	}
 }

@@ -53,11 +53,16 @@ run "custom_api_urls" {
 run "api_contract" {
   command = apply
   variables {
-    google_client_id     = ""
-    google_client_secret = ""
-    discord_public_key   = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-    discord_guild_id     = "111111111111111111"
-    discord_user_id      = "222222222222222222"
+    google_client_id       = ""
+    google_client_secret   = ""
+    discord_public_key     = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    discord_guild_id       = "111111111111111111"
+    discord_user_id        = "222222222222222222"
+    judge_enabled_runtimes = ["kizu025", "kizu035"]
+  }
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables["JUDGE_ENABLED_RUNTIMES"] == "kizu025,kizu035"
+    error_message = "Both Kizu versions must be selectable during the transition."
   }
   assert {
     condition = (

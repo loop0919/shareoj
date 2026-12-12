@@ -51,6 +51,10 @@ aws lambda invoke --function-name "$JUDGE_MIGRATION_FUNCTION" \
 
 ## 現在公開している版を上げる場合
 
-CPython 3.15 と Kizu 0.27.0 では、先に [rolling](deployment-checks.md) で新版を追加し、新旧を併用する。
+CPython 3.15 と Kizu 0.35.0 では、先に [rolling](deployment-checks.md) で新版を追加し、新旧を併用する。
+Kizu の移行先は `kizu035` である。[新版を追加する手順](runtime-additions.md#kizu-0350-を追加する)で新旧を同梱する。
+`kizu025` を使うコードを再集計し、ソースを取得した上で `--map kizu025=kizu035` でコンパイルを確認する。
+旧版の標準入力や配列のコードにはそのままでは通らないものがあるため、失敗した箇所を確認する。
+
 公開中の判定コードを非公開で比較する仕組みと、移行後に旧版だけを公開から外す手順は未実装である。
 それらが整うまでこの例だけで切り替えない。旧版の実体を外すのは公開終了後の次の配布とする。

@@ -10,7 +10,7 @@
 
 **Spec:** [docs/superpowers/specs/2026-12-10-runtime-version-bump-design.md](../specs/2026-12-10-runtime-version-bump-design.md)。各タスクの前に、対応する節を読む。
 
-この計画は設計書の前半だけを扱う。Python 3.15とKizu 0.27.0への版上げ（新しいランタイム、結果を公開しない比較、旧版を公開から外す`rollout.py`の操作、確認を通らなかった問題を旧IDのまま残す仕組み）は、この計画を配った後に別の計画で扱う。
+この計画は設計書の前半だけを扱う。Python 3.15とKizu 0.35.0への版上げ（新しいランタイム、結果を公開しない比較、旧版を公開から外す`rollout.py`の操作、確認を通らなかった問題を旧IDのまま残す仕組み）は、この計画を配った後に別の計画で扱う。
 
 ## Global Constraints
 
@@ -432,7 +432,7 @@ git commit -m "feat: 本番のランタイムのコンパイラでジャッジ�
 
 - [ ] **Step 1: 書く**
 
-- `runtime-version-bump.md`: 版上げの手順。集計（Task 1）→ソースの取り出し（Task 2、`.local/runtime-bump/<旧ID>/sources.json`）→コンパイル確認（Task 9）→対応表と書き換えのマイグレーションをpush（Task 3、Task 7の関数を呼ぶ1行のマイグレーション）→集計が空になったことの確認→通知（Task 8）。Python 3.15とKizu 0.27.0では、この前後に`rolling`での追加と、旧版を外す手順が入ることと、それは別の計画で足すことを書く。呼び出しのコマンドは`infra/README.md`と同じ形で書く。
+- `runtime-version-bump.md`: 版上げの手順。集計（Task 1）→ソースの取り出し（Task 2、`.local/runtime-bump/<旧ID>/sources.json`）→コンパイル確認（Task 9）→対応表と書き換えのマイグレーションをpush（Task 3、Task 7の関数を呼ぶ1行のマイグレーション）→集計が空になったことの確認→通知（Task 8）。Python 3.15とKizu 0.35.0では、この前後に`rolling`での追加と、旧版を外す手順が入ることと、それは別の計画で足すことを書く。呼び出しのコマンドは`infra/README.md`と同じ形で書く。
 - ADR 0054: 決めたこと（設計書の「利用者と決めたこと」）と採らなかった案（非推奨の表示、旧版を残す案、公開の再ジャッジでの確認、Bの`run`、Cの`rolling`の緩和）を、既存のADRの形で書く。状態は「採用」。
 - `infra/README.md`: `copy`に`contest`と`contestId`があること、`judge-code-sources`と`notify-runtime-replacement`の呼び方。ソースと結果は`.local/`に置き、リポジトリに入れないこと。
 - 設計書の状態を「計画1を実装中（docs/superpowers/plans/2026-12-10-runtime-replacement-foundation.md）」にする。

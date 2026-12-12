@@ -625,6 +625,43 @@ isolateが拒む`flock`やロック用の`fcntl`を使わないため、Goのよ
 `print`で書いた出力は、異常終了（`std::testing::fail`、範囲外アクセス）のときに失われる。
 使っていない`import`とローカル変数はコンパイルエラーになる。
 
+### Kizu 0.35.0 を追加する
+
+[公式の v0.35.0](https://github.com/kizu-lang/kizu/releases/tag/v0.35.0) を `kizu035` として追加する。
+配布物は `runtime-addition-sources.lock.json` の `kizu035.tar.gz` で固定する。
+`kizu025` のコンパイラと標準ライブラリは従来の `kizu/` に残し、新版だけ `kizu035/` に展開する。
+新規ビルドでは `runtime-additions.Dockerfile` が両方を作る。
+
+既存のアーカイブに追加する場合は、下記の v0.25.0 の手順と同じ `kizu-runtime-builder:local` を用意して次を実行する。
+元のアーカイブの SHA-256 は `7fe6fe4de8f1d565c78a8b69000b950ff2ac32cd3ebc6e573e35aa225e073599` である。
+
+```sh
+set -e
+python3 judge/runtime/prepare-runtime-inputs.py --additions
+runtime_stage=$(mktemp -d)
+tar -xzf judge/.build/runtime-kizu025.tar.gz -C "$runtime_stage"
+test -x "$runtime_stage/judge-runtimes/kizu/bin/kizu"
+docker run --rm --network=none -e OWNER="$(id -u):$(id -g)" -v "$runtime_stage:/opt" \
+  -v "$PWD/judge/.build/addition-inputs:/inputs/additions:ro" \
+  -v "$PWD/judge/runtime/deps/additions:/build/deps:ro" \
+  -v "$PWD/judge/runtime/build-runtime-additions.py:/build/build-runtime-additions.py:ro" \
+  kizu-runtime-builder:local sh -ec \
+  'python3 /build/build-runtime-additions.py kizu035
+   chown -R "$OWNER" /opt/judge-runtimes/kizu035 /opt/judge-runtimes/build-manifest'
+tar -C "$runtime_stage" -I 'gzip -1' -cf judge/.build/runtime-kizu035.tar.gz judge-runtimes
+sha256sum judge/.build/runtime-kizu035.tar.gz
+RUNTIME_ARCHIVE=.build/runtime-kizu035.tar.gz bash judge/build-assets.sh
+```
+
+2026年12月12日に作成した `runtime-kizu035.tar.gz` の SHA-256 は `fd930f941c45bb96202f9a132ddbf76bf422642f9984260b14869e3c9c732521` である。
+公式 Linux amd64 配布物の SHA-256 を照合し、Ubuntu 24.04 のネットワークを切ったコンテナで検証した。
+標準入力、標準ライブラリ、ファイルの後始末、対話の両側、誤答、構文エラー、実行時エラー、時間・出力・メモリの上限の11例と、拒否用チェッカーで想定した出力または終了状態を確認した。
+新旧両方で標準入力の例が `1 2` に対して `3` を出し、パイプを介した対話でも正答を受け入れ、誤答を拒否した。
+標準入力と配列の API が変わったので、[利用者向けの例](../../web/app/content/docs/languages.md)と検証コードは版に合わせる。
+
+実機での検証と公開には [rolling](deployment-checks.md) を使う。`runtimes` は現在の公開一覧、`publish_runtimes` はそこに `kizu035` を足した一覧とする。
+新旧が公開されている間は選んだ版で判定する。[移行の確認](runtime-version-bump.md)が終わるまで `kizu025` を外さない。
+
 ### Kizuを加える手順
 
 基にするのは、配布中の`runtime-functional.tar.gz`（SHA-256 `41680b3e5b5399146859969d8913ff0045611b70404fec277d8f59b8c1c172fd`）である。
