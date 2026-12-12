@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -40,7 +41,12 @@ func (s Service) Create(ctx context.Context, owner, id string, input CreateInput
 	if err := s.Ready(); err != nil {
 		return Submission{}, err
 	}
-	selected := s.storedRuntime(input.Runtime)
+	var selected string
+	if input.Generation != nil {
+		selected = s.runtimeFor(input.Runtime, s.RuntimeIDs())
+	} else {
+		selected = s.storedRuntime(input.Runtime)
+	}
 	if ((input.EasyTest || input.ContestID != "") && input.Generation != nil) ||
 		(input.Generation != nil && !problems.JudgeCodeRuntime(selected)) ||
 		(input.ContestID != "" && !problems.ValidID(input.ContestID)) || !problems.ValidID(input.ProblemID) || selected == "" ||
@@ -109,20 +115,23 @@ func (s Service) runtimeSuffix() string {
 
 // storedRuntime maps a requested runtime ID to the runtime stored with a run, or "" when it is not available now.
 func (s Service) storedRuntime(id string) string {
+	return s.runtimeFor(id, s.submissionRuntimeIDs())
+}
+
+func (s Service) runtimeFor(id string, enabled []string) string {
 	suffix := s.runtimeSuffix()
-	for _, available := range s.AvailableRuntimes() {
-		if id == available.ID || id == available.ID+suffix {
-			return available.ID + suffix
-		}
+	id = strings.TrimSuffix(id, suffix)
+	if slices.Contains(enabled, id) {
+		return id + suffix
 	}
-	if next, ok := Replacement(strings.TrimSuffix(id, suffix), s.RuntimeIDs()); ok {
+	if next, ok := Replacement(id, enabled); ok {
 		return next + suffix
 	}
 	return ""
 }
 
-// submissionRuntimes lists the stored runtime IDs that new submissions may use now.
-func (s Service) submissionRuntimes() []string {
+// Rejudging uses the original compiler as long as workers still support it.
+func (s Service) rejudgeRuntimes() []string {
 	suffix := s.runtimeSuffix()
 	ids := []string{}
 	for _, rt := range s.AvailableRuntimes() {
@@ -149,7 +158,7 @@ func (s Service) Rejudge(ctx context.Context, actor, problemID string, submissio
 	}
 	queued, err := s.Submissions.Rejudge(ctx, RejudgeInput{
 		Actor: actor, Operator: operator, ProblemID: problemID, SubmissionIDs: submissionIDs,
-		Image: s.JudgeImage, Runtimes: s.submissionRuntimes(), CheckerRuntimes: s.RuntimeIDs(),
+		Image: s.JudgeImage, Runtimes: s.rejudgeRuntimes(), CheckerRuntimes: s.RuntimeIDs(),
 	})
 	if err == nil && queued > 0 {
 		s.wake(ctx, "immediate judge dispatch unavailable for rejudge; periodic recovery retained", "problemId", problemID)

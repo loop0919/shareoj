@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { errorJudgeEpsilons, errorJudgeModes, type ProblemDraft } from '~~/shared/types/problem-draft'
 import { shortId } from '~~/shared/utils/short-id'
-import { judgeCodeRuntimes, preferredRuntime, usableRuntimes } from '~/utils/judge-catalog'
+import { preferredRuntime, savedJudgeCodeRuntimes } from '~/utils/judge-catalog'
 import { hasSource } from '~/utils/has-source'
 import { epsilonExponent, errorJudgeModeLabel, thresholdFactor, validMargin } from '~/utils/error-judge'
 
@@ -16,7 +16,7 @@ const settingError = defineModel<string>('settingError', { default: '' })
 const props = defineProps<{ disabled: boolean, problemId: string, published: boolean, save: () => Promise<boolean>, scoringMode?: 'groups' | 'aggregate' }>()
 const aggregate = computed(() => props.scoringMode === 'aggregate')
 const { data: catalog, error: catalogError } = useJudgeCatalog()
-const available = computed(() => judgeCodeRuntimes(usableRuntimes(catalog.value, catalogError.value)))
+const available = computed(() => savedJudgeCodeRuntimes(catalog.value, catalogError.value, code.value?.runtime))
 let previousCode: ProblemDraft['checker'] = null
 // The margin the judge uses when the draft names none.
 const defaultMargin = '0.1'

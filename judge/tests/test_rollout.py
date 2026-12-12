@@ -2449,6 +2449,29 @@ class RollingTests(PublishedFixture, unittest.TestCase):
             rollout.pin_runtime_reference(dict(), state)
             self.assertEqual(state, {})
 
+    # @ADR-0055
+    def test_api_smoke_requires_both_kizu_compilers_with_only_new_version_selectable(self):
+        config = dict(region='test', api='api', api_url='https://test.invalid', smoke_runtime='python314',
+                      runtimes=['python314', 'kizu025', 'kizu035'])
+        items = [dict(id='python314'), dict(id='kizu035')]
+        old = [dict(id='kizu025')]
+        catalog = dict(maintenance=False, items=items, compatibility=old, replacements=dict(kizu025='kizu035'))
+
+        def command(*args):
+            Path(args[args.index('--report') + 1]).write_text('{"status":"passed"}')
+
+        with tempfile.TemporaryDirectory() as name, patch.object(rollout, 'run', side_effect=command) as run:
+            for changes in [dict(compatibility=[]), dict(replacements={}), dict(items=items + old),
+                            dict(items=items[:1]), dict(compatibility=old + [dict(id='python314')]), {}]:
+                response = io.BytesIO(json.dumps(catalog | changes).encode())
+                with patch.object(rollout.urllib.request, 'urlopen', return_value=response):
+                    if changes:
+                        with self.assertRaises(ValueError):
+                            rollout.api_smoke(config, Path(name), [self.first])
+                    else:
+                        rollout.api_smoke(config, Path(name), [self.first])
+            run.assert_called_once()
+
     def test_api_smoke_requires_concurrency_only_with_several_hosts(self):
         calls = []
         def command(*args):

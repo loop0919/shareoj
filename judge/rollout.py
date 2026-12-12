@@ -1076,7 +1076,16 @@ def api_smoke(config, directory, nodes):
     """Judge through the public API; with two or more hosts, also require concurrent judging."""
     with urllib.request.urlopen(config['api_url'].rstrip('/') + '/runtimes', timeout=30) as response:
         catalog = json.load(response)
-    if catalog['maintenance'] or sorted(item['id'] for item in catalog['items']) != sorted(config['runtimes']):
+    # Both compilers must be verified. Only 0.35.0 accepts new submissions after the switch.
+    expected = set(config['runtimes'])
+    compatibility = []
+    if {'kizu025', 'kizu035'} <= expected:
+        expected.remove('kizu025')
+        compatibility.append('kizu025')
+        if catalog.get('replacements', {}).get('kizu025') != 'kizu035':
+            raise ValueError('missing Kizu submission replacement')
+    if (catalog['maintenance'] or sorted(item['id'] for item in catalog['items']) != sorted(expected)
+            or sorted(item['id'] for item in catalog.get('compatibility', [])) != compatibility):
         raise ValueError('public runtime catalog differs from approved runtimes')
     report = directory / ('api-' + str(time.time_ns()) + '.json')
     run(sys.executable, 'judge/smoke-api.py', '--function', config['api'], '--api-url', config['api_url'],

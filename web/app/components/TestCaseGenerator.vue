@@ -3,7 +3,7 @@ import type { Submission } from '../../shared/types/submission'
 import { testFileSchema, type Generators } from '~~/shared/types/problem-draft'
 import type { ErrorCode } from '~/utils/api-error'
 import { testCaseError, persistedDraft, type TestCase } from '~/utils/problem-draft'
-import { judgeCodeRuntimes, usableRuntimes } from '~/utils/judge-catalog'
+import { savedJudgeCodeRuntimes } from '~/utils/judge-catalog'
 import { hasSource } from '~/utils/has-source'
 
 const cases = defineModel<TestCase[]>({ required: true })
@@ -21,7 +21,7 @@ const failure = ref('')
 const validationResults = ref<{ name: string, verdict: string }[]>([])
 const modeLabel = computed(() => ({ input: '入力生成', output: '出力生成', validation: '入力検証' })[mode.value])
 const { data: catalog, error: catalogError, refresh: refreshCatalog } = useJudgeCatalog()
-const available = computed(() => judgeCodeRuntimes(usableRuntimes(catalog.value, catalogError.value)))
+const available = computed(() => savedJudgeCodeRuntimes(catalog.value, catalogError.value, program.value.runtime))
 const program = computed(() => config.value[mode.value])
 const specOpen = useState('code-spec-open', () => false)
 watch([mode, start, count, () => JSON.stringify(program.value), () => JSON.stringify(persistedDraft({ testCases: cases.value }))], () => {

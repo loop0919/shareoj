@@ -112,3 +112,32 @@ func TestMaintenanceRejectsAllJudgeRequestsBeforeCreatingJobs(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 }
+
+// @ADR-0055
+func TestKizuSubmissionCatalog(t *testing.T) {
+	p := submissionHandler{Service: submissions.Service{Config: submissions.Config{
+		JudgeImage: "sha256:" + strings.Repeat("a", 64), JudgeRuntime: "cpp17-isolate",
+	}}}
+	for _, tc := range []struct {
+		enabled, item, replacement string
+		compatibility              bool
+	}{
+		{"kizu025", "kizu025", "", false},
+		{"kizu025,kizu035", "kizu035", "kizu035", true},
+		{"kizu035", "kizu035", "kizu035", false},
+		{"none", "", "", false},
+	} {
+		p.JudgeEnabledRuntimes = tc.enabled
+		rec := httptest.NewRecorder()
+		p.runtimes(rec, httptest.NewRequest("GET", "/runtimes", nil))
+		var got runtimesResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if (tc.item == "" && len(got.Items) != 0) || (tc.item != "" && (len(got.Items) != 1 || got.Items[0].ID != tc.item)) ||
+			got.Replacements["kizu025"] != tc.replacement || (tc.compatibility && (len(got.Compatibility) != 1 || got.Compatibility[0].ID != "kizu025")) ||
+			(!tc.compatibility && len(got.Compatibility) != 0) {
+			t.Errorf("%s: items=%v compatibility=%v replacements=%v", tc.enabled, got.Items, got.Compatibility, got.Replacements)
+		}
+	}
+}

@@ -62,10 +62,11 @@ type healthResponse struct {
 }
 
 type runtimesResponse struct {
-	Replacements map[string]string      `json:"replacements" doc:"廃止した処理系のIDと、今利用できる移行先のID。"`
-	Items        []submissions.Runtime  `json:"items"`
-	Maintenance  bool                   `json:"maintenance"`
-	Languages    []submissions.Language `json:"languages" doc:"カタログの全言語。今は選べない処理系も含み、メンテナンス中も返す。"`
+	Replacements  map[string]string      `json:"replacements" doc:"新規提出とコードテストで読み替える旧IDと移行先のID。"`
+	Compatibility []submissions.Runtime  `json:"compatibility,omitempty" doc:"保存済みの判定・生成コードと再ジャッジで引き続き使える旧版。"`
+	Items         []submissions.Runtime  `json:"items"`
+	Maintenance   bool                   `json:"maintenance"`
+	Languages     []submissions.Language `json:"languages" doc:"カタログの全言語。今は選べない処理系も含み、メンテナンス中も返す。"`
 }
 
 type publicProfileResponse struct {

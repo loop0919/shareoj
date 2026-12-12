@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures/account'
-import { judgeCodeRuntimes, preferredRuntime, runtimeGroups, usableRuntimes } from '../app/utils/judge-catalog'
+import { judgeCodeRuntimes, preferredRuntime, runtimeGroups, savedJudgeCodeRuntimes, usableRuntimes } from '../app/utils/judge-catalog'
 
 // Opens new checker and aggregator code and checks the runtime each starts in, the runtimes offered and the protocol.
 async function expectNewCode(page: Page, runtime: string, options: string[], protocol: string) {
@@ -186,4 +186,16 @@ test('the problem editor lists each judge code runtime under its language', asyn
     await expect(select.locator(':scope > option')).toHaveText(['Whitespace (whitespacers 1.3)'])
     await expect(select).toHaveValue('cpp23-gcc')
   }
+})
+
+test('Kizu 0.25.0 は保存済みのコードでだけ選択を維持する', { tag: '@ADR-0055' }, () => {
+  const current = { id: 'kizu035' }
+  const old = { id: 'kizu025' }
+  const catalog = { items: [current], compatibility: [old] }
+  expect(usableRuntimes(catalog, null)).toEqual([current])
+  expect(savedJudgeCodeRuntimes(catalog, null)).toEqual([current])
+  expect(savedJudgeCodeRuntimes(catalog, null, 'kizu035')).toEqual([current])
+  expect(savedJudgeCodeRuntimes(catalog, null, 'kizu025')).toEqual([current, old])
+  expect(savedJudgeCodeRuntimes(catalog, new Error('502'), 'kizu025')).toEqual([])
+  expect(savedJudgeCodeRuntimes({ ...catalog, maintenance: true }, null, 'kizu025')).toEqual([])
 })

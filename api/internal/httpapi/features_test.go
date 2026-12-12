@@ -195,6 +195,19 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 	}
 
 	step(`^提出に使える言語が "([^"]+)" だけである$`, w.useRuntimes)
+	step(`^ジャッジが "([^"]+)" を実行できる$`, w.useRuntimes)
+
+	step(`^"([^"]+)" が問題 "([^"]+)" に "([^"]+)" で提出すると "([^"]+)" で受け付ける$`, func(owner, name, runtime, want string) error {
+		var run submissions.Submission
+		input := submissions.CreateInput{ProblemID: w.problems[name], Runtime: runtime, Source: "fn main() {}"}
+		if err := w.request("POST", "/my/submissions", owner, input, 202, &run); err != nil {
+			return err
+		}
+		if run.Runtime != want+"-isolate" {
+			return fmt.Errorf("accepted %s as %s, want %s-isolate", runtime, run.Runtime, want)
+		}
+		return nil
+	})
 
 	step(`^"([^"]+)" が問題 "([^"]+)" に "([^"]+)" の判定コードを保存する$`, func(owner, name, runtime string) error {
 		path := "/my/problems/" + w.problems[name]

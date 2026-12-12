@@ -17,6 +17,13 @@ export function judgeCodeRuntimes<T extends { id: string }>(items: T[]): T[] {
   return items.filter(item => item.id !== 'text')
 }
 
+// Keep a saved program on its original compiler without offering it for new code.
+export function savedJudgeCodeRuntimes<T extends { id: string }>(catalog: { items?: T[], compatibility?: T[], maintenance?: boolean } | null | undefined, error: unknown, saved?: string): T[] {
+  const items = usableRuntimes(catalog, error)
+  const original = catalog?.compatibility?.find(item => item.id === saved)
+  return judgeCodeRuntimes(items.length && original ? [...items, original] : items)
+}
+
 // The runtimes on offer under their language's heading, in the catalogue's order of languages, as the 言語 filter of
 // the submission lists shows them. A runtime that no language lists (an older API's catalogue) follows under no heading.
 export function runtimeGroups<T extends { id: string }>(items: T[], languages: readonly { label: string, runtimes: readonly { id: string }[] }[] | undefined): { label: string, runtimes: T[] }[] {

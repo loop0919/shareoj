@@ -1,6 +1,7 @@
 package submissions
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -47,9 +48,34 @@ func (p Config) local() bool {
 	return p.JudgeRuntime == "" || p.JudgeRuntime == "docker-local" || p.JudgeRuntime == "cpp17-local"
 }
 
+// SubmissionCatalog separates new submissions and code runs from runtimes retained
+// for saved judge code and rejudging. Both versions must be enabled by the rollout.
+func (p Config) SubmissionCatalog() (items, compatibility []Runtime) {
+	items = p.AvailableRuntimes()
+	const old = "kizu025"
+	if !slices.ContainsFunc(items, func(rt Runtime) bool { return rt.ID == runtimeReplacements[old] }) {
+		return items, nil
+	}
+	for i, rt := range items {
+		if rt.ID == old {
+			return slices.Delete(items, i, i+1), []Runtime{rt}
+		}
+	}
+	return items, nil
+}
+
+func (p Config) submissionRuntimeIDs() []string {
+	items, _ := p.SubmissionCatalog()
+	return runtimeIDs(items)
+}
+
 func (p Config) RuntimeIDs() []string {
-	ids := []string{}
-	for _, rt := range p.AvailableRuntimes() {
+	return runtimeIDs(p.AvailableRuntimes())
+}
+
+func runtimeIDs(items []Runtime) []string {
+	ids := make([]string, 0, len(items))
+	for _, rt := range items {
 		ids = append(ids, rt.ID)
 	}
 	return ids
@@ -65,9 +91,5 @@ func (p Config) ContentRuntimeIDs() []string {
 }
 
 func RuntimeIDs() []string {
-	ids := make([]string, 0, len(Runtimes))
-	for _, rt := range Runtimes {
-		ids = append(ids, rt.ID)
-	}
-	return ids
+	return runtimeIDs(Runtimes)
 }

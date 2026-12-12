@@ -89,7 +89,7 @@ func Replacement(id string, available []string) (string, bool) {
 
 func (p Config) Replacements() map[string]string {
 	result := map[string]string{}
-	available := p.RuntimeIDs()
+	available := p.submissionRuntimeIDs()
 	for id := range runtimeReplacements {
 		if next, ok := Replacement(id, available); ok {
 			result[id] = next

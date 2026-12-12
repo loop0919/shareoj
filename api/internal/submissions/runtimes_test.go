@@ -174,8 +174,16 @@ func TestKizuVersionTransition(t *testing.T) {
 		t.Fatal("new Kizu must not be offered before publication")
 	}
 	s.JudgeEnabledRuntimes = "kizu025,kizu035"
-	if s.storedRuntime("kizu035") != "kizu035-isolate" || s.storedRuntime("kizu025") != "kizu025-isolate" || len(s.Replacements()) != 0 {
-		t.Fatal("both Kizu versions must be independently selectable")
+	for _, id := range []string{"kizu025", "kizu025-isolate", "kizu035"} {
+		if s.storedRuntime(id) != "kizu035-isolate" || s.Replacements()["kizu025"] != "kizu035" {
+			t.Fatal("new submissions and code runs must use Kizu 0.35.0", id)
+		}
+	}
+	if s.runtimeFor("kizu025", s.RuntimeIDs()) != "kizu025-isolate" || !slices.Contains(s.rejudgeRuntimes(), "kizu025-isolate") {
+		t.Fatal("saved generators and rejudges must keep Kizu 0.25.0")
+	}
+	if _, changed := Replacement("kizu025", s.ContentRuntimeIDs()); changed {
+		t.Fatal("saving a problem must keep its original compiler")
 	}
 	s.JudgeEnabledRuntimes = "kizu035"
 	if s.storedRuntime("kizu025") != "kizu035-isolate" || s.Replacements()["kizu025"] != "kizu035" {

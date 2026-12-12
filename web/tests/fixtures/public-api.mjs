@@ -306,7 +306,7 @@ createServer(async (req, res) => {
   else if (path === '/health') res.end('{}')
   else if (path === '/fixture/hits') res.end(JSON.stringify({ hits: busyHits.get(new URL(req.url, 'http://localhost').searchParams.get('key')) ?? 0 }))
   else if (path === '/fixture/runtime-reads') res.end(JSON.stringify({ reads: runtimeReads }))
-  else if (path === '/runtimes') { runtimeReads++; res.end(JSON.stringify({ replacements: { python313: 'python314', kizu025: 'kizu035' }, items: [{ id: 'cpp23-gcc', label: 'C++23 (GCC)' }, { id: 'cpp17', label: 'C++17 (GCC)' }, { id: 'python314', label: 'Python 3.14' }, { id: 'kizu035', label: 'Kizu 0.35.0' }, { id: 'whitespace13', label: 'Whitespace (whitespacers 1.3)' }, { id: 'text', label: 'Text (cat 9.4)' }], languages: [
+  else if (path === '/runtimes') { runtimeReads++; res.end(JSON.stringify({ replacements: { python313: 'python314', kizu025: 'kizu035' }, compatibility: [{ id: 'kizu025', label: 'Kizu 0.25.0' }], items: [{ id: 'cpp23-gcc', label: 'C++23 (GCC)' }, { id: 'cpp17', label: 'C++17 (GCC)' }, { id: 'python314', label: 'Python 3.14' }, { id: 'kizu035', label: 'Kizu 0.35.0' }, { id: 'whitespace13', label: 'Whitespace (whitespacers 1.3)' }, { id: 'text', label: 'Text (cat 9.4)' }], languages: [
     { key: 'cpp', label: 'C++', runtimes: [{ id: 'cpp17', label: 'C++17 (GCC)', language: 'cpp' }, { id: 'cpp23-gcc', label: 'C++23 (GCC)', language: 'cpp' }] },
     { key: 'kizu', label: 'Kizu', runtimes: [{ id: 'kizu035', label: 'Kizu 0.35.0', language: 'kizu' }] },
     { key: 'rust', label: 'Rust', runtimes: [{ id: 'rust2024', label: 'Rust (Edition 2024)', language: 'rust' }] },

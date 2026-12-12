@@ -83,7 +83,11 @@ func submissionError(w http.ResponseWriter, err error) {
 
 func (p submissionHandler) runtimes(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeAuthJSON(w, 200, runtimesResponse{Replacements: p.Replacements(), Items: p.AvailableRuntimes(), Maintenance: p.Maintenance(), Languages: submissions.Languages()})
+	items, compatibility := p.SubmissionCatalog()
+	writeAuthJSON(w, 200, runtimesResponse{
+		Replacements: p.Replacements(), Items: items, Compatibility: compatibility,
+		Maintenance: p.Maintenance(), Languages: submissions.Languages(),
+	})
 }
 
 func newSubmissionID() string {

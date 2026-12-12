@@ -16,7 +16,7 @@ func TestLocalRuntimeCatalog(t *testing.T) {
 			t.Fatal(got)
 		}
 		service := Service{Config: config}
-		if got := service.submissionRuntimes(); !reflect.DeepEqual(got, []string{"cpp23-gcc-local", "python314-local"}) {
+		if got := service.rejudgeRuntimes(); !reflect.DeepEqual(got, []string{"cpp23-gcc-local", "python314-local"}) {
 			t.Fatal(got)
 		}
 		config.JudgeEnabledRuntimes = "none"

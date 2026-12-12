@@ -25,7 +25,7 @@
 | Nim 2.2 | Nim 2.2.10 / GCC 16.2.0 | `nim22` |
 | Go 1.27 | Go 1.27.1 | `go127` |
 | Goose 2026.3 | Goose v2026.3 / GCC 16.2.0 | `goose20263` |
-| Kizu 0.25.0 | Kizu v0.25.0 | `kizu025` |
+| Kizu 0.25.0 | Kizu v0.25.0（新版への切り替え後は既存コード用） | `kizu025` |
 | Kizu 0.35.0 | Kizu v0.35.0 | `kizu035` |
 | Haskell (GHC 9.10 LTS) | GHC 9.10.3 / Stackage LTS 24系列 | `haskell-ghc910` |
 | Common Lisp (SBCL 2.6) | SBCL 2.6.10 | `commonlisp-sbcl26` |
@@ -57,6 +57,9 @@ Javaは`Main`クラスの`public static void main(String[] args)`から実行し
 Gooseは`fn main()`を含めてください。 標準入力は`import os;`で使える`read_stdin`や`read_line`で読み、インタラクティブ問題では`flush_stdout()`でフラッシュしてください。 整数の桁あふれは検査せずに折り返します。 使えるのは標準ライブラリだけで、gitから取得するパッケージには対応していません。
 
 Kizuは`fn main()`を含めてください。
+Kizu 0.35.0 への切り替え後、新規提出とコードテストでは `kizu025` を指定しても `kizu035` で実行します。
+0.25.0 で保存した問題の判定・生成コードや過去の提出の再ジャッジには、引き続き 0.25.0 を使います。
+
 次の例は Kizu 0.35.0 用です。標準入力は`std::io::read_stdin_alloc`でまとめて読み、`std::io::scanner`で整数を取り出せます。
 0.25.0 では、例の`read_stdin_alloc`を`read_stdin`に変えてください。
 出力は`std::io::stdout_writer()`に書き、`flush`で書き出します。
