@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { normalizeTag, tagError, tagListSchema, type Tag } from '~~/shared/types/tag'
-import { canonicalTag } from '~/utils/tag-search'
 
 // Narrows a public list to one tag. The choices are the tags that list actually uses.
 // keep carries the list's other filters across a change of tag.
@@ -23,8 +22,7 @@ async function apply() {
   const value = normalizeTag(text.value)
   message.value = value ? tagError(value) : ''
   if (message.value) return
-  const next = value ? canonicalTag(choices.value, value) : ''
-  if (next !== props.tag) await navigateTo({ path: props.to, query: { ...props.keep, ...next ? { tag: next } : {} } })
+  if (value !== props.tag) await navigateTo({ path: props.to, query: { ...props.keep, ...value ? { tag: value } : {} } })
 }
 // Picking a suggestion applies it at once; typed text waits for Enter.
 function picked(event: Event) {

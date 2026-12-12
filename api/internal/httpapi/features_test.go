@@ -271,20 +271,41 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		return nil
 	})
 
-	step(`^"([^"]+)" が問題 "([^"]+)" を(通常判定|誤差ジャッジ)で英字の大小を(区別する|区別しない)設定にして公開する$`, func(owner, name, mode, setting string) error {
+	editAndPublish := func(owner, name string, edit func(*problems.Draft)) error {
 		path := "/my/problems/" + w.problems[name]
 		var p problems.Problem
 		if err := w.request("GET", path, owner, nil, 200, &p); err != nil {
 			return err
 		}
-		p.Draft.IgnoreCase = setting == "区別しない"
-		if mode == "誤差ジャッジ" {
-			p.Draft.ErrorJudge = &problems.ErrorJudge{Mode: "either", Epsilon: "1e-6"}
-		}
+		edit(&p.Draft)
 		if err := w.request("PUT", path, owner, map[string]any{"version": p.Version, "draft": p.Draft}, 200, &p); err != nil {
 			return err
 		}
 		return w.request("PUT", path+"/publication", owner, map[string]any{"version": p.Version, "publish": true}, 200, nil)
+	}
+
+	step(`^"([^"]+)" が問題 "([^"]+)" にタグ ((?:"[^"]+"(?:, )?)+) を付けて公開する$`, func(owner, name, list string) error {
+		return editAndPublish(owner, name, func(d *problems.Draft) { d.Tags = names(list) })
+	})
+
+	step(`^公開された問題 "([^"]+)" のタグは ((?:"[^"]+"(?:, )?)+) である$`, func(name, list string) error {
+		var p problems.PublicProblem
+		if err := w.request("GET", "/problems/"+w.problems[name], "", nil, 200, &p); err != nil {
+			return err
+		}
+		if want := names(list); !slices.Equal(p.Tags, want) {
+			return fmt.Errorf("tags=%q, want %q", p.Tags, want)
+		}
+		return nil
+	})
+
+	step(`^"([^"]+)" が問題 "([^"]+)" を(通常判定|誤差ジャッジ)で英字の大小を(区別する|区別しない)設定にして公開する$`, func(owner, name, mode, setting string) error {
+		return editAndPublish(owner, name, func(d *problems.Draft) {
+			d.IgnoreCase = setting == "区別しない"
+			if mode == "誤差ジャッジ" {
+				d.ErrorJudge = &problems.ErrorJudge{Mode: "either", Epsilon: "1e-6"}
+			}
+		})
 	})
 
 	step(`^問題 "([^"]+)" の公開情報では英字の大小を(区別する|区別しない)$`, func(name, setting string) error {

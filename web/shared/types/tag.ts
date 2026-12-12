@@ -9,8 +9,6 @@ export type Tag = z.infer<typeof tagSchema>
 export function normalizeTag(value: string) {
   return value.normalize('NFKC').trim().split(/\s+/).filter(Boolean).join(' ')
 }
-// Tags that differ only in letter case are the same tag.
-export const tagKey = (value: string) => normalizeTag(value).toLowerCase()
 
 export function tagError(tag: string) {
   if ([...tag].length > maxTagLength) return `タグは${maxTagLength}文字以内にしてください。`

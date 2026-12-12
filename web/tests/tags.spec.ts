@@ -121,7 +121,7 @@ test('post tags link to the posts that carry them', async ({ page }) => {
   await expect(page.getByText('「Go」のタグが付いた記事はまだありません。')).toBeVisible()
 })
 
-test('the tag filter reuses the spelling in use', async ({ page }, testInfo) => {
+test('the tag filter normalizes width and preserves case', { tag: '@ADR-0057' }, async ({ page }, testInfo) => {
   // The filtered list answers late, so the old page is still shown when the URL changes.
   await page.route(url => url.pathname === '/api/problems' && url.searchParams.get('tag') === 'DP', async route => {
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -134,7 +134,7 @@ test('the tag filter reuses the spelling in use', async ({ page }, testInfo) => 
   await loaded
   await expect(page.locator('#problem-tag-filter-options option')).toHaveCount(3)
   const search = page.getByRole('combobox', { name: 'タグで絞り込む' })
-  await search.fill('ｄｐ')
+  await search.fill('ＤＰ')
   await page.getByRole('button', { name: '絞り込む', exact: true }).click()
   await expect(page).toHaveURL('/problems?tag=DP')
   // The h1 reads 問題 on both pages; only the filtered page's form offers to clear the tag.
@@ -142,6 +142,10 @@ test('the tag filter reuses the spelling in use', async ({ page }, testInfo) => 
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.getByRole('search').screenshot({ path: testInfo.outputPath('tag-filter-dark.png') })
   await page.emulateMedia({ colorScheme: 'light' })
+  await search.fill('ｄｐ')
+  await search.press('Enter')
+  await expect(page).toHaveURL('/problems?tag=dp')
+  await expect(page).toHaveTitle('タグ「dp」の問題 | ShareOJ')
   // Emptying the box and pressing Enter clears the filter too.
   await search.fill('')
   await search.press('Enter')
@@ -167,7 +171,7 @@ test('viewers who hide problem tags get no problem tag search', { tag: '@ADR-002
   await expect(page.getByRole('search', { name: '記事をタグで絞り込む' })).toBeVisible()
 })
 
-test('post editor suggests the tags in use', async ({ page }, testInfo) => {
+test('post editor suggests the tags in use without changing letter case', { tag: '@ADR-0057' }, async ({ page }, testInfo) => {
   const saved: { tags?: string[] }[] = []
   await page.route('**/api/my/posts/*', route => {
     const request = route.request()
@@ -186,12 +190,21 @@ test('post editor suggests the tags in use', async ({ page }, testInfo) => {
   const options = page.getByRole('listbox', { name: 'タグの候補' }).getByRole('option')
   const chips = page.getByRole('list', { name: 'タグ' }).getByRole('listitem')
 
-  // The same tag in another case is picked by Enter, with the spelling in use.
+  // A different case is suggested, but Enter keeps the typed spelling.
   await input.fill('dp')
+  await expect(options).toHaveText([/^DP/, /^dp新しいタグ$/])
+  await expect(options.first()).toHaveAttribute('aria-selected', 'false')
+  await input.press('Enter')
+  await expect(chips).toHaveText(['dp'])
+  await input.fill('ＤＰ')
   await expect(options).toHaveText([/^DP/])
   await expect(options.first()).toHaveAttribute('aria-selected', 'true')
   await input.press('Enter')
-  await expect(chips).toHaveText(['DP'])
+  await expect(chips).toHaveText(['dp', 'DP'])
+  await input.fill('ｄｐ')
+  await expect(options).toHaveCount(0)
+  await input.press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('「dp」はすでに追加されています。')
 
   // Half-width kana find a similar tag; creating a new spelling is the last choice.
   await input.fill('ｾｸﾞﾒﾝﾄ')
@@ -200,34 +213,51 @@ test('post editor suggests the tags in use', async ({ page }, testInfo) => {
   await input.press('ArrowDown')
   await expect(options.first()).toHaveAttribute('aria-selected', 'true')
   await input.press('Enter')
-  await expect(chips).toHaveText(['DP', 'セグメント木'])
-
-  await input.fill('dp')
-  await expect(options).toHaveCount(0)
-  await input.press('Enter')
-  await expect(page.getByRole('alert')).toHaveText('「DP」はすでに追加されています。')
+  await expect(chips).toHaveText(['dp', 'DP', 'セグメント木'])
 
   // Commas separate pasted tags; the text after the last comma stays in the field.
   await input.fill('rust, 新しい　 タグ,グ')
-  await expect(chips).toHaveText(['DP', 'セグメント木', 'Rust', '新しい タグ'])
+  await expect(chips).toHaveText(['dp', 'DP', 'セグメント木', 'rust', '新しい タグ'])
   await expect(input).toHaveValue('グ')
   await input.fill('')
   await page.getByRole('list', { name: 'タグ' }).getByRole('button', { name: '新しい タグを外す' }).click()
 
   // A post or problem has five tags at most.
-  await input.fill('x,y,z,')
-  await expect(chips).toHaveText(['DP', 'セグメント木', 'Rust', 'x', 'y'])
+  await input.fill('x,y,')
+  await expect(chips).toHaveText(['dp', 'DP', 'セグメント木', 'rust', 'x'])
   await expect(page.getByRole('alert')).toHaveText('タグは5個までです。')
   await page.screenshot({ path: testInfo.outputPath('post-editor-five-tags.png') })
-  for (const tag of ['x', 'y']) await page.getByRole('list', { name: 'タグ' }).getByRole('button', { name: `${tag}を外す`, exact: true }).click()
+  await page.getByRole('list', { name: 'タグ' }).getByRole('button', { name: 'xを外す', exact: true }).click()
 
   await page.getByLabel('タイトル', { exact: true }).fill('タグ付きの記事')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('status')).toHaveText('保存済み')
-  expect(saved.at(-1)?.tags).toEqual(['DP', 'セグメント木', 'Rust'])
+  expect(saved.at(-1)?.tags).toEqual(['dp', 'DP', 'セグメント木', 'rust'])
 })
 
-test('problem editor saves tags from problem management', async ({ page }) => {
+test('an exact tag spelling takes priority over a more popular variant', { tag: '@ADR-0057' }, async ({ page }) => {
+  await page.route('**/api/tags', route => route.fulfill({ json: { items: [
+    { name: 'DP', problemCount: 10, postCount: 0 },
+    { name: 'dp', problemCount: 1, postCount: 0 },
+  ] } }))
+  const loaded = tagsLoaded(page)
+  await page.goto('/blog/new')
+  await loaded
+  const input = page.getByRole('combobox', { name: /^タグ/ })
+  await input.fill('dp')
+  const options = page.getByRole('listbox', { name: 'タグの候補' }).getByRole('option')
+  await expect(options).toHaveText([/^dp問題 1$/, /^DP問題 10$/])
+  await input.press('Enter')
+  await expect(page.getByRole('list', { name: 'タグ' }).getByRole('listitem')).toHaveText(['dp'])
+  await input.fill('dp')
+  await expect(options).toHaveText([/^DP問題 10$/])
+  await input.press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('「dp」はすでに追加されています。')
+  await options.first().click()
+  await expect(page.getByRole('list', { name: 'タグ' }).getByRole('listitem')).toHaveText(['dp', 'DP'])
+})
+
+test('problem editor saves tags from problem management', { tag: '@ADR-0057' }, async ({ page }) => {
   await page.goto('/problems/new')
   await expect(page.locator('#problem-title')).toBeEnabled()
   // The statement view leaves the room to the title, limits and source.
@@ -239,9 +269,11 @@ test('problem editor saves tags from problem management', async ({ page }) => {
   const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/my/problems/'))
   await input.fill('ぐらふ')
   await page.getByRole('listbox', { name: 'タグの候補' }).getByRole('option', { name: /^グラフ/ }).click()
-  await expect(page.getByRole('list', { name: 'タグ' }).getByRole('listitem')).toHaveText(['グラフ'])
+  await input.fill('DP,dp')
+  await input.blur()
+  await expect(page.getByRole('list', { name: 'タグ' }).getByRole('listitem')).toHaveText(['グラフ', 'DP', 'dp'])
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  expect((await saved).postDataJSON().draft.tags).toEqual(['グラフ'])
+  expect((await saved).postDataJSON().draft.tags).toEqual(['グラフ', 'DP', 'dp'])
 })
 
 test('wide post editors put the tags beside the title', async ({ page }, testInfo) => {

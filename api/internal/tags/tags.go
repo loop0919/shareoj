@@ -25,10 +25,7 @@ func Normalize(tag string) string {
 	return strings.Join(strings.Fields(norm.NFKC.String(tag)), " ")
 }
 
-// Key compares tags regardless of letter case.
-func Key(tag string) string { return strings.ToLower(Normalize(tag)) }
-
-// Valid accepts normalized tags without commas or control characters, distinct regardless of case.
+// Valid accepts distinct, case-sensitive normalized tags without commas or control characters.
 // The comma is reserved because the editor uses it to separate tags.
 func Valid(list []string) bool {
 	if len(list) > MaxPerItem {
@@ -36,10 +33,10 @@ func Valid(list []string) bool {
 	}
 	seen := map[string]bool{}
 	for _, tag := range list {
-		if tag == "" || tag != Normalize(tag) || utf8.RuneCountInString(tag) > MaxLength || strings.ContainsRune(tag, ',') || strings.IndexFunc(tag, unicode.IsControl) >= 0 || seen[Key(tag)] {
+		if tag == "" || tag != Normalize(tag) || utf8.RuneCountInString(tag) > MaxLength || strings.ContainsRune(tag, ',') || strings.IndexFunc(tag, unicode.IsControl) >= 0 || seen[tag] {
 			return false
 		}
-		seen[Key(tag)] = true
+		seen[tag] = true
 	}
 	return true
 }

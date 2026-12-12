@@ -20,7 +20,7 @@ import (
 	"judge/api/internal/testdb"
 )
 
-// @ADR-0018
+// @ADR-0018 @ADR-0057
 func TestTagsPostgres(t *testing.T) {
 	dsn := testdb.URL(t)
 	ctx := context.Background()
@@ -127,7 +127,7 @@ func TestTagsPostgres(t *testing.T) {
 	// Problem tags are part of the draft and are validated with it.
 	difficulty := 2
 	draft := problems.Draft{Difficulty: &difficulty, Title: "Public A", Markdown: "statement", Editorial: "official", TimeLimitMS: "1000", MemoryLimitMB: "256", TestCases: []problems.TestCase{{Input: "1", Output: "2", IsSample: true}}}
-	for _, invalid := range [][]string{{"ＤＰ"}, {"DP", "dp"}, {"a,b"}, {" DP"}} {
+	for _, invalid := range [][]string{{"ＤＰ"}, {"DP", "DP"}, {"a,b"}, {" DP"}} {
 		bad := draft
 		bad.Tags = invalid
 		request("PUT", "/my/problems/"+public, "alice", map[string]any{"version": 0, "draft": bad}, 400)
@@ -244,9 +244,10 @@ func TestTagsPostgres(t *testing.T) {
 		}
 		return result
 	}
-	save(0, []string{"DP", "Dp"}, 400)
-	created := save(0, []string{"DP", "Rust"}, 200)
-	if !slices.Equal(created.Tags, []string{"DP", "Rust"}) {
+	save(0, []string{"DP", "DP"}, 400)
+	postTags := []string{"DP", "dp", "Rust"}
+	created := save(0, postTags, 200)
+	if !slices.Equal(created.Tags, postTags) {
 		t.Fatal("saved post tags", created.Tags)
 	}
 	kept := save(created.Version, nil, 200)
@@ -260,17 +261,20 @@ func TestTagsPostgres(t *testing.T) {
 	if got := listed("/posts?tag=Rust"); !slices.Equal(got, []string{post}) {
 		t.Fatal("posts tagged Rust", got)
 	}
+	if got := listed("/posts?tag=Dp"); len(got) != 0 {
+		t.Fatal("post tag filter must match exactly", got)
+	}
 	var published posts.Post
 	decode(request("GET", "/posts/"+post, "", nil, 200), &published)
-	if !slices.Equal(published.Tags, []string{"DP", "Rust"}) {
+	if !slices.Equal(published.Tags, postTags) {
 		t.Fatal("public post tags", published.Tags)
 	}
 	var page struct{ Items []posts.Post }
 	decode(request("GET", "/posts", "", nil, 200), &page)
-	if len(page.Items) != 1 || !slices.Equal(page.Items[0].Tags, []string{"DP", "Rust"}) {
+	if len(page.Items) != 1 || !slices.Equal(page.Items[0].Tags, postTags) {
 		t.Fatal("post list tags", page.Items)
 	}
-	want := map[string][2]int64{"DP": {1, 1}, "Rust": {0, 1}, "グラフ": {1, 0}}
+	want := map[string][2]int64{"DP": {1, 1}, "dp": {0, 1}, "Rust": {0, 1}, "グラフ": {1, 0}}
 	if got := tagCounts(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatal("tag counts", got)
 	}
