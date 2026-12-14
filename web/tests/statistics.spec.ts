@@ -43,6 +43,25 @@ test('実績で活動日と言語から問題を開き、匿名を含む月間�
   }
 })
 
+test('実績の問題一覧とランキングは狭い画面でも右上の×で閉じられる', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.route('**/api/users/alice/statistics', route => route.fulfill({ json: statistics }))
+  await page.route('**/api/rankings?*', route => route.fulfill({ json: { items: [], total: 0 } }))
+  await page.goto('/users/alice?tab=statistics')
+  const dialog = page.getByRole('dialog')
+  const close = dialog.getByRole('button', { name: '閉じる', exact: true })
+  for (const name of [/Python/, /最長連続AC日数ランキング/]) {
+    await page.getByRole('button', { name }).click()
+    await expect(close.locator('svg')).toBeVisible()
+    const title = await dialog.getByRole('heading').boundingBox()
+    const button = await close.boundingBox()
+    expect(button!.x).toBeGreaterThan(title!.x + title!.width)
+    expect(button!.y).toBeLessThanOrEqual(title!.y)
+    await close.click()
+    await expect(dialog).toBeHidden()
+  }
+})
+
 test('公開設定で実績を隠すとヒートマップもユーザー名もオフになる', { tag: '@ADR-0058' }, async ({ page }) => {
   let values = { public: true, activity: true, named: true }
   await page.route('**/api/my/visibility', route => {

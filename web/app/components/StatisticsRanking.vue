@@ -24,7 +24,7 @@ const pages = computed(() => Math.ceil((data.value?.total ?? 0) / 50))
 </script>
 <template>
   <dialog v-dialog-dismiss ref="dialog" class="leave-dialog ranking" aria-labelledby="rank-title" @close="$emit('close')">
-    <header><h2 id="rank-title">{{ label }}ランキング</h2><button class="editor-button" @click="dialog?.close()">閉じる</button></header>
+    <header><h2 id="rank-title">{{ label }}ランキング</h2><DialogCloseButton @click="dialog?.close()" /></header>
     <div v-if="periodic" class="choose">
       <button v-for="[key, name] in periods" :key="key" class="editor-button" :aria-pressed="mode === key" @click="mode = key">{{ name }}</button>
       <select v-if="mode !== 'all'" v-model="year" class="editor-button" aria-label="年">
@@ -60,7 +60,7 @@ const pages = computed(() => Math.ceil((data.value?.total ?? 0) / 50))
 <style scoped>
 dialog.ranking { width: min(36rem, 94vw); max-height: 85dvh; overflow: auto; }
 header, .choose, nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
-header { justify-content: space-between; }
+header { justify-content: space-between; flex-wrap: nowrap; align-items: flex-start; }
 h2 { margin: 0; }
 [aria-pressed=true], [aria-current] { color: var(--color-accent); background: var(--color-accent-soft); border-color: currentColor; }
 table { width: 100%; font-variant-numeric: tabular-nums; }

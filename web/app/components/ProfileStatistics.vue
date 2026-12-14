@@ -119,7 +119,7 @@ function openDay(date: string, ids: string[]) {
     </section>
     <StatisticsRanking v-if="metric" v-bind="metric" @close="metric = undefined" />
     <dialog v-dialog-dismiss ref="dialog" class="leave-dialog" aria-labelledby="selection">
-      <header><h2 id="selection">{{ selection }}</h2><button class="editor-button" @click="dialog?.close()">閉じる</button></header>
+      <header><h2 id="selection">{{ selection }}</h2><DialogCloseButton @click="dialog?.close()" /></header>
       <ul><li v-for="p in problemList" :key="p.id">
         <NuxtLink :to="'/problems/' + shortId(p.id)">{{ p.title }}</NuxtLink>
         <span v-if="p.published" class="muted">（作問）</span>
@@ -131,6 +131,7 @@ function openDay(date: string, ids: string[]) {
 .statistics { padding: 18px 0 60px; font-variant-numeric: tabular-nums; }
 header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: .875rem; }
 header p, header h2 { margin: 0; }
+dialog header { flex-wrap: nowrap; align-items: flex-start; }
 .block { padding-block: 32px; }
 .block + .block { border-top: 1px solid var(--color-line); }
 dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 210px),1fr)); gap: 20px 24px; margin-block: 22px; }
