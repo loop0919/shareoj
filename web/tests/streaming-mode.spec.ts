@@ -164,7 +164,7 @@ test('the settings page shows only 配信モード in streaming mode', async ({ 
 test('the settings page lists every item without streaming mode', async ({ page }) => {
   await signIn(page)
   await page.goto('/my/settings?tab=identity')
-  await expect(page.getByRole('navigation', { name: '設定の項目' }).getByRole('button')).toHaveText(['プロフィール', '外部サービス', '実績の公開設定', '認証設定', 'プッシュ通知', '配信モード', 'アカウント削除'])
+  await expect(page.getByRole('navigation', { name: '設定の項目' }).getByRole('button')).toHaveText(['プロフィール', '外部サービス', '公開設定', '認証設定', 'プッシュ通知', '配信モード', 'アカウント削除'])
   await expect(page.getByRole('textbox').first()).toBeVisible()
 })
 

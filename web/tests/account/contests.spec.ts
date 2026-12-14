@@ -14,7 +14,7 @@ test('a contest is created in the editor, its problems reordered and pointed, an
   const second = await seed(page, 'コンテスト選択B')
   await page.goto('/my')
   const tabs = page.getByRole('navigation', { name: 'マイページのコンテンツ' })
-  await expect(tabs.getByRole('button')).toHaveText(['自分の問題', 'テスト中の問題', '記事', 'コンテスト', '通知'])
+  await expect(tabs.getByRole('button')).toHaveText(['自分の問題', 'テスト中の問題', '記事', 'コンテスト', '実績', '通知'])
   await tabs.getByRole('button', { name: 'コンテスト', exact: true }).click()
   await expect(page.getByRole('heading', { name: '作成したコンテスト', exact: true })).toBeVisible()
   await page.getByRole('link', { name: '新規コンテスト', exact: true }).click()

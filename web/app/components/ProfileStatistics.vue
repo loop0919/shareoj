@@ -52,7 +52,7 @@ function openDay(date: string, ids: string[]) {
   <div v-else class="statistics">
     <header>
       <p class="muted">順位を選ぶと、項目ごとのランキングを確認できます。</p>
-      <NuxtLink v-if="own" to="/my/settings?tab=visibility">実績の公開設定</NuxtLink>
+      <NuxtLink v-if="own" to="/my/settings?tab=visibility">公開設定</NuxtLink>
     </header>
     <section v-for="group in sections" :key="group.key" class="block">
       <ActivityCalendar v-if="group.key === 'activity' && data.historyVisible" :days="data.activity ?? []" @select="openDay" />

@@ -5,13 +5,16 @@ const route = useRoute()
 const router = useRouter()
 // The folder view beta puts own problems, tested problems and posts in one tab. While it is off the page is as before.
 const folderView = computed(() => !!profile.value?.folderView)
+const contentTabs = [['problems', '自分の問題'], ['testing', 'テスト中の問題'], ['posts', '記事']] as const
+const libraryTabs = [['library', '問題と記事']] as const
+const commonTabs = [['contests', 'コンテスト'], ['statistics', '実績'], ['events', '通知']] as const
+const tabs = computed(() => [...(folderView.value ? libraryTabs : contentTabs), ...commonTabs])
 const activeContent = computed({
   get: () => {
     const tab = String(route.query.tab)
     // With the beta on, the old tabs' URLs open the library, which narrows itself to their kind; with it off, the
     // library's URL opens 自分の問題.
-    if (folderView.value) return ['contests', 'events'].includes(tab) ? tab : 'library'
-    return ['problems', 'testing', 'posts', 'contests', 'events'].includes(tab) ? tab : 'problems'
+    return tabs.value.find(([key]) => key === tab)?.[0] ?? (folderView.value ? 'library' : 'problems')
   },
   set: tab => { void router.replace({ query: { ...route.query, tab, status: undefined } }) },
 })
@@ -58,17 +61,8 @@ async function switchFolderView(enabled: boolean) {
       <p class="muted"><span :id="switchNote">自分の問題、テスト中の問題、記事を1つの一覧にまとめ、フォルダに分けて整理できます。</span><a href="https://github.com/loop0919/shareoj/issues/new?template=feature_request.yml" target="_blank" rel="noopener noreferrer">意見を送る ↗</a></p>
       <p v-if="switchMessage" role="alert" class="editor-error">{{ switchMessage }}</p>
     </div>
-    <nav v-if="!folderView" class="content-menu" aria-label="マイページのコンテンツ">
-      <button :aria-pressed="activeContent === 'problems'" @click="activeContent = 'problems'">自分の問題</button>
-      <button :aria-pressed="activeContent === 'testing'" @click="activeContent = 'testing'">テスト中の問題</button>
-      <button :aria-pressed="activeContent === 'posts'" @click="activeContent = 'posts'">記事</button>
-      <button :aria-pressed="activeContent === 'contests'" @click="activeContent = 'contests'">コンテスト</button>
-      <button :aria-pressed="activeContent === 'events'" @click="activeContent = 'events'">通知</button>
-    </nav>
-    <nav v-else class="content-menu" aria-label="マイページのコンテンツ">
-      <button :aria-pressed="activeContent === 'library'" @click="activeContent = 'library'">問題と記事</button>
-      <button :aria-pressed="activeContent === 'contests'" @click="activeContent = 'contests'">コンテスト</button>
-      <button :aria-pressed="activeContent === 'events'" @click="activeContent = 'events'">通知</button>
+    <nav class="content-menu" aria-label="マイページのコンテンツ">
+      <button v-for="[key, label] in tabs" :key="key" :aria-pressed="activeContent === key" @click="activeContent = key">{{ label }}</button>
     </nav>
     <template v-if="!folderView">
       <SavedProblems v-show="activeContent === 'problems'" :status="tabStatus('problems')" @update:status="statusFilter = $event" />
@@ -77,6 +71,7 @@ async function switchFolderView(enabled: boolean) {
     </template>
     <ContentLibrary v-else-if="activeContent === 'library'" />
     <ContestList v-if="activeContent === 'contests'" v-model:status="statusFilter" mine />
+    <ProfileStatistics v-if="activeContent === 'statistics'" :key="profile.handle" :handle="profile.handle" own />
     <EventHistory v-if="activeContent === 'events'" />
   </section>
 </template>

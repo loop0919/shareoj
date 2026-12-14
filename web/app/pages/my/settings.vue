@@ -4,7 +4,7 @@ const { profile } = useAccount()
 const route = useRoute()
 const router = useRouter()
 const { streaming } = useStreamingMode()
-const allTabs = [['identity', 'プロフィール'], ['services', '外部サービス'], ['visibility', '実績の公開設定'], ['security', '認証設定'], ['notifications', 'プッシュ通知'], ['streaming', '配信モード'], ['deletion', 'アカウント削除']] as const
+const allTabs = [['identity', 'プロフィール'], ['services', '外部サービス'], ['visibility', '公開設定'], ['security', '認証設定'], ['notifications', 'プッシュ通知'], ['streaming', '配信モード'], ['deletion', 'アカウント削除']] as const
 type Tab = typeof allTabs[number][0]
 // Streaming mode leaves only its own item, whatever ?tab= asks for.
 const tabs = computed(() => streaming.value ? allTabs.filter(([key]) => key === 'streaming') : allTabs)
