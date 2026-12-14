@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Statistics } from '~~/shared/types/statistics'
 import { shortId } from '~~/shared/utils/short-id'
-import { japanDate } from '~/utils/japan-time'
+import { japanDate, japanInput } from '~/utils/japan-time'
 import { vDialogDismiss } from '~/utils/dialog-dismiss'
 
 const props = defineProps<{ handle: string, own: boolean }>()
@@ -30,7 +30,22 @@ const sections = [
 const metric = ref<{ metric: string, label: string, unit: string }>()
 const rating = computed(() => data.value?.difficulty)
 const difference = computed(() => rating.value ? rating.value.set - rating.value.voted : 0)
-const rounds = computed(() => data.value?.rounds.slice().reverse() ?? [])
+const datedRounds = computed(() => (data.value?.rounds ?? []).map(round => {
+  const date = japanInput(round.at)
+  return { ...round, year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)), day: Number(date.slice(8, 10)) }
+}))
+const years = computed(() => [...new Set(datedRounds.value.map(r => r.year))])
+const year = ref(0)
+const month = ref(0)
+watch(datedRounds, items => {
+  const latest = items.at(-1)
+  if (latest) {
+    year.value = latest.year
+    month.value = latest.month
+  }
+}, { immediate: true })
+const rounds = computed(() => datedRounds.value.filter(r => r.year === year.value && r.month === month.value))
+const monthLabel = computed(() => `${year.value}年${month.value}月`)
 const resultLabel: Record<string, string> = { ac: 'AC', wrong: '0点', partial: '部分点', staff: '作問・テスター', '': '未提出' }
 type Problems = Statistics['problems']
 const problemList = ref<Problems>([])
@@ -94,9 +109,15 @@ function openDay(date: string, ids: string[]) {
       </div>
       <template v-if="group.key === 'featured'">
         <p class="muted">集計を終えた回が対象です。作問者とテスターは参加と連続参加に含めます。</p>
-        <div v-if="rounds.length" class="content-table-scroll">
-          <table class="content-table rounds">
-            <thead><tr><th>出題日</th><th v-for="r in rounds" :key="r.at"><NuxtLink :to="{ path: '/featured/standings', query: { at: r.at } }">{{ japanDate(r.at) }}</NuxtLink></th></tr></thead>
+        <div v-if="years.length" class="period" role="group" aria-label="出題年月">
+          <StatisticsPeriodSelect v-model:year="year" v-model:month="month" :years="years" monthly />
+        </div>
+        <p v-if="years.length && !rounds.length" class="muted">この月の定期便に集計済みの回はありません。</p>
+        <div v-if="rounds.length" :key="monthLabel" class="content-table-scroll">
+          <table class="content-table rounds" :aria-label="monthLabel + 'の定期便'">
+            <thead><tr><th>出題日</th><th v-for="r in rounds" :key="r.at">
+              <NuxtLink :to="{ path: '/featured/standings', query: { at: r.at } }" :aria-label="`${monthLabel}${r.day}日の順位表`">{{ r.day }}日</NuxtLink>
+            </th></tr></thead>
             <tbody><tr v-for="part in (['easy','hard'] as const)" :key="part">
               <th>{{ part === 'easy' ? 'Easy' : 'Hard' }}</th>
               <td v-for="r in rounds" :key="r.at">
@@ -147,9 +168,10 @@ h3 { font-size: 1rem; font-weight: 600; }
 .scale i { width: 16px; border-radius: 50%; background: var(--color-accent); }
 .labels { display: flex; justify-content: space-between; font-size: .75rem; color: var(--color-muted); margin-bottom: 20px; }
 .content-table-scroll { overflow-x: auto; }
+.period { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 20px; }
 .rounds { width: max-content; }
+.rounds th:not(:first-child), .rounds td { text-align: center; }
 .rounds th:first-child { position: sticky; left: 0; background: var(--color-paper); }
-.rounds td { text-align: center; }
 [data-result] { padding: 5px 9px; border-radius: 4px; font-size: .8rem; color: var(--color-muted); }
 [data-result=ac] { background: var(--color-accent-soft); font-weight: 700; color: var(--color-accent); }
 [data-result=partial] { color: light-dark(#8a5600,#ffcb73); }

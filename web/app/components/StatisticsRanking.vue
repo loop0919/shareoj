@@ -12,6 +12,7 @@ const periods = [['all', '全期間'], ['year', '年間'], ['month', '月間']] 
 const mode = ref<'all' | 'year' | 'month'>('all')
 const today = japanInput(new Date().toISOString())
 const thisYear = Number(today.slice(0, 4))
+const years = Array.from({ length: thisYear - 2025 }, (_, i) => thisYear - i)
 const year = ref(thisYear)
 const month = ref(Number(today.slice(5, 7)))
 const period = computed(() => mode.value === 'all' ? '' : mode.value === 'year' ? String(year.value) : `${year.value}-${String(month.value).padStart(2, '0')}`)
@@ -27,12 +28,7 @@ const pages = computed(() => Math.ceil((data.value?.total ?? 0) / 50))
     <header><h2 id="rank-title">{{ label }}ランキング</h2><DialogCloseButton @click="dialog?.close()" /></header>
     <div v-if="periodic" class="choose">
       <button v-for="[key, name] in periods" :key="key" class="editor-button" :aria-pressed="mode === key" @click="mode = key">{{ name }}</button>
-      <select v-if="mode !== 'all'" v-model="year" class="editor-button" aria-label="年">
-        <option v-for="n in thisYear - 2025" :key="n" :value="thisYear + 1 - n">{{ thisYear + 1 - n }}年</option>
-      </select>
-      <select v-if="mode === 'month'" v-model="month" class="editor-button" aria-label="月">
-        <option v-for="n in 12" :key="n" :value="n">{{ n }}月</option>
-      </select>
+      <StatisticsPeriodSelect v-if="mode !== 'all'" v-model:year="year" v-model:month="month" :years="years" :monthly="mode === 'month'" />
     </div>
     <p v-if="metric === 'solved'" class="muted">初めてACした日を日本時間で集計します。</p>
     <p v-if="status === 'error'" role="alert">順位を取得できませんでした。<button class="editor-button" @click="refresh()">再試行</button></p>

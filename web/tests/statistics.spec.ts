@@ -36,11 +36,50 @@ test('実績で活動日と言語から問題を開き、匿名を含む月間�
   const request = page.waitForRequest(req => req.url().includes('rankings?') && new URL(req.url()).searchParams.get('period') === date.slice(0, 7))
   await dialog.getByRole('button', { name: '月間' }).click()
   expect(new URL((await request).url()).searchParams.get('metric')).toBe('solved')
+  await expect(dialog.getByRole('combobox', { name: '年' })).toHaveValue(date.slice(0, 4))
+  await expect(dialog.getByRole('combobox', { name: '月' })).toHaveValue(String(Number(date.slice(5, 7))))
   await page.keyboard.press('Escape')
   for (const width of [320, 768, 1200]) {
     await page.setViewportSize({ width, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+})
+
+test('定期便は日本時間の出題年月で絞り込み、年月と出題日を昇順に表示する', { tag: '@ADR-0058' }, async ({ page }) => {
+  const dates = ['2025-01-02T13:00:00Z', '2025-12-29T13:00:00Z', '2025-12-31T15:00:00Z', '2026-01-05T13:00:00Z']
+  const rounds = dates.map(at => ({ ...statistics.rounds[0], at }))
+  await page.route('**/api/users/alice/statistics', route => route.fulfill({ json: { ...statistics, rounds } }))
+  await page.goto('/users/alice?tab=statistics')
+  const period = page.getByRole('group', { name: '出題年月' })
+  const year = period.getByRole('combobox', { name: '年', exact: true })
+  const month = period.getByRole('combobox', { name: '月', exact: true })
+  await expect(year.locator('option')).toHaveText(['2025年', '2026年'])
+  await expect(month.locator('option')).toHaveText(Array.from({ length: 12 }, (_, i) => `${i + 1}月`))
+  await expect(year).toHaveValue('2026')
+  await expect(month).toHaveValue('1')
+  await expect(page.getByRole('table', { name: /の定期便/ })).toHaveCount(1)
+  const january = page.getByRole('table', { name: '2026年1月' })
+  await expect(january.locator('thead th')).toHaveText(['出題日', '1日', '5日'])
+  const standings = january.getByRole('link', { name: '2026年1月1日の順位表' })
+  const url = new URL((await standings.getAttribute('href'))!, page.url())
+  expect(url.pathname).toBe('/featured/standings')
+  expect(url.searchParams.get('at')).toBe(dates[2])
+  await expect(january.getByRole('link', { name: 'AC' }).last()).toHaveAttribute('href', '/problems/' + shortId(id))
+  await month.selectOption('12')
+  await expect(january).toHaveCount(0)
+  await expect(page.getByText('この月の定期便に集計済みの回はありません。')).toBeVisible()
+  await year.selectOption('2025')
+  await expect(page.getByRole('table', { name: '2025年12月' }).locator('thead th')).toHaveText(['出題日', '29日'])
+  await month.selectOption('1')
+  await expect(page.getByRole('table', { name: '2025年1月' }).locator('thead th')).toHaveText(['出題日', '2日'])
+})
+
+test('集計済みの定期便がなければ出題年月と表を表示しない', async ({ page }) => {
+  await page.route('**/api/my/statistics', route => route.fulfill({ json: { ...statistics, rounds: [] } }))
+  await page.goto('/my?tab=statistics')
+  await expect(page.getByRole('heading', { name: '定期便', exact: true })).toBeVisible()
+  await expect(page.getByRole('group', { name: '出題年月' })).toHaveCount(0)
+  await expect(page.getByRole('table', { name: /の定期便/ })).toHaveCount(0)
 })
 
 test('実績の問題一覧とランキングは狭い画面でも右上の×で閉じられる', async ({ page }) => {
