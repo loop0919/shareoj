@@ -35,6 +35,8 @@ curl https://api.share-oj.net/problems
 | `/featured` | 定期便の出題 |
 | `/posts` | 公開記事の一覧 |
 | `/users/{handle}` | 公開プロフィール |
+| `/users/{handle}/statistics` | 実績。非公開のときは404。活動を非公開にした人の日別記録は含みません。 |
+| `/rankings?metric=solved` | AC問題数の順位。年や月の指定は `period=2026` や `period=2026-12`。匿名の人の `handle` は空文字です。 |
 | `/users?handles=a,b` | 複数ユーザーのアイコン（最大20件） |
 | `/runtimes` | 提出に使える言語（`items`）と、旧IDから現在使えるIDへの対応表（`replacements`） |
 | `/stats` | 公開中の問題の数と提出の数（最大5分前の値） |

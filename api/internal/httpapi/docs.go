@@ -19,6 +19,8 @@ import (
 
 // Aliases keep the original response types available beside route-local handlers.
 type (
+	statisticsResponse          = profiles.Statistics
+	rankingResponse             = profiles.Ranking
 	publicProblemResponse       = problems.PublicProblem
 	publicProblemPage           = countedCursorResponse[problems.PublicProblem]
 	publicPostResponse          = posts.Post
@@ -70,10 +72,11 @@ type runtimesResponse struct {
 }
 
 type publicProfileResponse struct {
-	Handle    string            `json:"handle"`
-	Avatar    string            `json:"avatar"`
-	CreatedAt time.Time         `json:"createdAt"`
-	Accounts  profiles.Accounts `json:"accounts"`
+	StatsPublic bool              `json:"statsPublic"`
+	Handle      string            `json:"handle"`
+	Avatar      string            `json:"avatar"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	Accounts    profiles.Accounts `json:"accounts"`
 }
 
 type publicIconsResponse struct {

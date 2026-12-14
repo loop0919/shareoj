@@ -158,7 +158,7 @@ func (p profileHandler) publicProfile(w http.ResponseWriter, r *http.Request) {
 		authError(w, 503, "database_unavailable")
 		return
 	}
-	writeAuthJSON(w, 200, publicProfileResponse{Handle: profile.Handle, Avatar: profile.Avatar, CreatedAt: profile.CreatedAt, Accounts: profile.Accounts})
+	writeAuthJSON(w, 200, publicProfileResponse{StatsPublic: profile.StatsPublic, Handle: profile.Handle, Avatar: profile.Avatar, CreatedAt: profile.CreatedAt, Accounts: profile.Accounts})
 }
 
 // An icon is at most 180,000 bytes (cleanAvatar), so this many of them stay well under the 6 MB a Lambda may answer.

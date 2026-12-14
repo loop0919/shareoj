@@ -7,6 +7,6 @@ export default defineEventHandler(async event => {
   const handle = getRouterParam(event, 'handle') ?? ''
   if (!userHandle.test(handle)) throw createError({ statusCode: 404 })
   return upstream(z.object({
-    accounts: accountsSchema.prefault({}), handle: z.string(), avatar: z.string(), createdAt: z.string().datetime({ offset: true }),
+    statsPublic: z.boolean().default(false), accounts: accountsSchema.prefault({}), handle: z.string(), avatar: z.string(), createdAt: z.string().datetime({ offset: true }),
   }), await publicContent(event, `/users/${handle}`))
 })

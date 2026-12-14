@@ -194,6 +194,32 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		sc.Step(pattern, fn)
 	}
 
+	step(`^"([^"]+)" が実績を非公開にする$`, func(owner string) error {
+		return w.request("PUT", "/my/visibility", owner, map[string]bool{"public": false, "activity": true, "named": true}, 200, nil)
+	})
+	step(`^"([^"]+)" の実績は本人だけが読める$`, func(owner string) error {
+		if err := w.request("GET", "/users/"+owner+"/statistics", "", nil, 404, nil); err != nil {
+			return err
+		}
+		var s profiles.Statistics
+		if err := w.request("GET", "/my/statistics", owner, nil, 200, &s); err != nil {
+			return err
+		}
+		if !s.HistoryVisible || s.Values["published"] != 1 {
+			return fmt.Errorf("missing private activity: %+v", s)
+		}
+		return nil
+	})
+	step(`^作問数ランキングの先頭は匿名で1問である$`, func() error {
+		var result profiles.Ranking
+		if err := w.request("GET", "/rankings?metric=published", "", nil, 200, &result); err != nil {
+			return err
+		}
+		if len(result.Items) != 1 || result.Items[0] != (profiles.RankEntry{Rank: 1, Value: 1}) {
+			return fmt.Errorf("unexpected rankings: %+v", result)
+		}
+		return nil
+	})
 	step(`^提出に使える言語が "([^"]+)" だけである$`, w.useRuntimes)
 	step(`^ジャッジが "([^"]+)" を実行できる$`, w.useRuntimes)
 

@@ -66,3 +66,4 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0055](0055-move-judge-code-to-new-runtime-versions.md) | Accepted | 言語の版を上げるときに問題のコードを新しい版へ移す |
 | [0056](0056-rotate-judge-primary.md) | Accepted | 配布の予備機を加えて5台を並行で検証する |
 | [0057](0057-case-sensitive-tags.md) | Accepted | 問題と記事のタグで大文字と小文字を区別する |
+| [0058](0058-profile-statistics.md) | Accepted | プロフィールに実績と項目ごとの順位を表示する |

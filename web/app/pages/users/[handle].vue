@@ -9,8 +9,12 @@ if (error.value || !profile.value) throw createError({
   statusMessage: error.value?.statusCode === 404 ? 'ユーザーが見つかりません' : 'ユーザー情報を取得できませんでした',
   fatal: true,
 })
+const { profile: account } = useAccount()
+const { streaming } = useStreamingMode()
+const own = computed(() => !streaming.value && account.value?.handle === handle)
+const showStats = computed(() => profile.value?.statsPublic || own.value)
 const activeContent = computed({
-  get: () => route.query.tab === 'posts' ? 'posts' : 'problems',
+  get: () => route.query.tab === 'statistics' && showStats.value ? 'statistics' : route.query.tab === 'posts' ? 'posts' : 'problems',
   set: tab => { void router.replace({ query: { ...route.query, tab } }) },
 })
 const joined = computed(() => new Date(profile.value!.createdAt).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', timeZone: 'Asia/Tokyo' }))
@@ -26,8 +30,10 @@ useSeoMeta({ title: () => `${profile.value?.handle} | ShareOJ` })
     <nav class="content-menu" aria-label="公開コンテンツ">
       <button :aria-pressed="activeContent === 'problems'" @click="activeContent = 'problems'">問題</button>
       <button :aria-pressed="activeContent === 'posts'" @click="activeContent = 'posts'">記事</button>
+      <button v-if="showStats" :aria-pressed="activeContent === 'statistics'" @click="activeContent = 'statistics'">実績</button>
     </nav>
-    <PublicUserContent :key="`${handle}:${activeContent}`" :handle="handle" :kind="activeContent" />
+    <ProfileStatistics v-if="activeContent === 'statistics'" :key="String(own)" :own="own" :handle="handle" />
+    <PublicUserContent v-else :key="`${handle}:${activeContent}`" :handle="handle" :kind="activeContent" />
   </section>
 </template>
 <style scoped src="../../assets/css/profile.css"></style>

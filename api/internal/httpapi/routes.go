@@ -160,6 +160,8 @@ func registerRoutes(mux routeMux, d handlerDependencies) {
 		mux.HandleFunc(pattern, auth.require(handler, true, 10*time.Second))
 	}
 	public("GET /users/{handle}", profiles.publicProfile, false, publicOperation{Summary: "公開プロフィール", Response: publicProfileResponse{}})
+	public("GET /users/{handle}/statistics", anonymous(profiles.statistics), true, publicOperation{Summary: "公開実績", Description: "非公開なら404。活動を非公開にした利用者の日別記録は含めません。", Response: statisticsResponse{}})
+	public("GET /rankings", profiles.rankings, true, publicOperation{Summary: "実績の項目別順位", Parameters: rankingParameters(), Response: rankingResponse{}})
 	public("GET /users", profiles.publicIcons, false, publicOperation{Summary: "複数ユーザーのアイコン", Description: "指定したユーザーIDのアイコンを、ユーザーIDの昇順でまとめて返します。存在しないユーザーIDと退会したユーザーは結果に含めません。avatarはPNGのdata URLで、未設定なら空文字です。", Parameters: iconParameters(), Response: publicIconsResponse{}})
 	public("GET /contests", anonymous(contests.contestList), true, publicOperation{Summary: "コンテスト一覧", Description: "開始日時の降順。各要素のproblemsは空配列で、問題数はproblemCountで返します。問題一覧は詳細APIで取得します。", Response: publicContestPage{}, Parameters: offsetParameters()})
 	public("GET /contests/upcoming", anonymous(contests.upcomingContests), false, publicOperation{Summary: "開始が近いコンテスト", Description: "7日以内に開始するコンテストを、開始日時の昇順で最大5件返します。開催中のコンテストは含みません。", Response: publicScheduledContests{}})
@@ -278,6 +280,9 @@ func registerRoutes(mux routeMux, d handlerDependencies) {
 	private("DELETE /my/account", account.remove, true)
 	mux.HandleFunc("GET /my/profile", auth.require(profiles.profile, false, 10*time.Second))
 	mux.HandleFunc("PUT /my/profile", auth.require(profiles.profile, false, 10*time.Second))
+	private("GET /my/statistics", profiles.statistics, true)
+	private("GET /my/visibility", profiles.visibility, false)
+	private("PUT /my/visibility", profiles.visibility, false)
 	private("PUT /my/folder-view", profiles.folderView, false)
 	private("GET /my/problems", problems.problem, true)
 	private("GET /my/problems/{id}", problems.problem, true)

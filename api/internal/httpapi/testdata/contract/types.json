@@ -2220,6 +2220,139 @@
       ],
       "type": "object"
     },
+    "profiles.Competition": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "participants": {
+          "type": "integer"
+        },
+        "problems": {
+          "type": "integer"
+        },
+        "rank": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "string"
+        },
+        "solved": {
+          "type": "integer"
+        },
+        "startsAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "startsAt",
+        "rank",
+        "participants",
+        "score",
+        "solved",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "profiles.Day": {
+      "properties": {
+        "accepted": {
+          "type": "integer"
+        },
+        "date": {
+          "type": "string"
+        },
+        "first": {
+          "type": "integer"
+        },
+        "problems": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "published": {
+          "type": "integer"
+        },
+        "submitted": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "date",
+        "submitted",
+        "accepted",
+        "first",
+        "published",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "profiles.Difficulty": {
+      "properties": {
+        "absolute": {
+          "type": "number"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "set": {
+          "type": "number"
+        },
+        "voted": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "count",
+        "set",
+        "voted",
+        "absolute"
+      ],
+      "type": "object"
+    },
+    "profiles.ProblemRecord": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "languages": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "level": {
+          "type": "integer"
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "level",
+        "published",
+        "languages"
+      ],
+      "type": "object"
+    },
     "profiles.Profile": {
       "properties": {
         "accounts": {
@@ -2238,6 +2371,9 @@
         "handle": {
           "type": "string"
         },
+        "statsPublic": {
+          "type": "boolean"
+        },
         "version": {
           "type": "integer"
         }
@@ -2248,7 +2384,172 @@
         "avatar",
         "version",
         "createdAt",
-        "folderView"
+        "folderView",
+        "statsPublic"
+      ],
+      "type": "object"
+    },
+    "profiles.RankEntry": {
+      "properties": {
+        "handle": {
+          "type": "string"
+        },
+        "rank": {
+          "type": "integer"
+        },
+        "value": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "handle",
+        "value",
+        "rank"
+      ],
+      "type": "object"
+    },
+    "profiles.Ranking": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/profiles.RankEntry"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    },
+    "profiles.Round": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "easy": {
+          "$ref": "#/components/profiles.Slot"
+        },
+        "hard": {
+          "$ref": "#/components/profiles.Slot"
+        }
+      },
+      "required": [
+        "at",
+        "easy",
+        "hard"
+      ],
+      "type": "object"
+    },
+    "profiles.Slot": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "profiles.Statistics": {
+      "properties": {
+        "activity": {
+          "items": {
+            "$ref": "#/components/profiles.Day"
+          },
+          "type": "array"
+        },
+        "contests": {
+          "items": {
+            "$ref": "#/components/profiles.Competition"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "difficulty": {
+          "$ref": "#/components/profiles.Difficulty"
+        },
+        "historyVisible": {
+          "type": "boolean"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/components/profiles.ProblemRecord"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "ranks": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "rounds": {
+          "items": {
+            "$ref": "#/components/profiles.Round"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "values": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "values",
+        "ranks",
+        "problems",
+        "historyVisible",
+        "rounds",
+        "contests"
+      ],
+      "type": "object"
+    },
+    "profiles.Visibility": {
+      "properties": {
+        "activity": {
+          "type": "boolean"
+        },
+        "named": {
+          "type": "boolean"
+        },
+        "public": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "public",
+        "activity",
+        "named"
       ],
       "type": "object"
     },
@@ -2733,6 +3034,15 @@
     },
     "profiles.Profile": {
       "$ref": "#/components/profiles.Profile"
+    },
+    "profiles.Ranking": {
+      "$ref": "#/components/profiles.Ranking"
+    },
+    "profiles.Statistics": {
+      "$ref": "#/components/profiles.Statistics"
+    },
+    "profiles.Visibility": {
+      "$ref": "#/components/profiles.Visibility"
     },
     "submissions.CodeRun": {
       "$ref": "#/components/submissions.CodeRun"
