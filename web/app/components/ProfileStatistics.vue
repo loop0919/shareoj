@@ -30,9 +30,13 @@ const sections = [
 const metric = ref<{ metric: string, label: string, unit: string }>()
 const rating = computed(() => data.value?.difficulty)
 const difference = computed(() => rating.value ? rating.value.set - rating.value.voted : 0)
+const weekday = new Intl.DateTimeFormat('ja-JP', { weekday: 'short', timeZone: 'Asia/Tokyo' })
 const datedRounds = computed(() => (data.value?.rounds ?? []).map(round => {
   const date = japanInput(round.at)
-  return { ...round, year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)), day: Number(date.slice(8, 10)) }
+  return {
+    ...round, year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)),
+    day: Number(date.slice(8, 10)), weekday: weekday.format(new Date(round.at)),
+  }
 }))
 const years = computed(() => [...new Set(datedRounds.value.map(r => r.year))])
 const year = ref(0)
@@ -116,7 +120,7 @@ function openDay(date: string, ids: string[]) {
         <div v-if="rounds.length" :key="monthLabel" class="content-table-scroll">
           <table class="content-table rounds" :aria-label="monthLabel + 'の定期便'">
             <thead><tr><th>出題日</th><th v-for="r in rounds" :key="r.at">
-              <NuxtLink :to="{ path: '/featured/standings', query: { at: r.at } }" :aria-label="`${monthLabel}${r.day}日の順位表`">{{ r.day }}日</NuxtLink>
+              <NuxtLink :to="{ path: '/featured/standings', query: { at: r.at } }" :aria-label="`${monthLabel}${r.day}日${r.weekday}曜日の順位表`">{{ r.day }} ({{ r.weekday }})</NuxtLink>
             </th></tr></thead>
             <tbody><tr v-for="part in (['easy','hard'] as const)" :key="part">
               <th>{{ part === 'easy' ? 'Easy' : 'Hard' }}</th>

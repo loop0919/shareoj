@@ -59,8 +59,8 @@ test('定期便は日本時間の出題年月で絞り込み、年月と出題�
   await expect(month).toHaveValue('1')
   await expect(page.getByRole('table', { name: /の定期便/ })).toHaveCount(1)
   const january = page.getByRole('table', { name: '2026年1月' })
-  await expect(january.locator('thead th')).toHaveText(['出題日', '1日', '5日'])
-  const standings = january.getByRole('link', { name: '2026年1月1日の順位表' })
+  await expect(january.locator('thead th')).toHaveText(['出題日', '1 (木)', '5 (月)'])
+  const standings = january.getByRole('link', { name: '2026年1月1日木曜日の順位表' })
   const url = new URL((await standings.getAttribute('href'))!, page.url())
   expect(url.pathname).toBe('/featured/standings')
   expect(url.searchParams.get('at')).toBe(dates[2])
@@ -69,9 +69,9 @@ test('定期便は日本時間の出題年月で絞り込み、年月と出題�
   await expect(january).toHaveCount(0)
   await expect(page.getByText('この月の定期便に集計済みの回はありません。')).toBeVisible()
   await year.selectOption('2025')
-  await expect(page.getByRole('table', { name: '2025年12月' }).locator('thead th')).toHaveText(['出題日', '29日'])
+  await expect(page.getByRole('table', { name: '2025年12月' }).locator('thead th')).toHaveText(['出題日', '29 (月)'])
   await month.selectOption('1')
-  await expect(page.getByRole('table', { name: '2025年1月' }).locator('thead th')).toHaveText(['出題日', '2日'])
+  await expect(page.getByRole('table', { name: '2025年1月' }).locator('thead th')).toHaveText(['出題日', '2 (木)'])
 })
 
 test('集計済みの定期便がなければ出題年月と表を表示しない', async ({ page }) => {
