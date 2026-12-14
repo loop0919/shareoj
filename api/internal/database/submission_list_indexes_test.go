@@ -58,8 +58,26 @@ func TestSubmissionListStatisticsAfterMigratePostgres(t *testing.T) {
 	if err = database.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := pool.Query(ctx, `SELECT statistics_name,count(*) FILTER (WHERE most_common_vals IS NOT NULL) FROM pg_stats_ext_exprs
-		WHERE schemaname=current_schema() AND tablename='submissions' GROUP BY 1`)
+	// pg_stats_ext_exprs can open tables in other schemas to deparse their expressions while
+	// parallel tests drop them. Read just this table's stored statistics. Kind 1 is the list
+	// of most common values, which PostgreSQL can store in any of the five slots.
+	var canReadStats bool
+	if err = pool.QueryRow(ctx, `SELECT has_table_privilege('pg_statistic_ext_data', 'SELECT')`).Scan(&canReadStats); err != nil {
+		t.Fatal(err)
+	}
+	statsQuery := `SELECT s.stxname, count(*) FILTER (
+			WHERE 1 IN (e.stakind1, e.stakind2, e.stakind3, e.stakind4, e.stakind5))
+		FROM pg_statistic_ext s
+		JOIN pg_statistic_ext_data d ON d.stxoid = s.oid AND NOT d.stxdinherit
+		CROSS JOIN LATERAL unnest(d.stxdexpr) e
+		WHERE s.stxrelid = 'submissions'::regclass
+		GROUP BY s.stxname`
+	if !canReadStats {
+		// A local table owner can use the view without gaining access to other owners' statistics.
+		statsQuery = `SELECT statistics_name,count(*) FILTER (WHERE most_common_vals IS NOT NULL)
+			FROM pg_stats_ext_exprs WHERE schemaname=current_schema() AND tablename='submissions' GROUP BY 1`
+	}
+	rows, err := pool.Query(ctx, statsQuery)
 	if err != nil {
 		t.Fatal(err)
 	}
