@@ -254,12 +254,15 @@ test_files.size bigint NOT NULL
 test_files.upload_version_id text
 test_files.version_id text
 user_profiles.accounts jsonb NOT NULL DEFAULT '{}'::jsonb
+user_profiles.activity_public boolean NOT NULL DEFAULT true
 user_profiles.avatar text NOT NULL DEFAULT ''::text
 user_profiles.created_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()
 user_profiles.deleted_at timestamp with time zone
 user_profiles.folder_view boolean NOT NULL DEFAULT false
 user_profiles.handle text NOT NULL
 user_profiles.owner_id text NOT NULL
+user_profiles.rank_named boolean NOT NULL DEFAULT true
+user_profiles.stats_public boolean NOT NULL DEFAULT true
 user_profiles.version bigint NOT NULL DEFAULT 1
 
 -- constraints
@@ -407,6 +410,7 @@ test_files test_files_sha256_check CHECK ((sha256 ~ '^[a-f0-9]{64}$'::text))
 test_files test_files_size_check CHECK (((size > 0) AND (size <= 16777216)))
 test_files test_files_upload_version_id_check CHECK (((upload_version_id IS NULL) OR (upload_version_id <> ''::text)))
 test_files test_files_version_id_check CHECK (((version_id IS NULL) OR (version_id <> ''::text)))
+user_profiles stats_visibility CHECK ((stats_public OR (NOT (activity_public OR rank_named))))
 user_profiles user_profiles_accounts_check CHECK (((jsonb_typeof(accounts) = 'object'::text) AND (octet_length((accounts)::text) <= 512)))
 user_profiles user_profiles_avatar_check CHECK ((octet_length(avatar) <= 180000))
 user_profiles user_profiles_handle_check CHECK ((handle ~ '^[a-z][a-z0-9_]{2,19}$'::text))
@@ -457,6 +461,7 @@ CREATE INDEX submissions_problem_fastest ON submissions USING btree (problem_id,
 CREATE INDEX submissions_problem_order ON submissions USING btree (problem_id, created_at DESC, id DESC)
 CREATE INDEX submissions_problem_shortest ON submissions USING btree (problem_id, octet_length(source), created_at DESC, id DESC)
 CREATE INDEX submissions_queue ON submissions USING btree (created_at) WHERE (status = 'QUEUED'::text)
+CREATE INDEX submissions_statistics ON submissions USING btree (owner_id, problem_id, created_at) INCLUDE (runtime, contest_id) WHERE ((status = 'DONE'::text) AND submission_full_score(result) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)) AND ((contest_id IS NOT NULL) OR (NOT COALESCE(((job ->> 'privateDraft'::text))::boolean, true))))
 CREATE INDEX test_files_owner_problem ON test_files USING btree (owner_id, problem_id, id)
 CREATE UNIQUE INDEX account_suspensions_active ON account_suspensions USING btree (owner_id) WHERE (lifted_at IS NULL)
 CREATE UNIQUE INDEX account_suspensions_handle ON account_suspensions USING btree (handle) WHERE ((lifted_at IS NULL) AND (handle IS NOT NULL))

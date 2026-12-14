@@ -68,10 +68,12 @@ GET /my/profile	sign-in
 GET /my/public-problems	sign-in
 GET /my/setter-invitations/{token}	sign-in
 GET /my/solved-problems	sign-in
+GET /my/statistics	sign-in
 GET /my/submissions	sign-in
 GET /my/submissions/{id}	sign-in
 GET /my/submissions/{submission}/public	sign-in
 GET /my/tester-invitations/{token}	sign-in
+GET /my/visibility	sign-in
 GET /openapi.json	public
 GET /posts	public
 GET /posts/{id}	public
@@ -81,12 +83,14 @@ GET /problems/{id}/editorials	public
 GET /problems/{id}/samples	public
 GET /problems/{id}/submissions	public
 GET /problems/{id}/submissions/{submission}	public
+GET /rankings	public
 GET /runtimes	public
 GET /stats	public
 GET /submissions/{submission}	public
 GET /tags	public
 GET /users	public
 GET /users/{handle}	public
+GET /users/{handle}/statistics	public
 POST /auth/challenge	public
 POST /auth/confirm-forgot-password	public
 POST /auth/confirm-signup	public
@@ -135,3 +139,4 @@ PUT /my/problems/{id}	sign-in
 PUT /my/problems/{id}/featured	sign-in
 PUT /my/problems/{id}/publication	sign-in
 PUT /my/profile	sign-in
+PUT /my/visibility	sign-in

@@ -59,18 +59,19 @@ type Profile struct {
 	Version   int64     `json:"version"`
 	CreatedAt time.Time `json:"createdAt"`
 	// FolderView turns on the folder view beta of the owner's my page. SetFolderView saves it; Save keeps it.
-	FolderView bool `json:"folderView"`
+	FolderView  bool `json:"folderView"`
+	StatsPublic bool `json:"statsPublic"`
 }
 type Store struct{ pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 // columns are what scan reads, in its order. Get reads two more columns after them.
-const columns = `handle,avatar,version,created_at,accounts,folder_view`
+const columns = `handle,avatar,version,created_at,accounts,folder_view,stats_public`
 
 func scan(row pgx.Row) (Profile, error) {
 	var p Profile
-	err := row.Scan(&p.Handle, &p.Avatar, &p.Version, &p.CreatedAt, &p.Accounts, &p.FolderView)
+	err := row.Scan(&p.Handle, &p.Avatar, &p.Version, &p.CreatedAt, &p.Accounts, &p.FolderView, &p.StatsPublic)
 	return p, err
 }
 
@@ -78,7 +79,7 @@ func scan(row pgx.Row) (Profile, error) {
 func (s *Store) Get(ctx context.Context, owner string) (Profile, error) {
 	var p Profile
 	var deleted, suspended bool
-	err := s.pool.QueryRow(ctx, `SELECT `+columns+`,deleted_at IS NOT NULL,EXISTS(SELECT 1 FROM account_suspensions s WHERE s.owner_id=$1 AND s.lifted_at IS NULL) FROM user_profiles WHERE owner_id=$1`, owner).Scan(&p.Handle, &p.Avatar, &p.Version, &p.CreatedAt, &p.Accounts, &p.FolderView, &deleted, &suspended)
+	err := s.pool.QueryRow(ctx, `SELECT `+columns+`,deleted_at IS NOT NULL,EXISTS(SELECT 1 FROM account_suspensions s WHERE s.owner_id=$1 AND s.lifted_at IS NULL) FROM user_profiles WHERE owner_id=$1`, owner).Scan(&p.Handle, &p.Avatar, &p.Version, &p.CreatedAt, &p.Accounts, &p.FolderView, &p.StatsPublic, &deleted, &suspended)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		err = ErrNotFound

@@ -65,9 +65,11 @@
 /api/my/profile	*	api/my/profile.ts
 /api/my/setter-invitations/:token	*	api/my/setter-invitations/[token].ts
 /api/my/solved-problems	GET	api/my/solved-problems.get.ts
+/api/my/statistics	GET	api/my/statistics.get.ts
 /api/my/submissions	*	api/my/submissions/index.ts
 /api/my/submissions/:id	GET	api/my/submissions/[id].get.ts
 /api/my/tester-invitations/:token	*	api/my/tester-invitations/[token].ts
+/api/my/visibility	*	api/my/visibility.ts
 /api/posts	GET	api/posts/index.get.ts
 /api/posts/:id	GET	api/posts/[id].get.ts
 /api/problems	GET	api/problems/index.get.ts
@@ -76,12 +78,14 @@
 /api/problems/:id/samples	GET	api/problems/[id]/samples.get.ts
 /api/problems/:id/submissions	GET	api/problems/[id]/submissions/index.get.ts
 /api/problems/:id/submissions/:submission	GET	api/problems/[id]/submissions/[submission].get.ts
+/api/rankings	GET	api/rankings.get.ts
 /api/ratings/:service	GET	api/ratings/[service].get.ts
 /api/runtimes	GET	api/runtimes.get.ts
 /api/submissions/:id	GET	api/submissions/[id].get.ts
 /api/tags	GET	api/tags.get.ts
 /api/users	GET	api/users/index.get.ts
 /api/users/:handle	GET	api/users/[handle].get.ts
+/api/users/:handle/statistics	GET	api/users/[handle]/statistics.get.ts
 /auth/google	GET	routes/auth/google/index.get.ts
 /auth/google/callback	GET	routes/auth/google/callback.get.ts
 /og/**:path	GET	routes/og/[...path].get.ts

@@ -302,7 +302,7 @@ createServer(async (req, res) => {
     const handles = new URL(req.url, 'http://localhost').searchParams.get('handles')?.split(',') ?? []
     res.end(JSON.stringify({ items: ['alice', 'bob', 'carol', 'yuki'].filter(handle => handles.includes(handle)).map(handle => ({ handle, avatar: '' })) }))
   }
-  else if (['/users/alice', '/users/bob', '/users/carol', '/users/yuki'].includes(path)) res.end(JSON.stringify({ handle: path.split('/').at(-1), accounts: path === '/users/yuki' ? { yukicoder: '123' } : {}, avatar: '', createdAt: '2026-09-10T00:00:00Z' }))
+  else if (['/users/alice', '/users/bob', '/users/carol', '/users/yuki'].includes(path)) res.end(JSON.stringify({ handle: path.split('/').at(-1), statsPublic: path === '/users/alice', accounts: path === '/users/yuki' ? { yukicoder: '123' } : {}, avatar: '', createdAt: '2026-09-10T00:00:00Z' }))
   else if (path === '/health') res.end('{}')
   else if (path === '/fixture/hits') res.end(JSON.stringify({ hits: busyHits.get(new URL(req.url, 'http://localhost').searchParams.get('key')) ?? 0 }))
   else if (path === '/fixture/runtime-reads') res.end(JSON.stringify({ reads: runtimeReads }))
