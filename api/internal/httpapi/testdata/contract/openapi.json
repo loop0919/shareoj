@@ -2780,7 +2780,7 @@
             }
           },
           {
-            "description": "並び順。newestは提出日時が新しい順（既定）、oldestは古い順、shortestはコード長（バイト数）が短い順、fastestは実行時間（ケースごとのCPU時間の最大）が短い順で、実行時間のない提出は最後です。同じ値は提出日時が新しい順に並びます。",
+            "description": "並び順。newestは提出日時が新しい順（既定）、oldestは古い順、shortestはコード長（バイト数）が短い順、fastestは実行時間（ケースごとのCPU時間の最大）が短い順、scoreは得点が高い順です。実行時間順と得点順では、その値のない提出は最後です。同じ値は提出日時が新しい順に並びます。",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -2789,7 +2789,8 @@
                 "newest",
                 "oldest",
                 "shortest",
-                "fastest"
+                "fastest",
+                "score"
               ],
               "type": "string"
             }
@@ -3035,7 +3036,7 @@
             }
           },
           {
-            "description": "並び順。newestは提出日時が新しい順（既定）、oldestは古い順、shortestはコード長（バイト数）が短い順、fastestは実行時間（ケースごとのCPU時間の最大）が短い順で、実行時間のない提出は最後です。同じ値は提出日時が新しい順に並びます。",
+            "description": "並び順。newestは提出日時が新しい順（既定）、oldestは古い順、shortestはコード長（バイト数）が短い順、fastestは実行時間（ケースごとのCPU時間の最大）が短い順、scoreは得点が高い順です。実行時間順と得点順では、その値のない提出は最後です。同じ値は提出日時が新しい順に並びます。",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -3044,7 +3045,8 @@
                 "newest",
                 "oldest",
                 "shortest",
-                "fastest"
+                "fastest",
+                "score"
               ],
               "type": "string"
             }
@@ -3735,7 +3737,7 @@
             }
           },
           {
-            "description": "並び順。newestは提出日時が新しい順（既定）、oldestは古い順、shortestはコード長（バイト数）が短い順、fastestは実行時間（ケースごとのCPU時間の最大）が短い順で、実行時間のない提出は最後です。同じ値は提出日時が新しい順に並びます。",
+            "description": "並び順。newestは提出日時が新しい順（既定）、oldestは古い順、shortestはコード長（バイト数）が短い順、fastestは実行時間（ケースごとのCPU時間の最大）が短い順、scoreは得点が高い順です。実行時間順と得点順では、その値のない提出は最後です。同じ値は提出日時が新しい順に並びます。",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -3744,7 +3746,8 @@
                 "newest",
                 "oldest",
                 "shortest",
-                "fastest"
+                "fastest",
+                "score"
               ],
               "type": "string"
             }
@@ -4625,7 +4628,7 @@
             }
           },
           {
-            "description": "並び順。newestは提出日時が新しい順（既定）、oldestは古い順、shortestはコード長（バイト数）が短い順、fastestは実行時間（ケースごとのCPU時間の最大）が短い順で、実行時間のない提出は最後です。同じ値は提出日時が新しい順に並びます。",
+            "description": "並び順。newestは提出日時が新しい順（既定）、oldestは古い順、shortestはコード長（バイト数）が短い順、fastestは実行時間（ケースごとのCPU時間の最大）が短い順、scoreは得点が高い順です。実行時間順と得点順では、その値のない提出は最後です。同じ値は提出日時が新しい順に並びます。",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -4634,7 +4637,8 @@
                 "newest",
                 "oldest",
                 "shortest",
-                "fastest"
+                "fastest",
+                "score"
               ],
               "type": "string"
             }

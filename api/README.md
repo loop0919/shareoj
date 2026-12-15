@@ -573,8 +573,8 @@ DB マイグレーション 003 で問題の公開スナップショットと `b
 - 内容の条件のコードは`scoring_groups_missing`（グループがない）、`scoring_group_empty`（ケースのないグループがある）、`test_case_ungrouped`（サンプル以外にどのグループにも属さないケースがある）、`aggregator_source_missing`、`aggregator_runtime_unavailable`。
 - 開始したコンテストに入っている問題は、方式、グループの名前、配点、順番を変える保存（部分点の有無の切り替えを含む）を409 `problem_scoring_locked`で拒む。ケースの所属、テストケース、集計コードは直せ、既存の提出にはリジャッジで反映する。
 - 部分点の問題のコンテストの配点は満点とし、開始前は問題を保存するたびに`contest_problems.points`をそろえる。問題の保存は、コンテストの行をロックしてから開始したかを一度だけ判定し、固定とそろえに同じ判定を使う。コンテストの保存では部分点の問題の`points`を読まない（0か省略でよい）。一括方式の問題の`points`が0なら400 `invalid_contest`とし、下書きの`points_invalid`も一括方式の問題だけで判定する。下書きの応答の`problems[]`は、部分点の問題に`partial`と`fullScore`を付ける。
-- 「解いた」は満点の提出で決める（SQL関数`submission_full_score(result)`。`scoring`のない結果はACを満点とする）。解いた人数、`GET /my/solved-problems`、初AC通知、定期便の順位が対象で、定期便では満点に届かない判定済みの提出を誤答に数え、得点は出さない。提出をまたいでグループの得点を合計しないので、コンテストで小課題ごとに別の提出で満点に届いても、これらには数えない。
-- 解いた人数（問題の一覧と詳細）と解いた印（`GET /my/solved-problems`と一覧の解答状況の絞り込み）は、`submissions`の部分索引2つ（`050_solver_indexes.sql`）だけで答える。`internal/problems/publication.go`の数える条件を変えるときは索引の条件をそろえるマイグレーションを足し、`submission_full_score`を置き換えるときは両方の索引を作り直す（[ADR 0045](../docs/adr/0045-sort-and-filter-problem-list.md)）。050は索引を作る間`submissions`への書き込みを待たせるので、コンテストの開催中を避けて配布する。
+- 公開問題の正解者数、`GET /my/solved-problems`、一覧の解答状況の絞り込み、プロフィールの解答・作問の実績では、1回の提出でACまたは満点なら正解とする（[ADR 0059](../docs/adr/0059-count-partial-ac.md)）。初AC通知と定期便の満点の判定には引き続き`submission_full_score(result)`を使う。
+- `058_partial_ac.sql`は、問題一覧と詳細の集計用の部分索引2つと、実績用の部分索引1つを作り直す。索引を作る間は`submissions`への書き込みが待たされるので、コンテストの開催中を避けて配布する。集計条件を変えるときは索引の条件もそろえ、`submission_full_score`を変更するときは3つの索引を作り直す（[ADR 0045](../docs/adr/0045-sort-and-filter-problem-list.md)）。
 - 問題詳細とコンテストの問題は、部分点の問題に`scoring`（`fullScore`と`groups`の`name`、`points`）を返す。方式と集計コードは返さない。
 - コンテスト詳細は`partialScoring`（部分点の問題があるか。開始前も返す）と`problems[].partial`を返す。`problems[].solved`は、グループごとの最高点の合計が満点に達した問題に付く（チーム戦ではチームの提出から求める）。
 - 配布時は`040_submission_full_score.sql`だけのコミットを先に配布して適用し、その後にAPIを配布する。部分点の保存を有効にするAPIは、[配布と検証の手順](../docs/judge/deployment-checks.md)の「部分点を有効にする前の配布」が終わってから配布する。
@@ -755,13 +755,13 @@ DB マイグレーション 003 で問題の公開スナップショットと `b
 
 提出一覧の並び替えと絞り込みは次のとおり。公開問題の一覧（`GET /problems/{id}/submissions`）、コンテストの一覧（`GET /contests/{id}/submissions`）、コンテストの問題の一覧（`GET /contests/{id}/problems/{problem}/submissions`）と、それぞれの`/my/`の入口が同じクエリを受ける。
 
-- `sort`: `newest`（初期値）、`oldest`、`shortest`、`fastest`。`shortest`はコードのバイト数、`fastest`は一覧の「実行時間」の値（ケースごとの`cpuTimeMs`の最大）が小さい順で、値のない提出は最後に置く。どの並びも、同じ値は提出日時が新しい順、次にIDの降順で並べる。`oldest`だけは提出日時が古い順、次にIDの昇順。
+- `sort`は`newest`（初期値）、`oldest`、`shortest`、`fastest`、`score`から選ぶ。`shortest`はコードのバイト数、`fastest`は一覧の「実行時間」の値（ケースごとの`cpuTimeMs`の最大）が小さい順。`score`は提出ごとの得点（`result.scoring.score`）が高い順。実行時間順と得点順では、値のない提出を最後に置く。どの並びも、同じ値は提出日時が新しい順、次にIDの降順で並べる。`oldest`だけは提出日時が古い順、次にIDの昇順。
 - `verdict`: `AC`、`WA`、`TLE`、`MLE`、`OLE`、`RE`、`CE`、`JE`。採点が終わった提出（`status='DONE'`）の`result.verdict`で絞る。採点中の提出は、`verdict`を付けた一覧には出ない。部分点の問題でも得点ではなく`result.verdict`で絞る。
 - `language`: 言語のキー（`cpp`、`python`など）。その言語のどの処理系の提出も含み、廃止した処理系（`cpp17`、`java24`）の提出も含む。`runtime`: 処理系のID（`cpp23-gcc`など）。`-isolate`と`-local`は付けない。保存されているIDに接尾辞が付いていても同じ処理系として数える。`language`と`runtime`は同時に指定できない。
 - `user`: 提出した人のユーザーID。完全一致で、存在しないIDなら0件。
 - 空の値（`sort=`など）は指定なしと同じ。知らない値や形の合わない値、`language`と`runtime`の同時指定は400 `invalid_request`とする。
 - 条件は、見える提出の中だけで効く。凍結中の提出や開始前のスタッフ限定の提出は、提出者や結果を名指ししても出ず、コンテストの一覧の`total`にも数えない。`total`は条件を当てたあとの件数で、1ページの件数に左右されない。
-- コード長と実行時間の並びは、`052_submission_list_indexes.sql`の索引から1ページ分だけ読む。ページは提出のIDと並びの値だけで切り出し、表示する列はそのページの提出についてだけ読む（`listPage`）。コンテストの一覧は、スタッフには、コンテストの提出と、その問題のコンテスト外の提出（スタッフにだけ見える）を分けて読み、ほかの利用者にはコンテストの提出だけを読む。`total`もコンテストの索引から数える。書き直す前の1回で読む文と同じページと件数になることを、`TestContestListMatchesReferencePostgres`と`TestProblemListMatchesReferencePostgres`が確かめる。`internal/submissions/conditions.go`の並びの式や、`contestPublic`と`contestOwn`の最初の3つの条件を変えるときは、索引をそろえるマイグレーションを足す（ずれると`TestSubmissionListsUseTheirIndexesPostgres`が失敗する）。`submission_cpu_time_ms`を置き換えるときは`submissions_problem_fastest`と`submissions_contest_fastest`を作り直す。
+- コード長と実行時間の順では`052_submission_list_indexes.sql`、得点順では`059_submission_score_indexes.sql`の索引から1ページ分だけ読む。ページは提出のIDと並びの値だけで切り出し、表示する列はそのページの提出についてだけ読む（`listPage`）。コンテストの一覧は、スタッフには、コンテストの提出と、その問題のコンテスト外の提出（スタッフにだけ見える）を分けて読み、ほかの利用者にはコンテストの提出だけを読む。`total`もコンテストの索引から数える。書き直す前の1回で読む文と同じページと件数になることを、`TestContestListMatchesReferencePostgres`と`TestProblemListMatchesReferencePostgres`が確かめる。`internal/submissions/conditions.go`の並びの式や、`contestPublic`と`contestOwn`の最初の3つの条件を変えるときは、索引をそろえるマイグレーションを足す（ずれると`TestSubmissionListsUseTheirIndexesPostgres`が失敗する）。`submission_cpu_time_ms`を置き換えるときは`submissions_problem_fastest`と`submissions_contest_fastest`を作り直す。
   052は、結果と3つのフラグの統計を足したあと、索引を作る前に`ANALYZE submissions`を行う（統計は`ANALYZE`までは使われない）。`ANALYZE`の間は書き込みを止めないが、索引を作る間は`submissions`への書き込みを待たせるので、コンテストの開催中を避けて配布する。
   3つの一覧の問い合わせは、呼ぶたびに値に合わせて計画させる（`plannedPerCall`）。pgxの既定のように準備した文を使い回すと、5回目のあとに平均の大きさのコンテストに合わせた計画に切り替わることがあり、大きなコンテストの一覧が全件を読んで並べ替える。データベースの`plan_cache_mode`を`force_generic_plan`にすると、この方法は効かない。
 

@@ -132,7 +132,7 @@ func seedListReference(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 				WHEN 3 THEN '{"privateDraft":false,"validate":true}' WHEN 4 THEN '{}' ELSE '{"privateDraft":false}' END)::jsonb,
 			CASE h[5]%10 WHEN 0 THEN 'QUEUED' WHEN 1 THEN 'RUNNING' ELSE 'DONE' END,
 			(CASE h[6]%6 WHEN 0 THEN NULL WHEN 1 THEN '{"verdict":"CE"}' WHEN 2 THEN '{"verdict":"WA","cases":[{"cpuTimeMs":'||h[7]%3*5||'}]}'
-				ELSE '{"verdict":"AC","cases":[{"cpuTimeMs":'||h[7]%4*5||'},{"cpuTimeMs":1}]}' END)::jsonb,
+				ELSE '{"verdict":"AC","scoring":{"score":'||h[7]%4*100||',"maxScore":300},"cases":[{"cpuTimeMs":'||h[7]%4*5||'},{"cpuTimeMs":1}]}' END)::jsonb,
 			CASE WHEN p.contest IS NULL THEN CASE WHEN h[8]%5=0 THEN c.id END
 				WHEN h[8]%30=0 THEN (SELECT n.id FROM ref_contests n WHERE n.k=p.contest%4+1) WHEN h[8]%3=0 THEN NULL ELSE c.id END,
 			LEAST(c.starts_at+make_interval(mins=>(ARRAY[-30,10,100,150])[h[9]%4+1]),now())
@@ -180,7 +180,7 @@ func TestContestListMatchesReferencePostgres(t *testing.T) {
 
 	cpp, _ := LanguageRuntimeIDs("cpp")
 	languages := StoredRuntimeIDs(cpp)
-	sorts := []string{SortNewest, SortOldest, SortShortest, SortFastest}
+	sorts := []string{SortNewest, SortOldest, SortShortest, SortFastest, SortScore}
 	type view struct {
 		scope  Scope
 		onsite bool

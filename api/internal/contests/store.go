@@ -260,13 +260,11 @@ func solvedMark(by string) string {
   AND NOT COALESCE((s.job->>'generate')::boolean,false)
   AND NOT COALESCE((s.job->>'validate')::boolean,false)
   AND s.created_at>=$4`
-	// The same people's runs on the public problem page that solve the problem there, so that a problem solved from
-	// the problem list is solved in its contest too. Such a run is a full score by itself: its groups are those of
-	// the published problem, which may have changed since the contest, so they do not add up with the contest's. The
-	// start still bounds it, since a problem may have been public and solved before it joined the contest.
+	// A public AC can fall short of the full score required here (ADR 0059). Its groups may differ from
+	// the contest's, so only a single full score submitted since the start counts.
 	plain := `s.problem_id=cp.problem_id AND ` + by + ` AND s.created_at>=$4 AND ` + problems.PlainAcceptedRun
 	return `(EXISTS(SELECT 1 FROM submissions s WHERE ` + run + ` AND submission_full_score(s.result))
-  OR EXISTS(SELECT 1 FROM submissions s WHERE ` + plain + `)
+  OR EXISTS(SELECT 1 FROM submissions s WHERE ` + plain + ` AND submission_full_score(s.result))
   OR COALESCE((SELECT sum(best) FROM (SELECT max((x.g->>'score')::bigint) AS best FROM submissions s
    CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.result->'scoring'->'groups')='array' THEN s.result->'scoring'->'groups' ELSE '[]' END) WITH ORDINALITY x(g,i)
    WHERE ` + run + ` GROUP BY x.i) groups),0)>=cp.points::bigint*100)`

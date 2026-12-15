@@ -96,12 +96,11 @@ func (s *Statistics) details(ctx context.Context, tx pgx.Tx, id string) error {
 	args := pgx.NamedArgs{"owner": id, "languages": languageNames()}
 	rows, err := tx.Query(ctx, base+`
  , mine AS (
- SELECT problem_id,(created_at AT TIME ZONE 'Asia/Tokyo')::date AS day,
- status='DONE' AND submission_full_score(result) AS full_score
+ SELECT problem_id,(created_at AT TIME ZONE 'Asia/Tokyo')::date AS day,solved
  FROM runs WHERE owner_id=@owner
  ), per_day AS (
- SELECT problem_id,day,count(*) AS submitted,bool_or(full_score) AS ac,
- min(CASE WHEN bool_or(full_score) THEN day END) OVER (PARTITION BY problem_id) AS first_day
+ SELECT problem_id,day,count(*) AS submitted,bool_or(solved) AS ac,
+ min(CASE WHEN bool_or(solved) THEN day END) OVER (PARTITION BY problem_id) AS first_day
  FROM mine GROUP BY problem_id,day
  UNION ALL SELECT id,(published_at AT TIME ZONE 'Asia/Tokyo')::date,0,false,NULL FROM problems WHERE owner_id=@owner
  ), daily AS (
@@ -129,7 +128,7 @@ func (s *Statistics) details(ctx context.Context, tx pgx.Tx, id string) error {
 	rows, err = tx.Query(ctx, base+`
  , mine AS (
  SELECT problem_id, array_agg(DISTINCT coalesce(@languages::jsonb ->> runtime,runtime))
- FILTER (WHERE status='DONE' AND submission_full_score(result)) AS languages
+ FILTER (WHERE solved) AS languages
  FROM runs WHERE owner_id=@owner GROUP BY problem_id
  )
  SELECT d.id,d.published_draft->>'title',coalesce((d.published_draft->>'difficulty')::int,0),

@@ -1,8 +1,8 @@
 import { userHandle } from '../types/profile'
 
 // The values of the submission lists' sort and filter queries. The pages and the server routes read them alike.
-export type SubmissionSort = 'newest' | 'oldest' | 'shortest' | 'fastest'
-export const submissionSortKeys: readonly SubmissionSort[] = ['newest', 'oldest', 'shortest', 'fastest']
+export const submissionSortKeys = ['newest', 'oldest', 'shortest', 'fastest', 'score'] as const
+export type SubmissionSort = typeof submissionSortKeys[number]
 export const submissionVerdicts: readonly string[] = ['AC', 'WA', 'TLE', 'MLE', 'OLE', 'RE', 'CE', 'JE']
 
 // A language key and a runtime ID are told apart only by the parameter they arrive in; the API checks the content.

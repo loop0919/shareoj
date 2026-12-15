@@ -8,7 +8,7 @@ import { languageOptions, languagePatch, languageValue, submissionConditionChips
 // box comes only withUser, and the 問題 select only with problems (a contest's, value and label for each).
 // The bar slot ends the button's row, for the page's own controls. focus moves the focus to the button, for a control
 // of the page's that leaves the page when it takes effect.
-const props = defineProps<{ conditions: SubmissionConditions, languages: RuntimeLanguage[], withUser: boolean, problems?: { value: string, label: string }[] }>()
+const props = defineProps<{ conditions: SubmissionConditions, languages: RuntimeLanguage[], withUser: boolean, scoreSort: boolean, problems?: { value: string, label: string }[] }>()
 const emit = defineEmits<{ change: [patch: Partial<SubmissionConditions>], clear: [] }>()
 const open = defineModel<boolean>('open', { required: true })
 const shell = ref<{ focus: () => void }>()
@@ -18,6 +18,7 @@ const verdicts = [{ key: '', label: 'すべて' }, ...submissionVerdicts.map(ver
 const languageGroups = computed(() => languageOptions(props.languages).map(group => ({ label: group.label, options: group.options.map(option => ({ key: option.value, label: option.label })) })))
 const problemChoices = computed(() => [{ key: '', label: 'すべて' }, ...(props.problems ?? []).map(problem => ({ key: problem.value, label: problem.label }))])
 // The fields show the conditions and send each pick up.
+const sorts = computed(() => props.scoreSort ? submissionSorts : submissionSorts.filter(option => option.key !== 'score'))
 const sort = computed({ get: () => props.conditions.sort, set: (value: string) => emit('change', { sort: value as SubmissionSort }) })
 const verdict = computed({ get: () => props.conditions.verdict, set: (value: string) => emit('change', { verdict: value }) })
 const language = computed({ get: () => languageValue(props.conditions), set: (value: string) => emit('change', languagePatch(value)) })
@@ -30,7 +31,7 @@ function remove(key: string) {
 <template>
   <ConditionsPanel ref="shell" v-model:open="open" :chips="chips" @remove="remove" @clear="emit('clear')">
     <template #bar><slot name="bar" /></template>
-    <FilterSelect v-model="sort" label="並び順" :options="submissionSorts" />
+    <FilterSelect v-model="sort" label="並び順" :options="sorts" />
     <FilterSelect v-model="verdict" label="結果" :options="verdicts" />
     <FilterSelect v-model="language" label="言語" :options="[{ key: '', label: 'すべて' }]" :groups="languageGroups" />
     <div v-if="withUser" class="conditions-field">

@@ -264,6 +264,7 @@ func TestPartialScoringProblemsPostgres(t *testing.T) {
 	f.save("alice", late, allOrNothing(), 409)
 }
 
+// @ADR-0025 @ADR-0059
 func TestPartialScoringSolvedPostgres(t *testing.T) {
 	f := newTeamTest(t, "alice", "bob", "carol", "dan", "erin", "fay", "gus", "hal")
 	const (
@@ -278,8 +279,8 @@ func TestPartialScoringSolvedPostgres(t *testing.T) {
 	f.save("alice", allOr, allOrNothing(), 200)
 	f.publish("alice", scored, true, 200)
 	f.publish("alice", allOr, true, 200)
-	// A run solves a problem with the full score: an AC short of it does not, a full score beside a wrong sample does,
-	// and a result from before partial scores keeps its AC.
+	// Public solves include partial ACs, full scores beside a wrong sample and legacy ACs.
+	// The first-accept notification still requires a full score.
 	now := time.Now()
 	notified := func() string {
 		t.Helper()
@@ -309,10 +310,11 @@ func TestPartialScoringSolvedPostgres(t *testing.T) {
 	}
 	var detail problems.PublicProblem
 	f.decode(f.request("GET", "/problems/"+scored, "", nil, 200), &detail)
-	if solvers[scored] != 2 || solvers[allOr] != 1 || detail.SolverCount != 2 {
+	if solvers[scored] != 3 || solvers[allOr] != 1 || detail.SolverCount != 3 {
 		t.Fatalf("solvers: %v %d", solvers, detail.SolverCount)
 	}
-	for owner, want := range map[string]string{"bob": `{"items":[]}`, "carol": `{"items":["` + scored + `"]}`, "dan": `{"items":["` + scored + `"]}`} {
+	for _, owner := range []string{"bob", "carol", "dan"} {
+		want := `{"items":["` + scored + `"]}`
 		if got := strings.TrimSpace(f.request("GET", "/my/solved-problems", owner, nil, 200)); got != want {
 			t.Fatalf("%s solved %s", owner, got)
 		}
@@ -383,6 +385,7 @@ func TestPartialScoringSolvedPostgres(t *testing.T) {
 			}
 		}
 	}
+	f.run("", "carol", individual, "DONE", scoredResult("AC", 3000, 0), started)
 	f.run("", "carol", individual, "DONE", scoredResult("WA", 0, 7000), started)
 	f.run("", "carol", individual, "DONE", scoredResult("WA", 3000, 7000), started.Add(-time.Hour))
 	marks(map[string]bool{"carol": false, "gus": false, "hal": false, "fay": false})

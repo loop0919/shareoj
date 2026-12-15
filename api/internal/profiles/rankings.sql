@@ -2,7 +2,7 @@
 , ac AS (
     SELECT owner_id, author, problem_id, created_at, (created_at AT TIME ZONE 'Asia/Tokyo')::date AS day,
            COALESCE(@languages::jsonb ->> runtime, runtime) AS language
-    FROM runs WHERE status='DONE' AND submission_full_score(result)
+    FROM runs WHERE solved
 ), first_ac AS (
     SELECT owner_id, author, problem_id, min(created_at) AS first_at FROM ac GROUP BY 1,2,3
 ), solved AS (
