@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>プレビュー | ShareOJ</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="markdown.css">
+  <style>
+    .site-shell { max-width: 920px; padding-block: 24px 64px; }
+    .preview-header { display: flex; align-items: center; gap: 16px; }
+    .problem-header h1 { font-size: 2rem; margin: 0; }
+    .problem-menu button[hidden], .notice-error:empty { display: none; }
+    .problem-body { padding-top: 28px; }
+    .notice-error { margin-top: 16px; }
+  </style>
+  <script type="module" src="preview.js"></script>
+</head>
+<body>
+  <main class="site-shell">
+    <div class="preview-header">
+      <span class="wordmark">Share<span>OJ</span></span>
+      <span class="sample-label">ローカルプレビュー</span>
+    </div>
+    <header class="problem-header"><h1></h1></header>
+    <nav class="problem-menu" aria-label="表示する内容">
+      <button aria-pressed="true" data-page="statement">問題文</button>
+      <button aria-pressed="false" data-page="editorial" hidden>解説</button>
+    </nav>
+    <p class="notice-error" role="alert"></p>
+    <article class="problem-body">
+      <div class="markdown-body"></div>
+    </article>
+    <span class="code-copy-status" role="status"></span>
+  </main>
+</body>
+</html>

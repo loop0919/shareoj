@@ -399,7 +399,8 @@ const (
 	freshNotice                      // after looking for one, at most daily
 )
 
-// args is the number of positional arguments. It is -1 for guide and completions, which read their own, and for
+// args is the number of positional arguments (preview defaults its directory to ".").
+// It is -1 for guide and completions, which read their own, and for
 // version, which answers only when it stands alone.
 type commandSpec struct {
 	name   string
@@ -414,6 +415,7 @@ var commands = []commandSpec{
 	{"guide", -1, false, cachedNotice},
 	{"init", 1, false, cachedNotice},
 	{"check", 1, false, cachedNotice},
+	{"preview", 1, false, cachedNotice},
 	{"samples", 1, false, cachedNotice},
 	{"pull", 2, true, freshNotice},
 	{"push", 1, true, freshNotice},
@@ -483,6 +485,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if command == "push" {
 		flags.Int64Var(&expected, "expect-version", -1, "Save against a reviewed remote version after a conflict")
 	}
+	if command == "preview" {
+		flags.BoolVar(&noBrowser, "no-browser", false, "Print the local preview URL without opening a browser")
+		flags.Usage = func() {
+			_, _ = fmt.Fprintln(out, "Usage: shareoj preview [--no-browser] [directory]\nPreview the statement and editorial in a browser. Defaults to the current directory. Save to refresh, Ctrl+C to stop.")
+			flags.PrintDefaults()
+		}
+	}
 	if command == "login" {
 		flags.StringVar(&username, "username", "", "Login email address")
 		flags.BoolVar(&google, "google", false, "Sign in with Google in a browser")
@@ -495,7 +504,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return err
 	}
-	if flags.NArg() != spec.args {
+	directory := flags.Arg(0)
+	if command == "preview" && flags.NArg() == 0 {
+		directory = "."
+	} else if flags.NArg() != spec.args {
 		switch spec.args {
 		case 0:
 			return fmt.Errorf("%s takes no positional arguments", command)
@@ -508,10 +520,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if expected < -1 || expected > maxVersion {
 		return errors.New("invalid --expect-version")
 	}
-	if (google && username != "") || (!google && (noBrowser || site != "")) {
+	if command == "login" && ((google && username != "") || (!google && (noBrowser || site != ""))) {
 		return errors.New("use --google without --username; --site and --no-browser require --google")
 	}
-	directory := flags.Arg(0)
 	switch command {
 	case "init":
 		if err := initProblem(directory); err != nil {
@@ -528,6 +539,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			fmt.Fprintln(out, "warning:", note)
 		}
 		fmt.Fprintln(out, "OK: configuration and files checked; code was not compiled or executed")
+	case "preview":
+		return preview(ctx, directory, out, noBrowser)
 	case "samples":
 		summary, err := writeSamples(directory)
 		if err != nil {

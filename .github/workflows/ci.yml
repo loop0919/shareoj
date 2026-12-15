@@ -90,6 +90,10 @@ jobs:
         run: bun run typecheck
       - name: Check the zod schemas against the API's Go types
         run: bun scripts/check-api-types.mjs
+      - name: Check the CLI's embedded Markdown renderer and styles
+        run: |
+          bun scripts/build-cli-preview.mjs
+          git diff --exit-code -- ../cli/preview
 
   web-lambda-build:
     name: Build frontend Lambda

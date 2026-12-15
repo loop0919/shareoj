@@ -78,6 +78,22 @@ shareoj pull <問題ID> ./my-problem
 Webなどで先に更新されていた場合、`push` は保存せずに止まります。
 内容を確かめてから、表示された更新番号を `--expect-version` に指定して再実行してください。
 
+## 問題文と解説をプレビューする {#preview}
+
+```sh
+shareoj preview a-plus-b
+```
+
+問題ディレクトリの中では `shareoj preview` だけで起動できます。
+ブラウザーで「問題文」と「解説」を切り替えられます。Markdownファイルを保存すると表示が更新されます。
+`problem.toml` に `editorial` がない場合は問題文だけを表示します。
+
+ログインや下書きの送信は不要です。数式やコードの色分けも手元で確認できます。
+画像は問題ディレクトリ内のPNGとJPEGを相対パスで指定してください。外部サイトやShareOJ上の画像は取得しません。
+
+ブラウザーを自分で開く場合は、`shareoj preview --no-browser` で表示されたURLを開いてください。
+終了するときは端末でCtrl+Cを押します。
+
 ## problem.toml {#problem-toml}
 
 問題の設定は `problem.toml` に書きます。

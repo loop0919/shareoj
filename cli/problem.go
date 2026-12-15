@@ -207,6 +207,17 @@ func readText(root *os.Root, name string, limit int) (string, error) {
 	return string(data), nil
 }
 
+func readMarkdown(root *os.Root, name string) (string, error) {
+	value, err := readText(root, name, maxTextBytes)
+	if err != nil {
+		return "", err
+	}
+	if !validText(value, maxTextChars) {
+		return "", fmt.Errorf("%s: exceeds 100000 characters", name)
+	}
+	return value, nil
+}
+
 var runtimeID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 func loadProgram(root *os.Root, config codeConfig, judge bool) (program, error) {
@@ -286,12 +297,9 @@ func buildDraft(root *os.Root, c problemConfig) (built, error) {
 		texts["editorial"] = *c.Editorial
 	}
 	for key, name := range texts {
-		value, err := readText(root, name, maxTextBytes)
+		value, err := readMarkdown(root, name)
 		if err != nil {
 			return built{}, err
-		}
-		if !validText(value, maxTextChars) {
-			return built{}, fmt.Errorf("%s: exceeds 100000 characters", name)
 		}
 		notes, err := imageNotes(root, name, value)
 		if err != nil {

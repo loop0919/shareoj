@@ -11,6 +11,7 @@ ShareOJへの保存まで依頼されている場合は、以下の手順で下�
 | `shareoj init <directory>` | 問題の雛形を新しいディレクトリに作る |
 | `shareoj pull <problem-id> <directory>` | 作者または参加済みテスターとして、全テストを含む下書きを新しいディレクトリへ取得する |
 | `shareoj check <directory>` | 設定、ファイル、文字コード、容量、入出力の対応を検査する |
+| `shareoj preview [--no-browser] [directory]` | 問題文と解説を手元のブラウザーで確認する。保存すると表示が更新される。終了は Ctrl+C |
 | `shareoj samples <directory>` | 問題文のサンプルを、サンプルのテストケースの内容に書き換える |
 | `shareoj push <directory>` | 下書きを作成または更新する |
 | `shareoj login --google` | ユーザーがブラウザーでGoogleログインする |

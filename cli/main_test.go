@@ -580,7 +580,7 @@ func TestPositionalArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, client.credential, "{}")
-	directory := "expected one directory for init/check/samples/push"
+	directory := "expected one directory for init/check/preview/samples/push"
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -591,6 +591,7 @@ func TestPositionalArguments(t *testing.T) {
 		{[]string{"logout", "foo"}, "logout takes no positional arguments"},
 		{[]string{"init"}, directory},
 		{[]string{"check", "a", "b"}, directory},
+		{[]string{"preview", "a", "b"}, directory},
 		{[]string{"check", "a", "--", "-b"}, directory},
 		{[]string{"push"}, directory},
 		{[]string{"push", "a", "--expect-version", "-2"}, "invalid --expect-version"},
@@ -612,7 +613,7 @@ func TestCommandNames(t *testing.T) {
 	if err := run(context.Background(), nil, &out); err != nil {
 		t.Fatal(err)
 	}
-	want := "Usage: shareoj <guide|init|check|samples|pull|push|login|logout|version|completions> [options] [arguments]\n"
+	want := "Usage: shareoj <guide|init|check|preview|samples|pull|push|login|logout|version|completions> [options] [arguments]\n"
 	if !strings.HasPrefix(out.String(), want) {
 		t.Fatalf("usage: %s", &out)
 	}

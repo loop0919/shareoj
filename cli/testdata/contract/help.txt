@@ -1,12 +1,12 @@
 $ shareoj 
-Usage: shareoj <guide|init|check|samples|pull|push|login|logout|version|completions> [options] [arguments]
+Usage: shareoj <guide|init|check|preview|samples|pull|push|login|logout|version|completions> [options] [arguments]
 Authoring with an AI agent? Start with: shareoj guide
 Automatic discovery: shareoj guide --install-skill <codex|claude|all>
 Shell completion: shareoj completions <bash|zsh|fish>
 Use shareoj <command> --help for options.
 
 $ shareoj help
-Usage: shareoj <guide|init|check|samples|pull|push|login|logout|version|completions> [options] [arguments]
+Usage: shareoj <guide|init|check|preview|samples|pull|push|login|logout|version|completions> [options] [arguments]
 Authoring with an AI agent? Start with: shareoj guide
 Automatic discovery: shareoj guide --install-skill <codex|claude|all>
 Shell completion: shareoj completions <bash|zsh|fish>
@@ -29,6 +29,12 @@ Usage of init:
 
 $ shareoj check --help
 Usage of check:
+
+$ shareoj preview --help
+Usage: shareoj preview [--no-browser] [directory]
+Preview the statement and editorial in a browser. Defaults to the current directory. Save to refresh, Ctrl+C to stop.
+  -no-browser
+    	Print the local preview URL without opening a browser
 
 $ shareoj samples --help
 Usage of samples:
