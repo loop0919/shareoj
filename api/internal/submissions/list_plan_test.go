@@ -35,8 +35,8 @@ func indexScan(n planNode, index string, sorted bool) (found, sortedAbove bool, 
 	return false, false, ""
 }
 
-// TestSubmissionListsUseTheirIndexesPostgres checks that the submission lists sorted by code length and by time still
-// read a page in the order of the indexes of 052_submission_list_indexes.sql, and that a contest's list and its count
+// TestSubmissionListsUseTheirIndexesPostgres checks that the submission lists sorted by length, time and score
+// read a page in index order (migrations 052 and 059), and that a contest's list and its count
 // still read the contest's runs through the indexes whose predicate leaves out the jobs the lists never show. The
 // planner uses an index for the order only while the ORDER BY matches its keys, and skips reading job only while the
 // WHERE implies its predicate, so rewording order in conditions.go or the first conditions of contestPublic silently
@@ -64,11 +64,13 @@ func TestSubmissionListsUseTheirIndexesPostgres(t *testing.T) {
 	narrowed := ListConditions{Sort: SortFastest, Verdict: "AC", Runtimes: StoredRuntimeIDs(cpp), User: "bob"}
 	shortestProblem, shortestProblemArgs := problemListQuery(problem, "", "bob", ScopeAll, false, 0, ListConditions{Sort: SortShortest})
 	fastestProblem, fastestProblemArgs := problemListQuery(problem, contest, "bob", ScopeAll, false, 0, ListConditions{Sort: SortFastest})
+	scoreProblem, scoreProblemArgs := problemListQuery(problem, "", "bob", ScopeAll, false, 0, ListConditions{Sort: SortScore})
 	// Alice owns the contest, so she reads both halves of its list; Bob reads the contest's runs alone.
 	newest := contestListQueries(contest, "bob", ScopeAll, false, 0, 50, false, "", ListConditions{})
 	newestStaff := contestListQueries(contest, "alice", ScopeAll, true, 50, 50, false, "", ListConditions{})
 	shortest := contestListQueries(contest, "bob", ScopeAll, false, 0, 50, false, "", ListConditions{Sort: SortShortest})
 	fastest := contestListQueries(contest, "alice", ScopeAll, true, 50, 50, true, problem, narrowed)
+	score := contestListQueries(contest, "alice", ScopeAll, true, 0, 50, false, problem, ListConditions{Sort: SortScore})
 	own := contestListQueries(contest, "bob", ScopeTeam, false, 0, 50, false, "", ListConditions{Sort: SortFastest})
 	for _, statement := range []struct {
 		name  string
@@ -80,6 +82,8 @@ func TestSubmissionListsUseTheirIndexesPostgres(t *testing.T) {
 	}{
 		{"the problem's list sorted by code length", shortestProblem, shortestProblemArgs, "submissions_problem_shortest", false, true},
 		{"a contest problem's list sorted by time", fastestProblem, fastestProblemArgs, "submissions_problem_fastest", false, true},
+		{"the problem's list sorted by score", scoreProblem, scoreProblemArgs, "submissions_problem_score", false, true},
+		{"the contest's list sorted by score", score.page, score.pageArgs, "submissions_contest_score", true, true},
 		{"the contest's newest runs", newest.page, newest.pageArgs, "submissions_contest_order", false, true},
 		{"the contest's newest runs as staff read them", newestStaff.page, newestStaff.pageArgs, "submissions_contest_order", false, true},
 		{"the contest's list sorted by code length", shortest.page, shortest.pageArgs, "submissions_contest_shortest", true, true},

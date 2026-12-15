@@ -25,7 +25,7 @@ const showingEditorial = computed(() => route.query.view === 'editorial')
 const submissionView = computed(() => route.query.view === 'my-submissions' || route.query.view === 'submissions')
 // The submission lists' tabs keep the conditions of the list on screen; the viewer's own list has no submitter. The
 // statement and the editorial start without them.
-const { conditions: routeConditions } = useRouteSubmissionConditions()
+const { conditions: routeConditions } = useRouteSubmissionConditions(() => !!problem.value?.scoring)
 const listConditions = computed(() => {
   if (!submissionView.value) return {}
   const conditions = routeConditions.value

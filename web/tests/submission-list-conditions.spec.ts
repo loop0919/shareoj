@@ -32,7 +32,7 @@ test('the contest list route passes the conditions on', async ({ request }) => {
     expect((await echoed(request, `${list}?${bad}`)).params, bad).toEqual([['offset', '0'], ['mine', '0']])
   }
   // The sort and the verdict take every listed value.
-  for (const sort of ['newest', 'oldest', 'shortest', 'fastest']) expect((await echoed(request, `${list}?sort=${sort}`)).params).toContainEqual(['sort', sort])
+  for (const sort of ['newest', 'oldest', 'shortest', 'fastest', 'score']) expect((await echoed(request, `${list}?sort=${sort}`)).params).toContainEqual(['sort', sort])
   for (const verdict of ['AC', 'WA', 'TLE', 'MLE', 'OLE', 'RE', 'CE', 'JE']) expect((await echoed(request, `${list}?verdict=${verdict}`)).params).toContainEqual(['verdict', verdict])
   // The signed-in routes and the contest problem's list receive the conditions too.
   const own = await echoed(request, `${list}?mine=1&scope=onsite&sort=oldest&verdict=WA`, session)
@@ -48,6 +48,7 @@ test('the contest list route passes the conditions on', async ({ request }) => {
 
 test('the problem list route passes the conditions on', async ({ request }) => {
   const list = `/api/problems/${echoProblem}/submissions`
+  expect((await echoed(request, `${list}?sort=score`)).params).toContainEqual(['sort', 'score'])
   const all = await echoed(request, `${list}?offset=20&sort=fastest&verdict=TLE&language=cpp&user=alice&evil=1`)
   expect(all.route).toBe('public')
   expect(all.params).toEqual([['offset', '20'], ['mine', '0'], ['sort', 'fastest'], ['verdict', 'TLE'], ['language', 'cpp'], ['user', 'alice']])

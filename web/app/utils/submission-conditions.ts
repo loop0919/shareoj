@@ -1,3 +1,4 @@
+import { labelIndex, type Contest } from '~~/shared/types/contest'
 import { isLanguageKey, isRuntimeId, isSubmissionUser, submissionSortKeys, submissionVerdicts } from '~~/shared/utils/submission-conditions'
 import type { SubmissionSort } from '~~/shared/utils/submission-conditions'
 
@@ -12,10 +13,17 @@ const sortLabels: Record<SubmissionSort, string> = {
   oldest: '提出日時が古い順',
   shortest: 'コード長が短い順',
   fastest: '実行時間が短い順',
+  score: '得点が高い順',
 }
 export const submissionSorts: readonly { key: SubmissionSort, label: string }[] = submissionSortKeys.map(key => ({ key, label: sortLabels[key] }))
 
 export const defaultSubmissionConditions: SubmissionConditions = { sort: 'newest', verdict: '', language: '', runtime: '', user: '', problem: '' }
+
+// A missing or unknown problem label leaves the list open to the whole contest.
+export function contestHasScores(contest: Contest | null | undefined, label: string) {
+  const problem = contest?.problems[labelIndex(label)]
+  return problem?.id ? !!problem.partial : !!contest?.partialScoring
+}
 
 const problemMax = 100
 

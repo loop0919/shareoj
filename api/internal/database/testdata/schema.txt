@@ -450,6 +450,11 @@ CREATE INDEX problem_testers_owner ON problem_testers USING btree (owner_id, pro
 CREATE INDEX registration_quotas_full_at ON registration_quotas USING btree (full_at)
 CREATE INDEX submissions_contest_fastest ON submissions USING btree (contest_id, submission_cpu_time_ms(result), created_at DESC, id DESC) WHERE ((contest_id IS NOT NULL) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)))
 CREATE INDEX submissions_contest_order ON submissions USING btree (contest_id, created_at, id) WHERE (contest_id IS NOT NULL)
+CREATE INDEX submissions_contest_score ON submissions USING btree (contest_id, (
+CASE
+    WHEN (status = 'DONE'::text) THEN (((result -> 'scoring'::text) ->> 'score'::text))::bigint
+    ELSE NULL::bigint
+END) DESC NULLS LAST, created_at DESC, id DESC) WHERE ((contest_id IS NOT NULL) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)))
 CREATE INDEX submissions_contest_shortest ON submissions USING btree (contest_id, octet_length(source), created_at DESC, id DESC) WHERE ((contest_id IS NOT NULL) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)))
 CREATE INDEX submissions_contest_solvers ON submissions USING btree (problem_id, owner_id) INCLUDE (contest_id, created_at) WHERE ((status = 'DONE'::text) AND submission_solved(result) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)) AND (contest_id IS NOT NULL))
 CREATE INDEX submissions_dispatch ON submissions USING btree (created_at) WHERE ((runtime = 'cpp17-isolate'::text) AND (dispatched_at IS NULL) AND (status <> 'DONE'::text))
@@ -459,6 +464,11 @@ CREATE INDEX submissions_owner_order ON submissions USING btree (owner_id, creat
 CREATE INDEX submissions_plain_solvers ON submissions USING btree (problem_id, owner_id) WHERE ((status = 'DONE'::text) AND submission_solved(result) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)) AND (contest_id IS NULL) AND (NOT COALESCE(((job ->> 'privateDraft'::text))::boolean, true)))
 CREATE INDEX submissions_problem_fastest ON submissions USING btree (problem_id, submission_cpu_time_ms(result), created_at DESC, id DESC)
 CREATE INDEX submissions_problem_order ON submissions USING btree (problem_id, created_at DESC, id DESC)
+CREATE INDEX submissions_problem_score ON submissions USING btree (problem_id, (
+CASE
+    WHEN (status = 'DONE'::text) THEN (((result -> 'scoring'::text) ->> 'score'::text))::bigint
+    ELSE NULL::bigint
+END) DESC NULLS LAST, created_at DESC, id DESC)
 CREATE INDEX submissions_problem_shortest ON submissions USING btree (problem_id, octet_length(source), created_at DESC, id DESC)
 CREATE INDEX submissions_queue ON submissions USING btree (created_at) WHERE (status = 'QUEUED'::text)
 CREATE INDEX submissions_statistics ON submissions USING btree (owner_id, problem_id, created_at) INCLUDE (runtime, contest_id) WHERE ((status = 'DONE'::text) AND submission_solved(result) AND (NOT COALESCE(((job ->> 'easyTest'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'generate'::text))::boolean, false)) AND (NOT COALESCE(((job ->> 'validate'::text))::boolean, false)) AND ((contest_id IS NOT NULL) OR (NOT COALESCE(((job ->> 'privateDraft'::text))::boolean, true))))

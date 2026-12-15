@@ -102,6 +102,44 @@ test('a partially scored problem shows its full score and groups, and its submis
   await expect(page.locator('.problem-header .problem-scoring')).toHaveCount(0)
 })
 
+test('score order follows the scored problem across submission tabs', { tag: '@ADR-0046' }, async ({ page }) => {
+  const low = submission('66666666-6666-4666-8666-000000000001', 'ui_test', scored(900, 'AC'))
+  const high = submission('66666666-6666-4666-8666-000000000002', 'ui_test', scored(3750))
+  await page.route('**/api/problems/*/submissions?*', route => {
+    const query = new URL(route.request().url()).searchParams
+    const items = query.get('sort') === 'score' ? [high, low] : [low, high]
+    return route.fulfill({ json: { items, hasMore: false } })
+  })
+  await page.goto(`/problems/${shortId(partialId)}?view=submissions`)
+  const scores = page.locator('td.submission-score')
+  await expect(scores).toHaveText(['9', '37.50'])
+  const panel = page.getByRole('button', { name: /^絞り込み・並び替え/ })
+  await panel.click()
+  const sort = page.getByRole('combobox', { name: '並び順' })
+  await sort.selectOption({ label: '得点が高い順' })
+  await expect(scores).toHaveText(['37.50', '9'])
+  await page.getByRole('navigation', { name: '問題メニュー' }).getByRole('link', { name: '自分の提出' }).click()
+  await expect(page).toHaveURL(/view=my-submissions&sort=score/)
+  await expect(scores).toHaveText(['37.50', '9'])
+  await page.goto('/problems/11111111-1111-4111-8111-111111111111?view=submissions&sort=score')
+  await panel.click()
+  await expect(sort).toHaveValue('newest')
+  await expect(sort.locator('option[value=score]')).toHaveCount(0)
+})
+
+test('changing to an unscored contest problem clears score order', { tag: '@ADR-0046' }, async ({ page }) => {
+  await page.route(`**/api/contests/${partialContest}/submissions?*`, route => route.fulfill({ json: { items: [], hasMore: false, total: 0 } }))
+  await page.goto(`/contests/${shortId(partialContest)}?view=my-submissions&problem=A`)
+  await page.getByRole('button', { name: /^絞り込み・並び替え/ }).click()
+  const sort = page.getByRole('combobox', { name: '並び順' })
+  await sort.selectOption({ label: '得点が高い順' })
+  await expect(page).toHaveURL(/sort=score&problem=A/)
+  await page.getByRole('combobox', { name: '問題', exact: true }).selectOption('B')
+  await expect(page).toHaveURL(/view=my-submissions&problem=B$/)
+  await expect(sort).toHaveValue('newest')
+  await expect(sort.locator('option[value=score]')).toHaveCount(0)
+})
+
 test('a contest with partial scores drops 「部分点なし」 and shows the full score on its problem pages', async ({ page }) => {
   await page.goto(`/contests/${shortId(partialContest)}`)
   await expect(page.locator('.contest-scoring').first()).toHaveText('誤答ペナルティ 5 分')

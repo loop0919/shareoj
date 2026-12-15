@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { errorCode } from '~/utils/api-error'
+import { contestHasScores } from '~/utils/submission-conditions'
 import { formatScore } from '~/utils/score'
 import { clampPage, lastPage, pageOffset } from '~/utils/pagination'
 import { isOwnStanding, pinnedStanding, standingSubmissionPath } from '~/utils/standings-page'
@@ -86,7 +87,7 @@ const filterSubmissions = computed(() => onsiteOnly.value && submissionList.valu
 // Either list is sorted and filtered by the panel's conditions, kept in the URL beside the view and the onsite switch,
 // which stay; a change drops the page number, so the list starts over at the first page. Only the whole list has a
 // submitter to choose.
-const { conditions: routeConditions, change: changeConditions, clear: clearConditions, query: conditionQuery, languages } = useSubmissionConditions({ keep: ['view', 'scope', 'live'], withUser: () => submissionList.value === 'all' })
+const { conditions: routeConditions, change: changeConditions, clear: clearConditions, query: conditionQuery, languages, scoreSort } = useSubmissionConditions({ keep: ['view', 'scope', 'live'], withUser: () => submissionList.value === 'all', withScore: label => contestHasScores(contest.value, label) })
 // The panel's 問題 narrows either list to one problem, kept in ?problem= by its letter so a shared link keeps it (ADR
 // 0034); the list asks for it by its ID. A letter the contest does not name narrows nothing, so it is neither shown nor
 // sent.
@@ -351,7 +352,7 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
       <p v-else-if="!submissionList" class="notice"><NuxtLink :to="{ path: '/login', query: { next: route.fullPath } }">ログイン</NuxtLink>すると、このコンテストへの自分の提出を確認できます。</p>
       <template v-else><p class="muted">{{ submissionList === 'all' ? `提出コードを閲覧できます。練習提出も掲載します。${frozenNote}` : `${chosenProblem ? 'この問題' : 'このコンテストの全問題'}への、${submissionList === 'team' ? 'チーム' : '自分'}の提出です。練習提出も掲載します。` }}</p>
       <!-- The onsite switch is shared with the standings, so it stays beside the panel's button rather than in it. -->
-      <SubmissionConditions ref="conditionsPanel" v-model:open="conditionsOpen" class="submission-conditions" :conditions="conditions" :languages="languages" :with-user="submissionList === 'all'" :problems="problemOptions" @change="changeConditions" @clear="clearConditions">
+      <SubmissionConditions ref="conditionsPanel" v-model:open="conditionsOpen" class="submission-conditions" :conditions="conditions" :score-sort="scoreSort" :languages="languages" :with-user="submissionList === 'all'" :problems="problemOptions" @change="changeConditions" @clear="clearConditions">
         <template #bar><InlineSwitch v-if="contest.onsiteDivision && submissionList === 'all'" v-model="onsiteOnly">オンサイトのみ表示</InlineSwitch><RejudgeButton v-if="canRejudge && selected.length" :busy="rejudging" :disabled="rejudging" :aria-label="`選択した${selected.length}件の提出をリジャッジ`" @click="rejudgeSelected" /></template>
       </SubmissionConditions>
       <p v-if="rejudgeMessage" class="rejudge-message" role="status">{{ rejudgeMessage }}</p>

@@ -7,6 +7,7 @@ const (
 	SortOldest   = "oldest"
 	SortShortest = "shortest"
 	SortFastest  = "fastest"
+	SortScore    = "score"
 )
 
 // Verdicts lists the verdicts a list can be narrowed to.
@@ -14,7 +15,7 @@ var Verdicts = []string{"AC", "WA", "TLE", "MLE", "OLE", "RE", "CE", "JE"}
 
 // ListConditions narrows and orders a submission list inside what the viewer may see.
 type ListConditions struct {
-	Sort     string   // SortNewest, SortOldest, SortShortest or SortFastest; "" reads as SortNewest
+	Sort     string   // SortNewest, SortOldest, SortShortest, SortFastest or SortScore; "" reads as SortNewest
 	Verdict  string   // "" or one of Verdicts
 	Runtimes []string // stored runtime IDs to keep; nil keeps every runtime
 	User     string   // a handle; "" keeps every submitter
@@ -42,8 +43,8 @@ func (c ListConditions) where(next int) (sql string, args []any) {
 }
 
 // order gives the ORDER BY text; it comes from constants only. Every order ends in the newest run first, so that pages
-// of equal values neither repeat nor skip a row. The code length and time orders are word for word the keys of the
-// indexes in 052_submission_list_indexes.sql after the problem or the contest, which let a page read only its own runs;
+// of equal values neither repeat nor skip a row. The code length, time and score orders match the keys of the indexes
+// in 052_submission_list_indexes.sql and 059_submission_score_indexes.sql, which let a page read only its own runs;
 // change them together. A migration that replaces submission_cpu_time_ms must also REINDEX submissions_problem_fastest
 // and submissions_contest_fastest, which hold the times the old function computed.
 func (c ListConditions) order() string {
@@ -57,6 +58,8 @@ func (c ListConditions) key() string {
 		return "octet_length(source)"
 	case SortFastest:
 		return "submission_cpu_time_ms(result)"
+	case SortScore:
+		return "CASE WHEN status='DONE' THEN (result->'scoring'->>'score')::bigint END"
 	}
 	return ""
 }
@@ -70,6 +73,8 @@ func (c ListConditions) orderBy(key string) string {
 		return key + " ASC,created_at DESC,id DESC"
 	case SortFastest:
 		return key + " ASC NULLS LAST,created_at DESC,id DESC"
+	case SortScore:
+		return key + " DESC NULLS LAST,created_at DESC,id DESC"
 	}
 	return "created_at DESC,id DESC"
 }

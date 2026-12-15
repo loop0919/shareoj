@@ -318,10 +318,24 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 			d.Scoring.Aggregator = &problems.Generator{Runtime: "cpp17", Source: "int main(){}"}
 		})
 	})
-	step(`^"([^"]+)" の問題 "([^"]+)" への提出が部分点で(AC|WA)になる$`, func(ctx context.Context, owner, name, verdict string) error {
+	step(`^"([^"]+)" の問題 "([^"]+)" への提出が(AC|WA)で(\d+)点を取る$`, func(ctx context.Context, owner, name, verdict string, points int64) error {
 		return w.exec(ctx, `INSERT INTO submissions(id,owner_id,problem_id,problem_version,problem_title,runtime,source,job,status,result,finished_at)
  VALUES(gen_random_uuid(),$1,$2,1,$3,'cpp17','code','{"privateDraft":false}','DONE',$4,now())`,
-			owner, w.problems[name], name, scoredResult(verdict, 3000, 0))
+			owner, w.problems[name], name, scoredResult(verdict, 0, points*100))
+	})
+	step(`^問題 "([^"]+)" の提出を得点が高い順に見ると提出者は ((?:"[^"]+"(?:, )?)+) の順である$`, func(name, list string) error {
+		var page submissions.ContestSubmissionList
+		if err := w.request("GET", "/problems/"+w.problems[name]+"/submissions?sort=score", "", nil, 200, &page); err != nil {
+			return err
+		}
+		var got []string
+		for _, item := range page.Items {
+			got = append(got, item.Author)
+		}
+		if want := names(list); !slices.Equal(got, want) {
+			return fmt.Errorf("authors=%q, want %q", got, want)
+		}
+		return nil
 	})
 	step(`^問題 "([^"]+)" の正解者数は(\d+)人である$`, func(name string, want int) error {
 		var p problems.PublicProblem

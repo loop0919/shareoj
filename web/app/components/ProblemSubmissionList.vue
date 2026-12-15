@@ -12,7 +12,7 @@ const offset = ref(0)
 const { loading, run, invalidate } = useLatestRequest()
 const message = ref('')
 // The sort and filters are in the URL, beside the page's view. A viewer's own list has no submitter to choose.
-const { conditions: routeConditions, change, clear, query: conditionQuery, languages } = useSubmissionConditions({ keep: ['view'], withUser: () => !props.mine })
+const { conditions: routeConditions, change, clear, query: conditionQuery, languages, scoreSort } = useSubmissionConditions({ keep: ['view'], withUser: () => !props.mine, withScore: () => !!props.scored })
 // A problem's list has no 問題 condition: one in the URL is neither shown nor sent.
 const conditions = computed(() => ({ ...routeConditions.value, problem: '' }))
 const listQuery = computed(() => {
@@ -71,7 +71,7 @@ usePolling(load, 3000, { enabled: () => canRejudge.value && follow.active() })
     <p v-if="rejudgeMessage" class="rejudge-message" role="status">{{ rejudgeMessage }}</p>
     <p v-if="mine && !user" class="notice"><NuxtLink :to="{ path: '/login', query: { next: route.fullPath } }">ログイン</NuxtLink>すると、この問題への自分の提出を確認できます。</p>
     <template v-else>
-      <SubmissionConditions ref="conditionsPanel" v-model:open="conditionsOpen" class="submission-conditions" :conditions="conditions" :languages="languages" :with-user="!mine" @change="change" @clear="clear" />
+      <SubmissionConditions ref="conditionsPanel" v-model:open="conditionsOpen" class="submission-conditions" :conditions="conditions" :score-sort="scoreSort" :languages="languages" :with-user="!mine" @change="change" @clear="clear" />
       <p v-if="message" class="notice notice-error" role="alert">{{ message }}</p>
       <LoadingSpinner v-if="loading && !data" label="提出一覧を読み込み中" />
       <template v-if="data">

@@ -141,7 +141,7 @@ func TestSubmissionListConditionsPostgres(t *testing.T) {
 	for i := 0; i < 60; i++ {
 		want[f.listedRun("carol", other, "cpp23-gcc", 10, "DONE", `{"verdict":"CE","passed":0,"total":1}`, false, tied)] = true
 	}
-	for _, sort := range []string{"newest", "oldest", "shortest", "fastest"} {
+	for _, sort := range []string{"newest", "oldest", "shortest", "fastest", "score"} {
 		seen := map[string]bool{}
 		for _, offset := range []int{0, 50} {
 			list := page(fmt.Sprintf("/problems/%s/submissions?sort=%s&offset=%d", other, sort, offset), "")
@@ -184,6 +184,41 @@ func TestSubmissionListConditionsPostgres(t *testing.T) {
 	if err := f.store.Pool().QueryRow(f.ctx, `SELECT submission_cpu_time_ms(NULL)`).Scan(&got); err != nil || got != nil {
 		t.Errorf("submission_cpu_time_ms(NULL) = %v, %v", got, err)
 	}
+}
+
+// @ADR-0046
+func TestSubmissionScoreOrderPostgres(t *testing.T) {
+	f := newTeamTest(t, "alice", "bob", "carol")
+	const pid = "f3000000-0000-4000-8000-000000000001"
+	f.save("alice", pid, scoredDraft(), 200)
+	f.publish("alice", pid, true, 200)
+	base := time.Now().Add(-time.Hour)
+	run := func(owner, status, result string, minute int) string {
+		return f.listedRun(owner, pid, "cpp17", 10, status, result, false, base.Add(time.Duration(minute)*time.Minute))
+	}
+	high := run("bob", "DONE", scoredResult("WA", 0, 7000), 1)
+	older := run("bob", "DONE", scoredResult("AC", 3000, 0), 2)
+	newer := run("carol", "DONE", scoredResult("AC", 3000, 0), 3)
+	low := run("bob", "DONE", scoredResult("AC", 2999, 0), 4)
+	zero := run("bob", "DONE", scoredResult("WA", 0, 0), 5)
+	legacy := run("bob", "DONE", acceptedResult, 6)
+	pending := run("bob", "QUEUED", "", 7)
+	check := func(path, viewer string, want ...string) {
+		t.Helper()
+		var list submissions.ContestSubmissionList
+		f.decode(f.request("GET", path, viewer, nil, 200), &list)
+		var got []string
+		for _, item := range list.Items {
+			got = append(got, item.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", path, got, want)
+		}
+	}
+	path := "/problems/" + pid + "/submissions?sort=score"
+	check(path, "", high, newer, older, low, zero, pending, legacy)
+	check(path+"&offset=2&verdict=AC", "", low, legacy)
+	check("/my"+path+"&mine=1", "bob", high, older, low, zero, pending, legacy)
 }
 
 func TestContestSubmissionListConditionsPostgres(t *testing.T) {

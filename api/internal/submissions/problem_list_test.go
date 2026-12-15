@@ -26,7 +26,7 @@ func TestProblemListMatchesReferencePostgres(t *testing.T) {
 
 	cpp, _ := LanguageRuntimeIDs("cpp")
 	languages := StoredRuntimeIDs(cpp)
-	sorts := []string{SortNewest, SortOldest, SortShortest, SortFastest}
+	sorts := []string{SortNewest, SortOldest, SortShortest, SortFastest, SortScore}
 	var rotation []ListConditions
 	for _, sort := range sorts {
 		rotation = append(rotation,
