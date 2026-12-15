@@ -8,7 +8,11 @@
   <link rel="stylesheet" href="markdown.css">
   <style>
     .site-shell { max-width: 920px; padding-block: 24px 64px; }
-    .preview-header { display: flex; align-items: center; gap: 16px; }
+    .preview-header { display: flex; align-items: center; gap: clamp(6px, 5vw - 10px, 16px); }
+    .theme-toggle { margin-inline-start: auto; display: grid; place-items: center; flex: 0 0 44px; height: 44px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--color-muted); cursor: pointer; }
+    .theme-toggle:hover { background: var(--color-surface); color: var(--color-ink); }
+    .theme-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+    [data-theme="dark"] .sun, :root:not([data-theme="dark"]) .moon { display: none; }
     .problem-header h1 { font-size: 2rem; margin: 0; }
     .problem-menu button[hidden], .notice-error:empty { display: none; }
     .problem-body { padding-top: 28px; }
@@ -21,6 +25,15 @@
     <div class="preview-header">
       <span class="wordmark">Share<span>OJ</span></span>
       <span class="sample-label">ローカルプレビュー</span>
+      <button class="theme-toggle" type="button" aria-label="表示モードを切り替え">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="moon" d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z" />
+          <g class="sun">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+          </g>
+        </svg>
+      </button>
     </div>
     <header class="problem-header"><h1></h1></header>
     <nav class="problem-menu" aria-label="表示する内容">

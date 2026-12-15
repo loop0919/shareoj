@@ -1,5 +1,24 @@
 import { renderProblemMarkdown } from './markdown.js'
 
+const themeToggle = document.querySelector('.theme-toggle')
+const systemDark = matchMedia('(prefers-color-scheme: dark)')
+let theme
+try { theme = sessionStorage.getItem('preview-theme') } catch { /* Storage is optional. */ }
+
+function applyTheme() {
+  const dark = theme === 'dark' || (theme !== 'light' && systemDark.matches)
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  themeToggle.title = dark ? 'ライトモードに切り替え' : 'ダークモードに切り替え'
+  themeToggle.setAttribute('aria-label', themeToggle.title)
+}
+themeToggle.onclick = () => {
+  theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
+  applyTheme()
+  try { sessionStorage.setItem('preview-theme', theme) } catch { /* Keep the in-memory choice. */ }
+}
+systemDark.addEventListener('change', applyTheme)
+applyTheme()
+
 const body = document.querySelector('.markdown-body')
 const error = document.querySelector('[role=alert]')
 const tabs = document.querySelectorAll('[data-page]')
