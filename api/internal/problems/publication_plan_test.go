@@ -38,7 +38,7 @@ func submissionScans(n planNode) []string {
 }
 
 // TestSolverQueriesUseTheirIndexesPostgres checks that every statement that counts solvers or reads solved marks is
-// still answered from the partial indexes of 050_solver_indexes.sql alone. The planner may use a partial index only
+// still answered from the partial indexes of 058_partial_ac.sql alone. The planner may use a partial index only
 // while the statement's WHERE implies its predicate, so rewording a condition in publication.go can silently send
 // those statements back to reading the job and result of every run, without changing any result.
 func TestSolverQueriesUseTheirIndexesPostgres(t *testing.T) {
@@ -159,7 +159,7 @@ func TestSolverQueriesUseTheirIndexesPostgres(t *testing.T) {
 		}
 		if len(kinds) != 2 || !kinds["Index Only Scan on submissions_plain_solvers"] || !kinds["Index Only Scan on submissions_contest_solvers"] {
 			t.Errorf("%s reads submissions with %q, not only with index-only scans of submissions_plain_solvers and submissions_contest_solvers. "+
-				"Its WHERE no longer implies their predicates in 050_solver_indexes.sql, or it reads a column they do not hold, so it goes back to the table and its TOASTed job and result. "+
+				"Its WHERE no longer implies their predicates in 058_partial_ac.sql, or it reads a column they do not hold, so it goes back to the table and its TOASTed job and result. "+
 				"Change the predicates to match in a new migration, or revert the condition in publication.go.", statement.name, scans)
 		}
 	}

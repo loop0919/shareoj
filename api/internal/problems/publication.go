@@ -145,15 +145,15 @@ func (s *Store) Publish(ctx context.Context, owner, id string, version int64, pu
 	return p, err
 }
 
-// A run solves its problem with the full score, which is an AC for an all-or-nothing problem (ADR 0025).
-const acceptedRun = `s.status='DONE' AND submission_full_score(s.result)
+// Public problems count both ACs and full scores (ADR 0059).
+const acceptedRun = `s.status='DONE' AND submission_solved(s.result)
  AND NOT COALESCE((s.job->>'easyTest')::boolean,false)
  AND NOT COALESCE((s.job->>'generate')::boolean,false)
  AND NOT COALESCE((s.job->>'validate')::boolean,false)`
 
 // An accepted run counts outside a contest unless it ran a private draft, and in a contest when the contest makes it
 // count. The queries below keep the two apart instead of joining them with OR, so that each is read from its partial
-// index in 050_solver_indexes.sql without the job and the result. Those predicates repeat these conditions word for
+// index in 058_partial_ac.sql without the job and the result. Those predicates repeat these conditions word for
 // word: change both together, or the planner silently goes back to reading every run.
 // TestSolverQueriesUseTheirIndexesPostgres fails when a query here stops being served by those indexes.
 // PlainAcceptedRun is exported for the solved marks of a contest's problems; like the others it names the run s.

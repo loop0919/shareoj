@@ -204,6 +204,9 @@ var runtimeReplacementSchema string
 //go:embed 057_profile_statistics.sql
 var profileStatisticsSchema string
 
+//go:embed 058_partial_ac.sql
+var partialACSchema string
+
 // migrations lists the schemas in version order: version N is the Nth entry, from NNN_*.sql.
 // Add a migration at the end under the next number. Deployed databases record the versions they applied, so never
 // remove or reorder an entry; a reverted migration keeps its number reserved, like 019_reserved.sql.
@@ -266,6 +269,7 @@ func migrations() []string {
 		contestCapacityPlansSchema,
 		runtimeReplacementSchema,
 		profileStatisticsSchema,
+		partialACSchema,
 	}
 }
 

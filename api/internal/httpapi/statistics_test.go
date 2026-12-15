@@ -25,7 +25,7 @@ func statsFor(t *testing.T, f teamTest, handle string) profiles.Statistics {
 	return stats
 }
 
-// @ADR-0058
+// @ADR-0058 @ADR-0059
 func TestStatisticsPostgres(t *testing.T) {
 	f := statisticsFixture(t)
 	f.exec(`INSERT INTO submissions(id,owner_id,problem_id,problem_version,problem_title,runtime,source,job,status,result,created_at)
@@ -33,7 +33,7 @@ func TestStatisticsPostgres(t *testing.T) {
  ('bob','P1','cpp17-isolate','{"privateDraft":false}','{"verdict":"AC"}','2024-12-31 14:59Z'),
  ('bob','P1','cpp23-clang','{"privateDraft":false}','{"verdict":"AC"}','2024-12-31 15:00Z'),
  ('bob','P1','python314-local','{"privateDraft":false}','{"verdict":"AC"}','2024-12-31 15:01Z'),
- ('bob','P2','cpp17','{"privateDraft":false}','{"verdict":"AC","scoring":{"score":50,"maxScore":100}}','2025-01-02 10:00Z'),
+ ('bob','P2','cpp17','{"privateDraft":false}','{"verdict":"WA","scoring":{"score":50,"maxScore":100}}','2025-01-02 10:00Z'),
  ('bob','P3','cpp17','{"privateDraft":false,"easyTest":true}','{"verdict":"AC"}','2025-01-02 11:00Z'),
  ('bob','P3','cpp17','{"privateDraft":true}','{"verdict":"AC"}','2025-01-02 12:00Z'),
  ('carol','P2','cpp17','{"privateDraft":false}','{"verdict":"AC"}','2025-01-01 12:00Z'),
@@ -68,6 +68,16 @@ func TestStatisticsPostgres(t *testing.T) {
 	board := f.request("GET", "/rankings?metric=solved", "", nil, 200)
 	if strings.Contains(board, "bob") || !strings.Contains(board, `"handle":""`) || strings.Count(board, `"rank":1`) != 2 {
 		t.Fatal(board)
+	}
+	// Rejudging the same partial score as AC adds a solve for Bob and one more solver for P2.
+	f.exec(`UPDATE submissions SET result=jsonb_set(result,'{verdict}','"AC"') WHERE owner_id='bob' AND problem_title='P2'`)
+	var mine profiles.Statistics
+	f.decode(f.request("GET", "/my/statistics", "bob", nil, 200), &mine)
+	if mine.Values["solved"] != 2 || mine.Values["highest"] != 2 || mine.Values["longest"] != 3 || len(mine.Activity) != 3 || mine.Activity[2].First != 1 || mine.Activity[2].Accepted != 1 {
+		t.Fatal(mine)
+	}
+	if got := statsFor(t, f, "alice"); got.Values["solvers"] != 3 || got.Values["people"] != 2 {
+		t.Fatal(got)
 	}
 	f.exec(`UPDATE submissions SET result='{"verdict":"WA"}' WHERE owner_id='bob'`)
 	if got := statsFor(t, f, "bob"); got.Values["solved"] != 0 || got.Ranks["solved"] != 0 {

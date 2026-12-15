@@ -10,10 +10,9 @@ import (
 	"judge/api/internal/problems"
 )
 
-// The conditions on accepted runs as publication.go wrote them before 050_solver_indexes.sql, kept word for word as
-// the reference that the queries reading those indexes must agree with.
+// Compare the indexed queries with a direct count of distinct owners and the public solve rule.
 const (
-	referenceAcceptedRun = `s.status='DONE' AND submission_full_score(s.result)
+	referenceAcceptedRun = `s.status='DONE' AND (s.result->>'verdict'='AC' OR submission_full_score(s.result))
  AND NOT COALESCE((s.job->>'easyTest')::boolean,false)
  AND NOT COALESCE((s.job->>'generate')::boolean,false)
  AND NOT COALESCE((s.job->>'validate')::boolean,false)`
@@ -30,6 +29,7 @@ const (
 // by problem and viewer by viewer, on runs of every kind: accepted or not, still queued or running, each job that does
 // not count, partial and full scores, and plain and contest runs from before the start, inside the window, in the
 // freeze and after the end, in contests in each state.
+// @ADR-0059
 func TestProblemSolversMatchReferencePostgres(t *testing.T) {
 	viewers := []string{"own1", "own2", "own3", "own4", "own5", "own6", "nobody"}
 	f := newTeamTest(t, append([]string{"alice"}, viewers...)...)
