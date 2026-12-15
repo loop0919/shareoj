@@ -11,16 +11,19 @@ const build = await Bun.build({
 })
 if (build.outputs.length !== 1) throw new Error('Expected one Markdown module')
 
-// Include the licenses of the packages actually bundled, including transitive dependencies.
+// Bun may hoist a dependency or leave it nested after an incremental install.
+// Read the innermost package's license and keep its install path out of the bundle.
 const packages = new Set()
 for (const path of Object.keys(build.metafile.inputs)) {
-  const directory = path.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0]
+  const directory = path.match(/^(?:.+\/)?node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0]
   if (directory) packages.add(directory)
 }
-const licenses = [...packages].sort().map(directory => {
+const licenses = new Set()
+for (const directory of packages) {
   const file = readdirSync(directory).find(name => /^license\b/i.test(name))
-  return directory + '\n' + readFileSync(directory + '/' + file, 'utf8')
-})
+  const name = directory.slice(directory.lastIndexOf('node_modules/'))
+  licenses.add(name + '\n' + readFileSync(directory + '/' + file, 'utf8'))
+}
 const module = await build.outputs[0].text()
 const katex = 'node_modules/katex/dist/'
 const css = readFileSync(katex + 'katex.min.css', 'utf8')
@@ -31,6 +34,6 @@ if (css.includes('url(fonts/')) throw new Error('Missing embedded KaTeX fonts')
 function save(name, content) {
   writeFileSync('../cli/preview/' + name + '.gz', gzipSync(content, { level: 9 }))
 }
-save('markdown.js', '/*!\n' + licenses.join('\n').replaceAll('*/', '* /') + '\n*/\n' + module)
+save('markdown.js', '/*!\n' + [...licenses].sort().join('\n').replaceAll('*/', '* /') + '\n*/\n' + module)
 save('markdown.css', [css, ...['main', 'editor'].map(name =>
   readFileSync('app/assets/css/' + name + '.css', 'utf8'))].join('\n'))
