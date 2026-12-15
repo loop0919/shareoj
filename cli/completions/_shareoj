@@ -10,6 +10,7 @@ _shareoj() {
 		'guide:print the authoring guide or install the authoring skill'
 		'init:create a problem directory from the template'
 		'check:check the configuration and files of a problem directory'
+		'preview:preview the statement and editorial in a browser'
 		'samples:rewrite the samples of the statement from the sample test cases'
 		'pull:fetch a draft into a new directory'
 		'push:create or update a draft from a problem directory'
@@ -35,6 +36,9 @@ _shareoj() {
 			;;
 		init | check | samples)
 			_arguments -S $help ':directory:_files -/'
+			;;
+		preview)
+			_arguments -S $help '--no-browser[print the local preview URL without opening a browser]' '::directory:_files -/'
 			;;
 		pull)
 			_arguments -S $help $api ':problem ID: ' ':directory:_files -/'

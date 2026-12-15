@@ -7,7 +7,7 @@ _shareoj() {
 		if [[ $cur == -* ]]; then
 			COMPREPLY=($(compgen -W '--help --version' -- "$cur"))
 		else
-			COMPREPLY=($(compgen -W 'guide init check samples pull push login logout version completions' -- "$cur"))
+			COMPREPLY=($(compgen -W 'guide init check preview samples pull push login logout version completions' -- "$cur"))
 		fi
 		return
 	fi
@@ -22,6 +22,7 @@ _shareoj() {
 	esac
 	case ${COMP_WORDS[1]} in
 	guide) options='--install-skill' ;;
+	preview) options='--no-browser' ;;
 	pull | logout) options='--api' ;;
 	push) options='--api --expect-version' ;;
 	login) options='--api --username --google --no-browser --site' ;;
@@ -32,7 +33,7 @@ _shareoj() {
 		return
 	fi
 	case ${COMP_WORDS[1]} in
-	init | check | samples | pull | push)
+	init | check | preview | samples | pull | push)
 		# Adds a slash to directories; bash 3.2 on macOS has no compopt.
 		compopt -o filenames 2>/dev/null
 		COMPREPLY=($(compgen -d -- "$cur"))

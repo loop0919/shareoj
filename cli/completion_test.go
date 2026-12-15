@@ -90,6 +90,7 @@ func completionCases(t *testing.T, directory string) map[string][]string {
 		"shareoj completions ":              {"bash", "fish", "zsh"},
 		"shareoj push ":                     {directory},
 		"shareoj init p":                    {directory},
+		"shareoj preview --no-browser p":    {directory},
 		"shareoj pull --api https://x/ id ": {directory},
 		"shareoj push prob --api ":          {},
 		"shareoj push prob --expect-v":      {"--expect-version"},
