@@ -146,7 +146,7 @@ func (s *Store) Publish(ctx context.Context, owner, id string, version int64, pu
 }
 
 // Public problems count both ACs and full scores (ADR 0059).
-const acceptedRun = `s.status='DONE' AND submission_solved(s.result)
+const acceptedRun = `s.status='DONE' AND (COALESCE(s.result->>'verdict'='AC',false) OR submission_full_score(s.result))
  AND NOT COALESCE((s.job->>'easyTest')::boolean,false)
  AND NOT COALESCE((s.job->>'generate')::boolean,false)
  AND NOT COALESCE((s.job->>'validate')::boolean,false)`

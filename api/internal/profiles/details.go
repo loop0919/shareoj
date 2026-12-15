@@ -96,8 +96,7 @@ func (s *Statistics) details(ctx context.Context, tx pgx.Tx, id string) error {
 	args := pgx.NamedArgs{"owner": id, "languages": languageNames()}
 	rows, err := tx.Query(ctx, base+`
  , mine AS (
- SELECT problem_id,(created_at AT TIME ZONE 'Asia/Tokyo')::date AS day,
- status='DONE' AND submission_solved(result) AS solved
+ SELECT problem_id,(created_at AT TIME ZONE 'Asia/Tokyo')::date AS day,solved
  FROM runs WHERE owner_id=@owner
  ), per_day AS (
  SELECT problem_id,day,count(*) AS submitted,bool_or(solved) AS ac,
@@ -129,7 +128,7 @@ func (s *Statistics) details(ctx context.Context, tx pgx.Tx, id string) error {
 	rows, err = tx.Query(ctx, base+`
  , mine AS (
  SELECT problem_id, array_agg(DISTINCT coalesce(@languages::jsonb ->> runtime,runtime))
- FILTER (WHERE status='DONE' AND submission_solved(result)) AS languages
+ FILTER (WHERE solved) AS languages
  FROM runs WHERE owner_id=@owner GROUP BY problem_id
  )
  SELECT d.id,d.published_draft->>'title',coalesce((d.published_draft->>'difficulty')::int,0),

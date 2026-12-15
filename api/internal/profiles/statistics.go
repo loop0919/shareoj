@@ -39,7 +39,8 @@ const base = `WITH active AS (
  SELECT d.id,d.owner_id,d.published_at FROM problem_drafts d JOIN active a USING(owner_id)
  WHERE d.published_draft IS NOT NULL
 ), runs AS NOT MATERIALIZED (
- SELECT s.owner_id,s.problem_id,s.runtime,s.created_at,s.status,s.result,s.contest_id,p.owner_id AS author
+ SELECT s.owner_id,s.problem_id,s.runtime,s.created_at,s.status,s.result,s.contest_id,p.owner_id AS author,
+ s.status='DONE' AND (COALESCE(s.result->>'verdict'='AC',false) OR submission_full_score(s.result)) AS solved
  FROM submissions s JOIN problems p ON p.id=s.problem_id JOIN active u ON u.owner_id=s.owner_id
  LEFT JOIN contests c ON c.id=s.contest_id
  WHERE NOT COALESCE((s.job->>'easyTest')::boolean,false)

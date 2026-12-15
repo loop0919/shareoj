@@ -573,8 +573,8 @@ DB マイグレーション 003 で問題の公開スナップショットと `b
 - 内容の条件のコードは`scoring_groups_missing`（グループがない）、`scoring_group_empty`（ケースのないグループがある）、`test_case_ungrouped`（サンプル以外にどのグループにも属さないケースがある）、`aggregator_source_missing`、`aggregator_runtime_unavailable`。
 - 開始したコンテストに入っている問題は、方式、グループの名前、配点、順番を変える保存（部分点の有無の切り替えを含む）を409 `problem_scoring_locked`で拒む。ケースの所属、テストケース、集計コードは直せ、既存の提出にはリジャッジで反映する。
 - 部分点の問題のコンテストの配点は満点とし、開始前は問題を保存するたびに`contest_problems.points`をそろえる。問題の保存は、コンテストの行をロックしてから開始したかを一度だけ判定し、固定とそろえに同じ判定を使う。コンテストの保存では部分点の問題の`points`を読まない（0か省略でよい）。一括方式の問題の`points`が0なら400 `invalid_contest`とし、下書きの`points_invalid`も一括方式の問題だけで判定する。下書きの応答の`problems[]`は、部分点の問題に`partial`と`fullScore`を付ける。
-- 公開問題の正解者数、`GET /my/solved-problems`、一覧の解答状況の絞り込み、プロフィールの解答・作問の実績では、1回の提出でACまたは満点なら正解とする（`submission_solved(result)`、[ADR 0059](../docs/adr/0059-count-partial-ac.md)）。初AC通知と定期便の満点の判定には引き続き`submission_full_score(result)`を使う。
-- `058_partial_ac.sql`は、問題一覧と詳細の集計用の部分索引2つと、実績用の部分索引1つを作り直す。索引を作る間は`submissions`への書き込みが待たされるので、コンテストの開催中を避けて配布する。集計条件を変えるときは索引の条件もそろえ、上記のSQL関数のどちらかを変更するときは3つの索引を作り直す（[ADR 0045](../docs/adr/0045-sort-and-filter-problem-list.md)）。
+- 公開問題の正解者数、`GET /my/solved-problems`、一覧の解答状況の絞り込み、プロフィールの解答・作問の実績では、1回の提出でACまたは満点なら正解とする（[ADR 0059](../docs/adr/0059-count-partial-ac.md)）。初AC通知と定期便の満点の判定には引き続き`submission_full_score(result)`を使う。
+- `058_partial_ac.sql`は、問題一覧と詳細の集計用の部分索引2つと、実績用の部分索引1つを作り直す。索引を作る間は`submissions`への書き込みが待たされるので、コンテストの開催中を避けて配布する。集計条件を変えるときは索引の条件もそろえ、`submission_full_score`を変更するときは3つの索引を作り直す（[ADR 0045](../docs/adr/0045-sort-and-filter-problem-list.md)）。
 - 問題詳細とコンテストの問題は、部分点の問題に`scoring`（`fullScore`と`groups`の`name`、`points`）を返す。方式と集計コードは返さない。
 - コンテスト詳細は`partialScoring`（部分点の問題があるか。開始前も返す）と`problems[].partial`を返す。`problems[].solved`は、グループごとの最高点の合計が満点に達した問題に付く（チーム戦ではチームの提出から求める）。
 - 配布時は`040_submission_full_score.sql`だけのコミットを先に配布して適用し、その後にAPIを配布する。部分点の保存を有効にするAPIは、[配布と検証の手順](../docs/judge/deployment-checks.md)の「部分点を有効にする前の配布」が終わってから配布する。
