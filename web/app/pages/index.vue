@@ -71,6 +71,7 @@ useSharePreview({ type: 'website', title: 'Share Online Judge', path: '/', descr
 
 <template>
   <div class="home">
+    <HomeSnow />
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="hero-kicker"><span aria-hidden="true" />SHARE ONLINE JUDGE</p>
@@ -81,7 +82,7 @@ useSharePreview({ type: 'website', title: 'Share Online Judge', path: '/', descr
             <path d="m15 22-7 10 7 10M49 22l7 10-7 10" />
             <path d="m22 33 8 8 12-18" />
           </svg>
-          <span class="hero-name">Share<span>OJ</span></span>
+          <span class="hero-name">Share<span><span class="wordmark-o">O<ChristmasHat /></span>J</span></span>
         </h1>
         <p class="hero-description">ShareOJ は、プログラミング問題を解く・作る・共有するオンラインジャッジです。</p>
         <div class="hero-actions">
