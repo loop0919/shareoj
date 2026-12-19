@@ -44,7 +44,7 @@ useSubmissionWatch()
       {{ judgeCatalog?.maintenance ? judgeMaintenanceMessage : 'ジャッジ機能の状態を確認できません。現在、提出等を利用できません。' }}
     </div>
     <header v-if="!editorLayout" class="site-header" :class="{ 'site-header--contest': contestId }">
-      <NuxtLink class="wordmark" to="/" aria-label="ShareOJ ホーム">Share<span><span class="wordmark-o">O<ChristmasHat /></span>J</span><span class="wordmark-beta">(β)</span></NuxtLink>
+      <NuxtLink class="wordmark" to="/" aria-label="ShareOJ ホーム">Share<span><WordmarkO />J</span><span class="wordmark-beta">(β)</span></NuxtLink>
       <ContestHeaderTitle v-if="contestId" :id="contestId" class="contest-title" />
       <ContestMenu v-if="contestId" :id="contestId" />
       <nav v-else aria-label="メインナビゲーション">
