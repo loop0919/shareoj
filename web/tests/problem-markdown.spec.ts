@@ -295,3 +295,13 @@ test('editorial shows submitted code and a detail link only for public runs', { 
   await draft.getByRole('button', { name: 'コードをコピー' }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('print("<script>")')
 })
+
+test('offline preview shows the submission title and original ID without fetching code', () => {
+  const id = '0WCfTognyye34UJm92NqYz'
+  const html = renderProblemMarkdown(`::submission ${id} <別解>\n::submission ${id}`, { offline: true })
+  expect(html).toContain('<summary>&lt;別解&gt;</summary>')
+  expect(html).toContain('<summary>実装例</summary>')
+  expect(html).toContain(`<code>${id}</code>`)
+  expect(html).toContain('Web のプレビュー')
+  expect(html).not.toContain('data-submission')
+})

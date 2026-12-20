@@ -82,7 +82,7 @@ markdown.core.ruler.before('inline', 'heading_ids', (state) => {
 
 // The editor preview marks blocks with their source lines so it can scroll with the editor.
 // Renderers that ignore token attributes add the marks to their first tag instead.
-type RenderEnv = { sourceLines?: boolean }
+type RenderEnv = { sourceLines?: boolean, offline?: boolean }
 const selfMarked = new Set(['inline', 'fence', 'math_block'])
 markdown.core.ruler.push('source_lines', (state) => {
   if (!(state.env as RenderEnv).sourceLines) return
@@ -107,13 +107,21 @@ markdown.block.ruler.before('paragraph', 'submission', (state, startLine, _endLi
   if (silent) return true
   const token = state.push('submission', 'div', 0)
   token.map = [startLine, startLine + 1]
+  token.content = match[1]!
   token.attrSet('data-submission', fullId(match[1]))
   token.attrSet('data-title', match[2]?.trim() || '実装例')
   state.line = startLine + 1
   return true
 }, { alt: ['paragraph', 'reference'] })
-markdown.renderer.rules.submission = (tokens, index, _options, _env, renderer) =>
-  `<div${renderer.renderAttrs(tokens[index]!)}></div>\n`
+markdown.renderer.rules.submission = (tokens, index, _options, env, renderer) => {
+  const token = tokens[index]!
+  if ((env as RenderEnv).offline) {
+    const title = markdown.utils.escapeHtml(String(token.attrGet('data-title')))
+    const id = markdown.utils.escapeHtml(token.content)
+    return `<details><summary>${title}</summary><p>提出 ID　<code>${id}</code></p><p>コードと判定は Web のプレビューで確認できます。</p></details>\n`
+  }
+  return `<div${renderer.renderAttrs(token)}></div>\n`
+}
 
 // Discard comments without allowing general HTML; code rules keep literal examples intact.
 markdown.block.ruler.before('html_block', 'html_comment', (state, startLine, endLine, silent) => {
@@ -250,7 +258,7 @@ markdown.renderer.rules.fence = (tokens, index, options, env, renderer) =>
 
 // User-authored markup cannot supply general HTML or executable link protocols.
 // Each render gets fresh state; macros must not leak between documents.
-export function renderProblemMarkdown(source: string, { sourceLines = false } = {}): string {
+export function renderProblemMarkdown(source: string, options: RenderEnv = {}): string {
   if (source.length > 100_000) return '<p>本文は100,000文字以内で入力してください。</p>'
-  return markdown.render(source, { sourceLines } satisfies RenderEnv)
+  return markdown.render(source, { ...options })
 }
