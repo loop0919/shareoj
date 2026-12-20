@@ -83,6 +83,7 @@
 /api/ratings/:service	GET	api/ratings/[service].get.ts
 /api/runtimes	GET	api/runtimes.get.ts
 /api/submissions/:id	GET	api/submissions/[id].get.ts
+/api/submissions/:id/embed	GET	api/submissions/[id]/embed.get.ts
 /api/tags	GET	api/tags.get.ts
 /api/users	GET	api/users/index.get.ts
 /api/users/:handle	GET	api/users/[handle].get.ts

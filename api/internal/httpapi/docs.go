@@ -32,6 +32,7 @@ type (
 	publicScheduledContests     = itemsResponse[contests.ScheduledContest]
 	publicContestProblem        = contests.ContestProblem
 	publicStandingsResponse     = []contests.Standing
+	publicEmbedResponse         = submissions.Embed
 	publicSubmissionResponse    = submissions.Submission
 	publicSubmissionPage        = submissions.ContestSubmissionList
 	publicContestSubmissionPage = submissions.CountedSubmissionList

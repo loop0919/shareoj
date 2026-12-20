@@ -14,6 +14,7 @@ import haskell from 'highlight.js/lib/languages/haskell'
 import javascript from 'highlight.js/lib/languages/javascript'
 import typescript from 'highlight.js/lib/languages/typescript'
 import ruby from 'highlight.js/lib/languages/ruby'
+import { fullId, isUuid } from '../../shared/utils/short-id'
 import { kizuHighlight } from './kizu-mode'
 import { katexStrictness, renderMathText } from './math-text'
 
@@ -95,6 +96,24 @@ function markSourceLines(html: string, token: Token, env: unknown) {
   if (!(env as RenderEnv | undefined)?.sourceLines || !token.map) return html
   return html.replace(/^<[a-z][a-z0-9]*/i, tag => `${tag} data-source-line="${token.map![0]}" data-source-end="${token.map![1]}"`)
 }
+
+// Only a standalone line at column one can request a submission. A code fence or
+// a comment consumes its own lines before this rule gets a chance to see them.
+markdown.block.ruler.before('paragraph', 'submission', (state, startLine, _endLine, silent) => {
+  const start = state.bMarks[startLine]!
+  if ((start && state.src[start - 1] !== '\n') || !state.src.startsWith('::submission', start)) return false
+  const match = /^::submission[ \t]+([^ \t]+)(?:[ \t]+(.*))?$/.exec(state.src.slice(start, state.eMarks[startLine]))
+  if (!match || !isUuid(fullId(match[1]))) return false
+  if (silent) return true
+  const token = state.push('submission', 'div', 0)
+  token.map = [startLine, startLine + 1]
+  token.attrSet('data-submission', fullId(match[1]))
+  token.attrSet('data-title', match[2]?.trim() || '実装例')
+  state.line = startLine + 1
+  return true
+}, { alt: ['paragraph', 'reference'] })
+markdown.renderer.rules.submission = (tokens, index, _options, _env, renderer) =>
+  `<div${renderer.renderAttrs(tokens[index]!)}></div>\n`
 
 // Discard comments without allowing general HTML; code rules keep literal examples intact.
 markdown.block.ruler.before('html_block', 'html_comment', (state, startLine, endLine, silent) => {
@@ -201,22 +220,25 @@ const defaultMathBlock = markdown.renderer.rules.math_block!
 markdown.renderer.rules.math_block = (tokens, index, options, env, renderer) =>
   markSourceLines(defaultMathBlock(tokens, index, options, env, renderer), tokens[index]!, env)
 
+// Submitted code is already the entire block. Never parse its contents as Markdown.
+export function renderCode(source: string, language: string, fallback = () => `<pre><code>${markdown.utils.escapeHtml(source)}</code></pre>`) {
+  const registeredLanguage = codeLanguages.get(language)
+  const button = '<button type="button" class="code-copy" aria-label="コードをコピー" title="コードをコピー"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg></button>'
+  if (!registeredLanguage) {
+    const rendered = fallback()
+    return rendered.startsWith('<pre') ? `<div class="copyable-code">${button}${rendered}</div>\n` : rendered
+  }
+  const highlighted = hljs.highlight(source, { language: registeredLanguage, ignoreIllegals: true }).value
+  const lineCount = source.replace(/\n$/, '').split('\n').length
+  const lineNumbers = Array.from({ length: lineCount }, (_, line) => line + 1).join('\n')
+  return `<div class="copyable-code">${button}<pre class="highlighted-code"><span class="code-line-numbers" aria-hidden="true">${lineNumbers}</span><code class="language-${registeredLanguage}">${highlighted}</code></pre></div>\n`
+}
+
 const defaultFence = markdown.renderer.rules.fence!
 const renderFence: typeof defaultFence = (tokens, index, options, env, renderer) => {
   const token = tokens[index]!
   const language = token.info.trim().split(/\s+/, 1)[0]!.toLowerCase()
-  if (language !== 'input') {
-    const registeredLanguage = codeLanguages.get(language)
-    const button = '<button type="button" class="code-copy" aria-label="コードをコピー" title="コードをコピー"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg></button>'
-    if (!registeredLanguage) {
-      const rendered = defaultFence(tokens, index, options, env, renderer)
-      return rendered.startsWith('<pre') ? `<div class="copyable-code">${button}${rendered}</div>\n` : rendered
-    }
-    const highlighted = hljs.highlight(token.content, { language: registeredLanguage, ignoreIllegals: true }).value
-    const lineCount = token.content.replace(/\n$/, '').split('\n').length
-    const lineNumbers = Array.from({ length: lineCount }, (_, line) => line + 1).join('\n')
-    return `<div class="copyable-code">${button}<pre class="highlighted-code"><span class="code-line-numbers" aria-hidden="true">${lineNumbers}</span><code class="language-${registeredLanguage}">${highlighted}</code></pre></div>\n`
-  }
+  if (language !== 'input') return renderCode(token.content, language, () => defaultFence(tokens, index, options, env, renderer))
   const content = renderMathText(token.content.trimEnd()).map(part => {
     if (part.kind === 'text') return markdown.utils.escapeHtml(part.text)
     return `<span class="math-expression${part.display ? ' math-expression--display' : ''}">${part.html}</span>`

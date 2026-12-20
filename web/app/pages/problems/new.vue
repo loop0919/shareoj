@@ -216,7 +216,7 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
         <div ref="preview" class="preview-document" @scroll="previewScrolled">
           <p v-if="section === 'statement'" class="preview-title">{{ draft.title || '無題の問題' }}</p>
           <p v-if="section === 'statement'" class="preview-limits">実行時間 {{ draft.timeLimitMs || '—' }} ms ／ メモリ {{ draft.memoryLimitMb || '—' }} MiB</p>
-          <ProblemMarkdown v-if="renderedSource.trim()" :key="section === 'editorial' ? 'editorial' : 'statement'" :source="renderedSource" live />
+          <ProblemMarkdown v-if="renderedSource.trim()" :key="section === 'editorial' ? 'editorial' : 'statement'" :source="renderedSource" :editorial="section === 'editorial' ? cloudId || undefined : undefined" live />
           <p v-else class="muted">{{ section === 'editorial' ? '解説' : '本文' }}を書くと、ここにプレビューが表示されます。</p>
         </div>
       </section>

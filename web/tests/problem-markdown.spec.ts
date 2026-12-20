@@ -264,3 +264,34 @@ test('draft errors name only a blank title and a blank statement', () => {
   expect(draftErrors({ title: '  ', markdown: '## 本文' })).toEqual({ title: '問題のタイトルを入力してください。', markdown: '' })
   expect(draftErrors({ title: 'A + B', markdown: ' \n' })).toEqual({ title: '', markdown: '問題の本文を入力してください。' })
 })
+
+test('submission blocks require a standalone ID and keep titles literal', { tag: '@ADR-0060' }, () => {
+  const line = '::submission 0WCfTognyye34UJm92NqYz'
+  const html = renderProblemMarkdown(`段落\n${line} "><img>\n${line}`, { sourceLines: true })
+  expect(html).toContain('data-submission="11111111-1111-4111-8111-111111111111"')
+  expect(html).toContain('data-title="&quot;&gt;&lt;img&gt;"')
+  expect(html).toContain('data-title="実装例"')
+  expect(html).toContain('data-source-line="1" data-source-end="2"')
+  for (const source of [`本文 ${line}`, `${line}0`, `    ${line}`, `<!--\n${line}\n-->`, `~~~md\n${line}\n~~~`, `$$\n${line}\n$$`]) {
+    expect(renderProblemMarkdown(source)).not.toContain('data-submission')
+  }
+})
+
+test('editorial shows submitted code and a detail link only for public runs', { tag: '@ADR-0060' }, async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/problems/dddddddd-dddd-4ddd-8ddd-dddddddddddd?view=editorial')
+  const blocks = page.locator('.markdown-body [data-submission]')
+  const published = blocks.first()
+  const draft = blocks.last()
+  await expect(published.locator('summary')).toContainText('別解（C++17 (GCC)、2 ms）')
+  await expect(published.locator('.verdict-badge')).toHaveText('AC')
+  await expect(published.getByRole('link')).toHaveAttribute('href', /^\/contests\/\w{22}\/submissions\/\w{22}$/)
+  await expect(draft.locator('summary')).toContainText('実装例（Python (CPython 3.14)、30 ms）')
+  await expect(draft.locator('.verdict-badge')).toHaveText('WA')
+  await expect(draft.locator('a')).toHaveCount(0)
+  await expect(draft.locator('code')).not.toBeVisible()
+  await draft.locator('summary').click()
+  await expect(draft.locator('code.language-python')).toHaveText('print("<script>")')
+  await draft.getByRole('button', { name: 'コードをコピー' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('print("<script>")')
+})

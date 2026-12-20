@@ -88,6 +88,7 @@ GET /rankings	public
 GET /runtimes	public
 GET /stats	public
 GET /submissions/{submission}	public
+GET /submissions/{submission}/embed	public
 GET /tags	public
 GET /users	public
 GET /users/{handle}	public

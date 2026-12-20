@@ -9,6 +9,15 @@ export type SampleDetails = { input: TextPreview, expectedOutput: TextPreview, a
 // result.cases. Lists leave out the groups. A case's own score is a raw integer, given only in the aggregate mode.
 export type SubmissionScore = { score: number, maxScore: number, groups?: { name: string, score: number, maxScore: number, cases: number[] }[] }
 
+export type SubmissionEmbed = {
+  runtime: string
+  source: string
+  verdict: string
+  cpuTimeMs?: number
+  problemId?: string
+  contestId?: string
+}
+
 export type Submission = {
   contestId?: string
   problemIndex?: number

@@ -167,7 +167,8 @@ func TestSuspensionLeavesNoPublicTrace(t *testing.T) {
 		sweeps = append(sweeps, leakSweep{"/problems/{id}/submissions/{submission}", v("id", pb, "submission", sub), ""})
 	}
 	for _, sub := range []string{subLP, subBob, subCB, subBobC} {
-		sweeps = append(sweeps, leakSweep{"/submissions/{submission}", v("submission", sub), ""})
+		sweeps = append(sweeps, leakSweep{"/submissions/{submission}", v("submission", sub), ""},
+			leakSweep{"/submissions/{submission}/embed", v("submission", sub), ""})
 	}
 	for _, c := range []struct{ id, problem string }{{cm, pm}, {cb, pcb}, {ca, pk}} {
 		sweeps = append(sweeps,

@@ -25,13 +25,6 @@ const modes = {
   javascript, typescript, ruby,
 }
 
-export function codeLanguage(runtime: string): string {
-  if (runtime.startsWith('clay')) return 'cpp'
-  if (runtime.startsWith('whitespace')) return 'whitespace'
-  if (/^(python|pypy|codon)/.test(runtime)) return 'python'
-  return runtime.match(/^(cpp|csharp|javascript|typescript|java|rust|nim|goose|kizu|go|haskell|commonlisp|fsharp|gleam|fix|ruby|c)(?=\d|-|$)/)?.[1] ?? ''
-}
-
 export function codeLanguageSupport(language: string) {
   if (language === 'cpp') return cpp()
   if (language === 'whitespace') return Prec.highest(keymap.of([

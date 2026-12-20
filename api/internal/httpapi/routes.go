@@ -175,6 +175,10 @@ func registerRoutes(mux routeMux, d handlerDependencies) {
 	public("GET /contests/{id}/submissions/{submission}", anonymous(contests.contestSubmission), true, publicOperation{Summary: "コンテスト提出詳細", Description: "コンテスト終了後に取得可能です。凍結後の提出は結果の公開まで取得できません。非公開テストの入出力やチェッカー診断は返しません。", Response: publicSubmissionResponse{}})
 	public("GET /images/{id}", images.publicImage, true, publicOperation{Summary: "公開画像", Description: "公開コンテンツから参照される画像をPNGまたはJPEGで返します。", Image: true})
 	public("GET /runtimes", submissions.runtimes, false, publicOperation{Summary: "利用可能な言語", Response: runtimesResponse{}})
+	public("GET /submissions/{submission}/embed", submissions.submissionEmbed, true, publicOperation{
+		Summary: "Markdown に埋め込む提出", Description: "公開提出のコードと判定を返します。公開中の公式解説に掲載した同じ問題のテスト提出は、解説の公開中だけ取得できます。テスト提出では提出詳細へのリンク用の問題IDとコンテストIDを返しません。",
+		Response: publicEmbedResponse{}, Parameters: []*huma.Param{{Name: "editorial", In: "query", Description: "公式解説を表示する問題のID。", Schema: &huma.Schema{Type: "string", Format: "uuid"}}},
+	})
 	public("GET /submissions/{submission}", submissions.publicProblemSubmissions, true, publicOperation{Summary: "提出IDから公開提出を取得", Description: "問題・コンテストの提出詳細と同じ公開範囲です。非公開の提出や公開待ちの提出は404を返します。", Response: publicSubmissionResponse{}})
 	public("GET /featured", problems.featured, true, publicOperation{Summary: "定期便", Description: "毎週月・木22:00 (JST)のEasy/Hard各一問。新作の解説と他者の提出は翌22時に公開。20回ずつ出題履歴を返します。", Response: featuredPageResponse{}, Parameters: offsetParameters()})
 	public("GET /featured/schedule", problems.featuredSchedule, true, publicOperation{Summary: "定期便の予定", Description: "次回から8回分の予定。各回のEasy/Hardに難易度・新作／復刻／欠番を返します。confirmed=trueの次回は次回予告と同じ選出で、2回目以降は今の応募が残ると仮定した見込みです。問題名・問題ID・作者名は返しません。復刻する問題は出題時に選ぶため、復刻の枠では難易度が空です（次回を除く）。", Response: featuredPlanResponse{}})

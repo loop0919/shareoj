@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shortId } from '~~/shared/utils/short-id'
 import { executionTime, memoryUsage } from '~/utils/submission-usage'
 import { formatCaseScore, formatScore } from '~/utils/score'
 import { runtimeLabel } from '~/utils/runtime-label'
@@ -15,12 +16,16 @@ const expanded = ref(false)
 const copyMessage = ref('')
 const copying = ref(false)
 const codeBytes = computed(() => item.value?.source === undefined ? null : new TextEncoder().encode(item.value.source).length)
-async function copySource() {
+async function copySource(embed = false) {
   if (copying.value || item.value?.source === undefined) return
   copying.value = true
   copyMessage.value = ''
-  try { await navigator.clipboard.writeText(item.value.source); copyMessage.value = 'コピーしました。' }
-  catch { copyMessage.value = 'コピーできませんでした。コードを選択してコピーしてください。' }
+  try {
+    await navigator.clipboard.writeText(embed ? `::submission ${shortId(item.value.id)}` : item.value.source)
+    copyMessage.value = embed ? '埋め込み記法をコピーしました。' : 'コピーしました。'
+  } catch {
+    copyMessage.value = embed ? `コピーできませんでした。::submission ${shortId(item.value.id)}` : 'コピーできませんでした。コードを選択してコピーしてください。'
+  }
   finally { copying.value = false }
 }
 const score = computed(() => item.value.result?.scoring)
@@ -52,7 +57,8 @@ const verdicts: Record<string, string> = { AC: '正解', WA: '不正解', CE: '�
         <h2 id="source-title">ソースコード</h2>
         <div v-if="item.source !== undefined" class="source-actions">
           <button class="editor-button" :aria-expanded="expanded" aria-controls="submitted-code" @click="expanded = !expanded">{{ expanded ? '折りたたむ' : '広げる' }}</button>
-          <button class="editor-button" :disabled="copying" @click="copySource">{{ copying ? 'コピー中…' : 'コピー' }}</button>
+          <button v-if="!item.easyTest" class="editor-button" :disabled="copying" @click="copySource(true)">埋め込み記法をコピー</button>
+          <button class="editor-button" :disabled="copying" @click="copySource()">{{ copying ? 'コピー中…' : 'コピー' }}</button>
         </div>
       </div>
       <SourceCodeEditor v-if="item.source !== undefined" id="submitted-code" :model-value="item.source" :runtime="item.runtime" readonly />
