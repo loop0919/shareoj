@@ -16,12 +16,12 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = '1.4.4'
+VERSION = '1.5.0'
 # From the release's SHASUMS256.txt. Update with flake.nix and web/package.json.
 SHA256 = {
-    'bun-linux-aarch64.zip': 'baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e',
-    'bun-linux-x64.zip': 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c',
-    'bun-linux-x64-baseline.zip': 'e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76',
+    'bun-linux-aarch64.zip': '24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159',
+    'bun-linux-x64.zip': 'a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e',
+    'bun-linux-x64-baseline.zip': '95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d',
 }
 WEB = Path(__file__).resolve().parents[1]
 

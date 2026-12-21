@@ -87,7 +87,10 @@ async function loadHandler() {
   if (!file) throw new RuntimeError.ImportModuleError(`Error: Cannot find module '${setting[1]}'`)
   let module
   try {
-    module = await import(file)
+    // Give the AOT compiler a literal import so it follows the handler into Nitro.
+    module = Bun.isStandaloneExecutable && setting[1] === 'lambda/index'
+      ? await import('./index.mjs')
+      : await import(file)
   } catch (error) {
     throw error instanceof SyntaxError ? new RuntimeError.UserCodeSyntaxError(String(error)) : error
   }

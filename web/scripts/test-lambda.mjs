@@ -8,19 +8,23 @@ import { execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 
 // Test the shipped zip outside the repository so node_modules cannot hide missing files.
-const zip = fileURLToPath(new URL('../.build/web.zip', import.meta.url))
+const aot = process.argv.includes('--aot')
+const localX64 = aot && process.arch === 'x64'
+const zip = fileURLToPath(new URL(localX64 ? '../.build/web-aot-x64.zip' : '../.build/web.zip', import.meta.url))
 const directory = await mkdtemp(join(tmpdir(), 'openoj-lambda-'))
 execFileSync('python3', ['-m', 'zipfile', '-e', zip, directory])
 const bundle = pathToFileURL(`${directory}/`)
-// provided.al2023 executes bootstrap, which starts the bundled Bun; Lambda keeps the zip's modes.
+// provided.al2023 executes bootstrap. The AOT bootstrap contains its own runtime.
 const modes = JSON.parse(execFileSync('python3', ['-c', 'import json, sys, zipfile; print(json.dumps({i.filename: i.external_attr >> 16 for i in zipfile.ZipFile(sys.argv[1]).infolist()}))', zip]))
-for (const name of ['bootstrap', 'bin/bun']) assert.equal(modes[name] & 0o777, 0o755, `${name} must be executable`)
+assert.equal(modes.bootstrap & 0o777, 0o755, 'bootstrap must be executable')
+if (aot) assert.equal(modes['bin/bun'], undefined)
+else assert.equal(modes['bin/bun'] & 0o777, 0o755, 'bin/bun must be executable')
 const elf = Buffer.alloc(20)
-const executable = await open(join(directory, 'bin/bun'))
+const executable = await open(join(directory, aot ? 'bootstrap' : 'bin/bun'))
 await executable.read(elf, 0, 20, 0)
 await executable.close()
 assert.equal(elf.subarray(0, 4).toString('hex'), '7f454c46')
-assert.equal(elf.readUInt16LE(18), 0xb7, 'The function runs on arm64')
+assert.equal(elf.readUInt16LE(18), localX64 ? 0x3e : 0xb7, 'Wrong architecture for the Lambda executable')
 process.env.NODE_ENV = 'production'
 let judgeMaintenance = false
 // The server keeps the runtime catalog for 15 seconds; the test moves the clock instead of waiting.

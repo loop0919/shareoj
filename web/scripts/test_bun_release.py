@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -39,7 +40,8 @@ class CheckPinsTest(unittest.TestCase):
     def test_rejects_a_flake_hash_for_another_archive(self):
         root = self.copy_repository()
         flake = (root / 'flake.nix').read_text()
-        (root / 'flake.nix').write_text(flake.replace('sha256-uqa7', 'sha256-AAAA'))
+        tampered = re.sub(r'(asset = "bun-linux-aarch64.zip";\s*hash = ")[^"]+', r'\1sha256-AAAA', flake)
+        (root / 'flake.nix').write_text(tampered)
         with self.assertRaisesRegex(SystemExit, 'bun-linux-aarch64.zip'):
             bun_release.check_pins(root / 'web')
 

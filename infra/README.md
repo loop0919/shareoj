@@ -221,15 +221,14 @@ jq '.judgeCodeRuntimes | group_by(.runtime) | map({runtime: .[0].runtime, proble
 
 ## フロントエンドのデプロイ
 
-Bun 1.4.4とPython 3を使い、NuxtのAWS Lambda用出力をzipにまとめる。
+Linux ARM64でBun 1.5.0とPython 3を使い、NuxtのAWS Lambda用出力をzipにまとめる。
 通常のローカル用ビルドは`.output/`、Lambda用は`.output-lambda/`へ出力する。
-zipには、ARM64版Bun（公式リリースを取得し、`web/scripts/bun_release.py`のSHA-256で検証する）と`bootstrap`、Runtime APIの受け口`lambda/runtime.mjs`を入れる（[ADR 0035](../docs/adr/0035-run-frontend-on-bun.md)）。
+公式版Bunを`web/scripts/bun_release.py`のSHA-256で検証する。Runtime APIの受け口とNuxtのサーバーをAOTコンパイルし、実行ファイル`bootstrap`と切り戻し用のJavaScriptを同じzipに入れる（[ADR 0035](../docs/adr/0035-run-frontend-on-bun.md)）。
 
 ```console
 bun install --cwd web --frozen-lockfile
-bun run --cwd web package:lambda
-bun run --cwd web test:lambda
-bun run --cwd web test:lambda-image
+bun run --cwd web package:lambda:aot
+bun run --cwd web test:lambda:aot
 terraform -chdir=infra/frontend init \
   -backend-config="bucket=$JUDGE_STATE_BUCKET" \
   -backend-config="key=judge/dev/frontend.tfstate" \
@@ -241,12 +240,14 @@ terraform -chdir=infra/frontend output -raw site_url
 bun web/scripts/smoke-frontend.mjs "$(terraform -chdir=infra/frontend output -raw site_url)"
 ```
 
-`test:lambda-image`はDockerで、公式の`provided.al2023`イメージとRuntime Interface Emulatorを使ってzipを起動する。
-ARM64以外の環境では同梱のBunを同じ版のx64版に差し替え、それ以外をそのまま確かめる。
-CIはARM64のランナーで、デプロイするzipをそのまま起動する。
+`test:lambda:aot`はハンドラーの検査後、Dockerで公式の`provided.al2023`イメージとRuntime Interface Emulatorを使ってzipを起動する。
+512 MiB、0.29 CPUでの初期化時間と、初期化を含む最初の問題ページの応答時間、zipのバイト数を出す。応答時間にはzipの取得と展開を含めない。
+Linux x64でのAOTビルドは検証専用の`.build/web-aot-x64.zip`を作る。配布用の`.build/web.zip`は更新しない。
+CIはARM64のランナーで配布用zipを作り、両ランタイムで起動する。
+従来のBunでの実行と比較するときは`web`で`bun run package:lambda`、`bun run test:lambda`、`bun run test:lambda-image`を実行する。このビルドは`.build/web.zip`を上書きする。
 
 `site_url`がブラウザーで開くHTTPS URLになる。
-Nuxt Lambdaは`provided.al2023`（同梱のBun 1.4.4）、ARM64、512 MiBで動作し、HTML、JavaScript、CSS、KaTeXフォントを配信する。
+Nuxt Lambdaは`provided.al2023`、ARM64、512 MiBで動作し、HTML、JavaScript、CSS、KaTeXフォントを配信する。
 同じzipは`nodejs22.x`でも動くため、Bunで問題が起きた場合は`infra/frontend/main.tf`の`runtime`だけを戻せばよい。
 急ぐときは、先に`aws lambda update-function-configuration --function-name judge-dev-web --runtime nodejs22.x`で切り替え、そのあと`main.tf`を戻してpushする。
 予約同時実行は200、HTTP APIのスロットリングは毎秒200リクエスト、バースト500である。

@@ -26,7 +26,7 @@
           # web/package.json's packageManager and web/scripts/bun_release.py, which checks it.
           bun = pkgs.bun.overrideAttrs (
             finalAttrs: previousAttrs: {
-              version = "1.4.4";
+              version = "1.5.0";
               src = finalAttrs.passthru.sources.${system};
               passthru = previousAttrs.passthru // {
                 sources =
@@ -41,15 +41,15 @@
                     {
                       aarch64-darwin = {
                         asset = "bun-darwin-aarch64.zip";
-                        hash = "sha256-wkDX8My5DCY6hJ/NsJt+5iYw2SE0jtaq/ahrnVd7xRA=";
+                        hash = "sha256-8ZTCyXwYzzseVbW+hrzG8x2PthThltomaYbfRAJ+bmc=";
                       };
                       aarch64-linux = {
                         asset = "bun-linux-aarch64.zip";
-                        hash = "sha256-uqa7NvUdblhWHgK76oJQOKnfRU9nPW13bou/hvjHhQ4=";
+                        hash = "sha256-JPAjC8twdHz0iSAZeiK6TgV9Z2NjgaOnZLanf3Bi8Vk=";
                       };
                       x86_64-linux = {
                         asset = "bun-linux-x64-baseline.zip";
-                        hash = "sha256-4ERutVmVdy65iUvrrppr42jZhai5Jx7hJEhvmUbu3XY=";
+                        hash = "sha256-leV+7L4V1FcLA1O60Onu4zZWyKTlM67oZ3ga2+LacB0=";
                       };
                     };
               };

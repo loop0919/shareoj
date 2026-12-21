@@ -2,9 +2,9 @@
   "name": "judge-web",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.5.0"
   },
   "scripts": {
     "dev": "bun --bun nuxt dev",
@@ -16,7 +16,9 @@
     "test": "bun --bun playwright test",
     "build:lambda": "OPENOJ_LAMBDA_BUILD=1 bun --bun nuxt build",
     "package:lambda": "bun run build:lambda && python3 scripts/package-lambda.py",
+    "package:lambda:aot": "bun run build:lambda && python3 scripts/package-lambda.py --aot",
     "test:lambda": "python3 -m unittest discover -s scripts -p 'test_*.py' && bun test ./lambda/runtime.test.mjs && bun scripts/test-lambda.mjs",
+    "test:lambda:aot": "bun scripts/test-lambda.mjs --aot && bun scripts/test-lambda-image.mjs --aot",
     "test:lambda-image": "bun scripts/test-lambda-image.mjs",
     "docs:screenshots": "bun --bun playwright test -c playwright.docs.config.ts"
   },
