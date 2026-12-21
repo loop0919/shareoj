@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { renderProblemMarkdown } from '../app/utils/problem-markdown'
 import { draftErrors } from '../app/utils/problem-draft'
+import { shortId } from '../shared/utils/short-id'
 
 test('content links open separate tabs safely while fragment links stay on the page', () => {
   for (const href of ['/blog/article', 'https://judge.example/blog/article', 'https://example.com', '//example.com']) {
@@ -285,15 +286,42 @@ test('editorial shows submitted code and a detail link only for public runs', { 
   const draft = blocks.last()
   await expect(published.locator('summary')).toContainText('別解（C++17 (GCC)、2 ms）')
   await expect(published.locator('.verdict-badge')).toHaveText('AC')
-  await expect(published.getByRole('link')).toHaveAttribute('href', /^\/contests\/\w{22}\/submissions\/\w{22}$/)
+  const detail = published.getByRole('link', { name: /提出詳細/ })
+  await expect(detail).toHaveAttribute('href', /^\/contests\/\w{22}\/submissions\/\w{22}$/)
+  const url = 'https://judge.example' + await detail.getAttribute('href')
+  const footer = published.getByRole('link', { name: url, exact: true })
+  await expect(footer).not.toBeVisible()
+  await published.locator('summary').click()
+  await expect(footer).toBeVisible()
+  await expect(footer).toHaveAttribute('href', url)
+  await expect(published.locator('details > :last-child')).toContainText(url)
   await expect(draft.locator('summary')).toContainText('実装例（Python (CPython 3.14)、30 ms）')
   await expect(draft.locator('.verdict-badge')).toHaveText('WA')
   await expect(draft.locator('a')).toHaveCount(0)
   await expect(draft.locator('code')).not.toBeVisible()
   await draft.locator('summary').click()
   await expect(draft.locator('code.language-python')).toHaveText('print("<script>")')
+  await expect(draft.locator('a')).toHaveCount(0)
+  await expect(draft).not.toContainText('提出URL')
   await draft.getByRole('button', { name: 'コードをコピー' }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('print("<script>")')
+})
+
+test('a public problem submission shows its full URL below the code on mobile', { tag: '@ADR-0060' }, async ({ page }) => {
+  const run = '22222222-2222-4222-8222-222222222222'
+  const problemId = '11111111-1111-4111-8111-111111111111'
+  await page.route(`**/api/submissions/${run}/embed**`, route => route.fulfill({
+    json: { source: 'print(1)', runtime: 'python314', verdict: 'AC', problemId },
+  }))
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/problems/dddddddd-dddd-4ddd-8ddd-dddddddddddd?view=editorial')
+  const block = page.locator(`[data-submission="${run}"]`)
+  await block.locator('summary').click()
+  const url = `https://judge.example/problems/${shortId(problemId)}/submissions/${shortId(run)}`
+  const link = block.getByRole('link', { name: url, exact: true })
+  await expect(link).toHaveAttribute('href', url)
+  await expect(link).toHaveAttribute('target', '_blank')
+  expect(await block.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
 })
 
 test('offline preview shows the submission title and original ID without fetching code', () => {
