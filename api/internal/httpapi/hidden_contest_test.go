@@ -177,6 +177,7 @@ func TestHiddenContestIsGone(t *testing.T) {
 		{"GET /my/contests/{id}/submissions", "GET", my + "/submissions", "bob", nil, "contest_not_found", 200, liveRun},
 		{"GET /my/contests/{id}/submissions/{submission}", "GET", my + "/submissions/" + liveRun, "bob", nil, "contest_not_found", 200, liveRun},
 		{"GET /my/contests/{id}/standings", "GET", my + "/standings?live=1", "carol", nil, "contest_not_found", 200, "Bobs"},
+		{"GET /my/contests/{id}/watch", "GET", my + "/watch", "carol", nil, "contest_not_found", 200, `"verdict":"AC"`},
 		{"POST /my/contests/{id}/participation", "POST", my + "/participation", "erin", nil, "contest_not_found", 200, `"participating":true`},
 		{"DELETE /my/contests/{id}/participation", "DELETE", my + "/participation", "bob", nil, "contest_not_found", 409, "contest_participation_locked"},
 		{"GET /my/contests/{id}/clarifications", "GET", my + "/clarifications", "bob", nil, "contest_not_found", 200, question},
@@ -224,7 +225,7 @@ func TestHiddenContestIsGone(t *testing.T) {
 	}
 	slices.Sort(registered)
 	slices.Sort(listed)
-	if len(registered) != 37 || !slices.Equal(slices.Compact(listed), registered) {
+	if len(registered) != 38 || !slices.Equal(slices.Compact(listed), registered) {
 		t.Fatalf("routes under a contest: routes.go registers %d %v, the table lists %v", len(registered), registered, listed)
 	}
 
