@@ -67,6 +67,41 @@ test('standings show compact results, participant counts and earliest AC includi
   await expect(table.locator('tfoot')).toBeVisible()
 })
 
+test('a standings refresh briefly lights only changed cells, following a solver across ranks', async ({ page }) => {
+  const standings = structuredClone(rows)
+  await page.route(`**/api/contests/${id}**`, route => route.fulfill({ json: route.request().url().includes('/standings') ? standings : contest }))
+  await page.goto(`/contests/${id}?view=standings`, { waitUntil: 'networkidle' })
+  const refresh = page.getByRole('button', { name: '今すぐ更新' })
+  const table = page.locator('.standings-table')
+  const glowing = () => table.locator('tbody tr').evaluateAll(lines => lines.map(line =>
+    Array.from((line as HTMLTableRowElement).cells).filter(cell => cell.getAnimations().length).map(cell => cell.cellIndex)))
+  await refresh.click()
+  await expect(table.locator('tbody tr')).toHaveCount(3)
+  expect(await glowing()).toEqual([[], [], []])
+
+  const [alice, bob] = standings
+  alice!.rank = 2
+  bob!.rank = 1
+  bob!.points = 200
+  bob!.timeMs = 600000
+  bob!.problems.b = { points: 100, wrong: 0, pending: 0, acceptedAt: '2026-09-15T12:10:00Z' }
+  standings.splice(0, 2, bob!, alice!)
+  await refresh.click()
+  await expect(table.locator('tbody th').first()).toHaveText('bob')
+  // Bob's rank, total, time and B, and only Alice's rank. A and C stay put with their owners.
+  expect(await glowing()).toEqual([[0, 2, 3, 5], [0], []])
+  await expect.poll(glowing).toEqual([[], [], []])
+
+  await refresh.click()
+  await expect(refresh).toBeEnabled()
+  expect(await glowing()).toEqual([[], [], []])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  bob!.problems.c!.pending = 1
+  await refresh.click()
+  await expect(table.getByRole('img', { name: '判定待ち' })).toBeVisible()
+  expect(await glowing()).toEqual([[], [], []])
+})
+
 test('problem labels continue after Z and match the problem list', async ({ page }) => {
   const many = { ...contest, problems: Array.from({ length: 28 }, (_, i) => ({ id: `p${i}`, points: 100, title: `問題${i}` })) }
   await page.route(`**/api/contests/${id}**`, route => route.fulfill({ json: route.request().url().includes('/standings') ? rows : many }))
