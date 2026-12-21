@@ -21,7 +21,7 @@ const notes = computed(() => {
 <template>
   <div class="problem-readiness">
     <p v-if="!saved" class="muted">保存すると、公開やコンテスト、定期便に出せるかを確認できます。</p>
-    <p v-else-if="!problem.readiness" class="muted">出せるかの確認は、問題の作成者だけに表示されます。</p>
+    <p v-else-if="!problem.readiness" class="muted">出せるかの確認は、問題の作問者だけに表示されます。</p>
     <template v-else>
       <div class="readiness-heading"><ProblemStatus :problem="problem" :expandable="false" /><span class="muted">保存済みの内容で判定しています</span></div>
       <p v-if="status.kind === 'featured' && issues.length" class="readiness-warning">定期便に応募中ですが、次の項目を直すまで選出されません。</p>

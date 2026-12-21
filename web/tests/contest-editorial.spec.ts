@@ -33,7 +33,7 @@ for (const status of ['running', 'ended'] as const) {
       const path = new URL(route.request().url()).pathname
       if (path.endsWith('/standings')) return route.fulfill({ json: [] })
       if (path.endsWith('/editorials')) return route.fulfill({ json: { items: [{ problemId: a, id: '44444444-4444-4444-8444-444444444444', title: '別解の記事', author: 'bob', publishedAt: '2026-09-15T15:00:00Z', isOperator: false }] } })
-      if (path.includes('/problems/')) return route.fulfill({ json: { id: a, title: 'A + B', author: 'setter', testers: [], markdown: '足し算', editorial: '## 解説\n\n足すだけです。', timeLimitMs: '2000', memoryLimitMb: '512', canReadEditorial: true } })
+      if (path.includes('/problems/')) return route.fulfill({ json: { id: a, title: 'A + B', author: 'setter', problemAuthor: 'alice', testers: [], markdown: '足し算', editorial: '## 解説\n\n足すだけです。', timeLimitMs: '2000', memoryLimitMb: '512', canReadEditorial: true } })
       return route.fulfill({ json: contest })
     })
     // The server render reads the fixture API, so refresh in the browser to use the routed contest.
@@ -51,6 +51,8 @@ for (const status of ['running', 'ended'] as const) {
     await list.getByRole('link', { name: 'A + B', exact: true }).click()
     await expect(page).toHaveURL(`/contests/${shortId(id)}/A?view=editorial`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('A - A + B')
+    await expect(page.locator('.problem-meta')).toContainText('作問者 alice')
+    await expect(page.locator('.problem-meta')).not.toContainText('setter')
     await expect(page.getByText('足すだけです。')).toBeVisible()
     await expect(page.getByRole('region', { name: 'ユーザー解説' })).toHaveCount(status === 'ended' ? 1 : 0)
   })

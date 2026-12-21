@@ -329,6 +329,9 @@
         "memoryLimitMb": {
           "type": "string"
         },
+        "problemAuthor": {
+          "type": "string"
+        },
         "publishedAt": {
           "format": "date-time",
           "type": "string"
@@ -377,6 +380,7 @@
         "author",
         "publishedAt",
         "authors",
+        "problemAuthor",
         "canReadEditorial"
       ],
       "type": "object"

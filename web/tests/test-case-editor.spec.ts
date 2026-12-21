@@ -3,7 +3,7 @@ import { expect, test } from './fixtures/account'
 
 test('difficulty picker shows grades and supports keyboard selection and persistence', async ({ page }, testInfo) => {
   await page.goto('/problems/new')
-  const picker = page.getByRole('combobox', { name: '難易度（作成者設定）' })
+  const picker = page.getByRole('combobox', { name: '難易度（作問者設定）' })
   await picker.click()
   await expect(page.getByRole('option')).toHaveCount(11)
   await expect(page.getByRole('listbox').locator('.difficulty-dot')).toHaveCount(9)
@@ -88,7 +88,7 @@ for (const width of [320, 375, 414, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/problems/new')
     const title = page.locator('#problem-title')
-    const difficulty = page.getByLabel('難易度（作成者設定）')
+    const difficulty = page.getByLabel('難易度（作問者設定）')
     const time = page.locator('#time-limit')
     await expect(difficulty).toBeEnabled()
     expect(await title.evaluate(element => !!(element.compareDocumentPosition(document.querySelector('#problem-difficulty')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)

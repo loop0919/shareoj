@@ -280,7 +280,7 @@ createServer(async (req, res) => {
     // The private read of the two shared contests answers as a participant would see them: no staff flags, not registered.
     if (/^\/my\/contests\/(88888888-8888-4888-8888-888888888888|99999999-9999-4999-8999-999999999999)$/.test(path)) return res.end(JSON.stringify(sharedContest(path)))
     // A problem of that contest reads the same through the session route.
-    if (path === `/my/contests/88888888-8888-4888-8888-888888888888/problems/${problem.id}`) return res.end(JSON.stringify({ ...problem, favoriteCount: 3 }))
+    if (path === `/my/contests/88888888-8888-4888-8888-888888888888/problems/${problem.id}`) return res.end(JSON.stringify({ ...problem, problemAuthor: problem.author, favoriteCount: 3 }))
     // The private standings name the table the web server asked for; this contest still has runs to judge (ADR 0023).
     if (path === '/my/contests/88888888-8888-4888-8888-888888888888/standings') {
       const live = new URL(req.url, 'http://localhost').searchParams.get('live') === '1'
@@ -344,14 +344,14 @@ createServer(async (req, res) => {
   else if (path === `/problems/${partialProblem.id}`) res.end(JSON.stringify({ ...partialProblem, contest: { id: partialContest.id, title: partialContest.title } }))
   else if (path === `/problems/${runTwiceProblem.id}`) res.end(JSON.stringify(runTwiceProblem))
   else if (path === `/contests/${runTwiceContest.id}`) res.end(JSON.stringify(runTwiceContest))
-  else if (path === `/contests/${runTwiceContest.id}/problems/${runTwiceProblem.id}`) res.end(JSON.stringify(runTwiceProblem))
+  else if (path === `/contests/${runTwiceContest.id}/problems/${runTwiceProblem.id}`) res.end(JSON.stringify({ ...runTwiceProblem, problemAuthor: runTwiceProblem.author }))
   else if (path === `/problems/${errorJudgeProblem.id}`) res.end(JSON.stringify(errorJudgeProblem))
   else if (path === `/contests/${errorJudgeContest.id}`) res.end(JSON.stringify(errorJudgeContest))
-  else if (path === `/contests/${errorJudgeContest.id}/problems/${errorJudgeProblem.id}`) res.end(JSON.stringify(errorJudgeProblem))
+  else if (path === `/contests/${errorJudgeContest.id}/problems/${errorJudgeProblem.id}`) res.end(JSON.stringify({ ...errorJudgeProblem, problemAuthor: errorJudgeProblem.author }))
   else if (path === `/contests/${partialContest.id}`) res.end(JSON.stringify(partialContest))
   else if (path === `/contests/${partialContest.id}/standings`) res.end('[]')
-  else if (path === `/contests/${partialContest.id}/problems/${partialProblem.id}`) res.end(JSON.stringify(partialProblem))
-  else if (path === `/contests/${partialContest.id}/problems/${problem.id}`) res.end(JSON.stringify(problem))
+  else if (path === `/contests/${partialContest.id}/problems/${partialProblem.id}`) res.end(JSON.stringify({ ...partialProblem, problemAuthor: partialProblem.author }))
+  else if (path === `/contests/${partialContest.id}/problems/${problem.id}`) res.end(JSON.stringify({ ...problem, problemAuthor: problem.author }))
   else if (path === `/problems/${problem.id}/editorials`) res.end(JSON.stringify({ items: [{ problemId: problem.id, id: '77777777-7777-4777-8777-777777777777', title: '日本語 & #記事 + 共有', author: 'alice', publishedAt: '2026-09-10T00:00:00Z', isOperator: false }] }))
   else if (path === `/problems/${problem.id}/samples`) res.end(JSON.stringify({ items: [
     { name: 'sample_1', input: ' 3 5\n\n', output: '8\n' },
@@ -372,6 +372,6 @@ createServer(async (req, res) => {
   else if (/^\/contests\/(88888888-8888-4888-8888-888888888888|99999999-9999-4999-8999-999999999999)\/standings$/.test(path)) res.end('[]')
   else if (/^\/contests\/(bcbcbcbc-bcbc-4cbc-8cbc-bcbcbcbcbcbc|bdbdbdbd-bdbd-4dbd-8dbd-bdbdbdbdbdbd)(\/|$)/.test(path)) res.end(JSON.stringify({ route: 'public', path, query: new URL(req.url, 'http://localhost').search }))
   else if (path.startsWith('/contests/66666666-6666-4666-8666-666666666666/')) res.end(JSON.stringify({ route: 'public', path, query: new URL(req.url, 'http://localhost').search }))
-  else if (path === `/contests/88888888-8888-4888-8888-888888888888/problems/${problem.id}` || path === `/contests/99999999-9999-4999-8999-999999999999/problems/${problem.id}`) res.end(JSON.stringify({ ...problem, favoriteCount: 3 }))
+  else if (path === `/contests/88888888-8888-4888-8888-888888888888/problems/${problem.id}` || path === `/contests/99999999-9999-4999-8999-999999999999/problems/${problem.id}`) res.end(JSON.stringify({ ...problem, problemAuthor: problem.author, favoriteCount: 3 }))
   else res.writeHead(404).end('{}')
 }).listen(18080, '127.0.0.1', () => console.log('fixture API ready'))

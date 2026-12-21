@@ -54,7 +54,7 @@ test('management shows the saved status and opens the section that needs work', 
   await expect(page.getByRole('button', { name: 'テストケース', exact: true })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('button', { name: '問題管理', exact: true }).click()
   await issues.getByRole('button', { name: '問題文を開く' }).click()
-  await expect(page.getByRole('combobox', { name: '難易度（作成者設定）' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: '難易度（作問者設定）' })).toBeVisible()
 })
 
 test('a samples-only problem gets a warning that does not block', async ({ page }) => {

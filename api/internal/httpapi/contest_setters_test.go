@@ -555,6 +555,11 @@ func TestContestSettersPostgres(t *testing.T) {
 	if detail.Author != "olive" || !slices.Equal(detail.Authors, []string{"olive", "cora", "carl"}) || !detail.CanReadEditorial || detail.Editorial == "" || len(detail.Testers) != 0 {
 		t.Fatalf("co-setter contest problem: %+v", detail)
 	}
+	var testedProblem contests.ContestProblem
+	decode(request("GET", "/my/contests/"+cid+"/problems/"+pA, "cora", nil, 200), &testedProblem)
+	if testedProblem.ProblemAuthor != "ann" || !slices.Equal(testedProblem.Authors, detail.Authors) || !slices.Equal(testedProblem.Testers, []string{"cora"}) {
+		t.Fatalf("problem added by its tester: %+v", testedProblem)
+	}
 
 	// A co-setter saves the published contest; images any setter puts in the description are public.
 	contestImage := upload("cora", 6)

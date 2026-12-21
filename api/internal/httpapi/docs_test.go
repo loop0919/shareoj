@@ -156,10 +156,22 @@ func TestPublicDocumentation(t *testing.T) {
 				t.Fatal("missing generated model", name)
 			}
 		}
-		for name, fields := range map[string][]string{"Contest": {"authors", "setter", "owner", "teamMode", "maxTeamSize", "onsiteDivision", "team", "onsite", "partialScoring"}, "ContestProblem": {"authors", "canReadEditorial", "author", "markdown"}, "TeamSummary": {"id", "name", "members", "onsite"}, "Standing": {"handle", "team", "onsite", "overallRank", "score", "scoreText"},
+		for name, fields := range map[string][]string{
+			"Contest":        {"authors", "setter", "owner", "teamMode", "maxTeamSize", "onsiteDivision", "team", "onsite", "partialScoring"},
+			"ContestProblem": {"problemAuthor", "authors", "canReadEditorial", "author", "markdown"},
+			"TeamSummary":    {"id", "name", "members", "onsite"},
+			"Standing":       {"handle", "team", "onsite", "overallRank", "score", "scoreText"},
 			// Partial scores are public like verdicts, and problems show their groups' points (ADR 0025).
-			"Result": {"scoring"}, "CaseResult": {"score"}, "SubmissionScore": {"score", "maxScore", "groups"}, "GroupScore": {"name", "score", "maxScore", "cases"},
-			"Score": {"points", "score", "scoreText", "acceptedAt", "scoredAt"}, "Problem": {"points", "partial"}, "PublicProblem": {"scoring"}, "ScoringSummary": {"fullScore", "groups"}, "ScoringGroup": {"name", "points"}} {
+			"Result":          {"scoring"},
+			"CaseResult":      {"score"},
+			"SubmissionScore": {"score", "maxScore", "groups"},
+			"GroupScore":      {"name", "score", "maxScore", "cases"},
+			"Score":           {"points", "score", "scoreText", "acceptedAt", "scoredAt"},
+			"Problem":         {"points", "partial"},
+			"PublicProblem":   {"scoring"},
+			"ScoringSummary":  {"fullScore", "groups"},
+			"ScoringGroup":    {"name", "points"},
+		} {
 			for _, field := range fields {
 				if _, ok := doc.Components.Schemas[name].Properties[field]; !ok {
 					t.Fatal("missing field", name, field)

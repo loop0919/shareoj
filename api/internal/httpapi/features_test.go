@@ -467,6 +467,17 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		)
 	})
 
+	step(`^コンテストの問題 "([^"]+)" の作問者は "([^"]+)" で、コンテストの作成者と問題のテスターは "([^"]+)" である$`, func(problem, writer, setter string) error {
+		var p contests.ContestProblem
+		if err := w.request("GET", "/contests/"+w.contest+"/problems/"+w.problems[problem], "", nil, 200, &p); err != nil {
+			return err
+		}
+		if p.ProblemAuthor != writer || p.Author != setter || !slices.Equal(p.Authors, []string{setter}) || !slices.Equal(p.Testers, []string{setter}) {
+			return fmt.Errorf("problemAuthor=%q author=%q authors=%v testers=%v", p.ProblemAuthor, p.Author, p.Authors, p.Testers)
+		}
+		return nil
+	})
+
 	step(`^次の提出がある:$`, func(ctx context.Context, table *godog.Table) error {
 		rows, err := records(table, "提出者", "問題", "終了の何分前", "結果")
 		if err != nil {

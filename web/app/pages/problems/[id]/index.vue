@@ -46,12 +46,12 @@ useSharePreview({ title: () => problem.value!.title, path: () => `/problems/${sh
     <div class="breadcrumb-row"><nav class="breadcrumb" aria-label="パンくずリスト"><NuxtLink :to="problem.isPrivate ? '/my' : '/problems'">{{ problem.isPrivate ? 'マイページ' : '問題' }}</NuxtLink><span aria-hidden="true">/</span><span>{{ problem.title }}</span></nav><TweetButton v-if="!problem.isPrivate" :title="problem.title" :url="canonical" /></div>
     <header class="problem-header">
       <h1>{{ problem.title }}</h1>
-      <p v-if="problem.isPrivate" class="muted">非公開 · 作成者とテスターが閲覧・提出できます。</p>
+      <p v-if="problem.isPrivate" class="muted">非公開 · 作問者とテスターが閲覧・提出できます。</p>
       <div class="problem-summary">
         <div class="problem-meta muted">
-          <p>作成者 <UserLink :handle="problem.author" /></p><p v-if="problem.testers?.length">テスター <template v-for="(tester, index) in problem.testers" :key="tester"><span v-if="index">、</span><UserLink :handle="tester" /></template></p>
+          <ProblemCredits :author="problem.author" :testers="problem.testers" />
           <p v-if="problem.contest">出題コンテスト <NuxtLink :to="`/contests/${shortId(problem.contest.id)}`">{{ problem.contest.title }}</NuxtLink></p>
-          <p>難易度（作成者設定） <DifficultyBadge :level="problem.difficulty" /></p>
+          <p>難易度（作問者設定） <DifficultyBadge :level="problem.difficulty" /></p>
           <p v-if="!problem.isPrivate">難易度（投票） <strong>{{ votes.average === null ? '未投票' : `Lv.${votes.average.toFixed(1)}` }}</strong> <span>（{{ votes.count }}票）</span></p>
           <div v-if="problem.tags.length" class="problem-tags">
             <InlineSwitch v-model="showTags" :describedby="showTags ? undefined : 'problem-tags-hint'">タグを表示</InlineSwitch>
@@ -74,7 +74,7 @@ useSharePreview({ title: () => problem.value!.title, path: () => `/problems/${sh
       <NuxtLink :to="{ path: `/problems/${shortId(problem.id)}`, query: { view: 'submissions', ...listConditions } }" :aria-current="route.query.view === 'submissions' ? 'page' : undefined">すべての提出</NuxtLink>
       <NuxtLink v-if="canEdit" :to="{ path: '/problems/new', query: { problem: problem.id } }">作問画面へ</NuxtLink>
     </nav>
-    <p v-if="problem.editorialHidden" class="notice">定期便の新作です。解説と他者の提出は{{ problem.editorialRevealAt ? contestDate(problem.editorialRevealAt) : '翌22:00' }} (JST)に公開します。<template v-if="canEdit">作成者とテスターは公開前から閲覧できます。</template></p>
+    <p v-if="problem.editorialHidden" class="notice">定期便の新作です。解説と他者の提出は{{ problem.editorialRevealAt ? contestDate(problem.editorialRevealAt) : '翌22:00' }} (JST)に公開します。<template v-if="canEdit">作問者とテスターは公開前から閲覧できます。</template></p>
     <p v-if="problem.editorialHidden && !canEdit && route.query.view === 'submissions'" class="muted">他者の提出は解禁後に閲覧できます。自分の提出と採点結果は「自分の提出」から確認できます。</p>
     <ProblemSubmissionList v-else-if="submissionView" :key="String(route.query.view)" :problem-id="problem.id" :mine="route.query.view === 'my-submissions'" :scored="!!problem.scoring" />
     <article v-else class="problem-body" aria-label="問題詳細">

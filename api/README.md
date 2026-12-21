@@ -541,7 +541,7 @@ DB マイグレーション 003 で問題の公開スナップショットと `b
 - `GET /problems?tag=`、`GET /posts?tag=`: タグの完全一致で絞り込む。`author`と併用できる。不正なタグは`400 invalid_tag`。
 - `GET /problems?contest=only|exclude`: コンテストで出題された問題だけ、またはそれ以外だけに絞り込む。`author`、`tag`と併用できる。ほかの値は`400 invalid_contest`。
 - `GET /problems?sort=`: 並び順。`newest`（初期値）、`oldest`、`solvers-desc`、`solvers-asc`、`favorites-desc`、`difficulty-desc`、`difficulty-asc`。同じ値の問題は公開日が新しい順、次にIDの降順で並べ、難易度の未設定はどちら向きでも最後に置く。`cursor`は`newest`のときだけ使え、ほかの値と併用すると`400 invalid_request`。ほかの値は`400 invalid_sort`。
-- `GET /problems?difficulty=3-6`: 作成者が設定した難易度を`下限-上限`（どちらも1〜10で下限≦上限）で絞り込む。未設定の問題は外れる。`author`、`tag`、`contest`、`sort`と併用できる。ほかの形は`400 invalid_difficulty`。
+- `GET /problems?difficulty=3-6`: 作問者が設定した難易度を`下限-上限`（どちらも1〜10で下限≦上限）で絞り込む。未設定の問題は外れる。`author`、`tag`、`contest`、`sort`と併用できる。ほかの形は`400 invalid_difficulty`。
 - `GET /my/public-problems`: `GET /problems`と同じ一覧を、ログイン中の利用者の解答状況で絞り込めるようにしたもの。`solved=solved|unsolved`で、AC済みだけ、または未ACだけを返す。AC済みの判定は`GET /my/solved-problems`と同じ。省略または空なら絞り込まない。ほかの値は`400 invalid_solved`。ほかのクエリと`cursor`の扱いは`GET /problems`と同じで、認証が要る。公開の`GET /problems`は`solved`を読まない。
 - `GET /problems/{id}`の`contest`: コンテストで出題された問題に、そのコンテストの`id`と`title`を付ける。一覧には付けない。
 - `GET /problems/{id}`、`GET /problems`、`GET /posts/{id}`、`GET /posts`の`tags`: 公開版のタグ。
@@ -591,7 +591,7 @@ DB マイグレーション 003 で問題の公開スナップショットと `b
 公開問題では、プロフィール登録済みのユーザーが1〜10の難易度を1人1票で投票できます。
 `GET /my/difficulty-votes/{id}`で自分の票と集計を取得し、`PUT`に`{"difficulty": 7}`を送ると投票・変更、`DELETE`で取り消します。
 レスポンスは`difficulty`（自分の票、未投票はnull）、`difficultyAverage`（平均、0票はnull）、`difficultyVoteCount`、`difficultyDistribution`（Lv.1〜10の票数を順に並べた10要素の配列）です。
-公開問題詳細APIも平均・票数・分布を返し、未ログインでも分布を閲覧できます。作成者設定の`difficulty`は変更しません。
+公開問題詳細APIも平均・票数・分布を返し、未ログインでも分布を閲覧できます。作問者設定の`difficulty`は変更しません。
 配布時はAPIを切り替える前に通常のDBマイグレーションを実行し、`018_difficulty_votes.sql`を適用してください。
 
 
@@ -673,7 +673,8 @@ DB マイグレーション 003 で問題の公開スナップショットと `b
   `author`はこれまでどおりオーナーである。
   開始前のセッターには、今のセッターの誰も作者でもテスターでもない問題に`unmanaged: true`を付ける。
   その問題を外すまで保存は409 `contest_conflict`になる。
-- コンテストの問題は`authors`と、閲覧者が今解説を受け取れるかどうかの`canReadEditorial`を返す。
+- コンテストの問題は`problemAuthor`（その問題の作問者）と、閲覧者が今解説を受け取れるかどうかの`canReadEditorial`を返す。
+  `author`と`authors`はコンテストの詳細と同じく、オーナーとセッター全員をそれぞれ表す。
 - コンテストに入れられるのは、今のセッターの誰かが作者か招待されたテスターである問題で、新しく加えられるのは、保存する人が作者か招待されたテスターである問題に限る。
   コンテストのセッターとして扱えることは、この判定に数えない。
 - 公開済みのコンテストのセッターは、結果確定まで、コンテストの問題を編集、リジャッジ、テストファイルの取得などでテスターと同じく扱える（`can_manage_problem`）。

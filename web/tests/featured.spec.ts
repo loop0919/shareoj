@@ -30,6 +30,8 @@ test('featured editions show two slots, revivals, vacancies and the Ultimate lab
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.screenshot({ path: testInfo.outputPath(`featured-${width}.png`), fullPage: true })
   }
+  await page.locator('.round').first().getByRole('link', { name: 'A + B', exact: true }).click()
+  await expect(page.locator('.problem-meta')).toContainText('作問者 alice')
 })
 
 test('authors choose a problem and preference, see where it lands, apply and withdraw', async ({ page }, testInfo) => {
@@ -280,8 +282,8 @@ test('home and featured share upcoming credits and waiting counts without previe
   await expect(delivery.locator('.delivery-problem')).toHaveCount(2)
   await expect(delivery.locator('.delivery-waiting')).toContainText('Easy 3問')
   await expect(delivery.locator('.delivery-waiting')).toContainText('Hard 2問')
-  await expect(delivery.locator('.delivery-problem').first()).toContainText('writeralice')
-  await expect(delivery.locator('.delivery-problem').first()).toContainText('testerbob')
+  await expect(delivery.locator('.delivery-problem').first()).toContainText('作問者alice')
+  await expect(delivery.locator('.delivery-problem').first()).toContainText('テスターbob')
   await expect(delivery.locator('a[href^="/problems/"]')).toHaveCount(0)
   await expect(delivery).not.toContainText('定期便の新作')
   // The fixture viewer neither writes nor tests the announced problems.
