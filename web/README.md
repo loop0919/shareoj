@@ -9,7 +9,7 @@ API とフロントエンドをまとめて起動する場合は、リポジト�
 準備と停止方法は[ルートの README](../README.md#開発環境)を参照する。
 以下は個別に起動する手順である。
 
-Bun 1.4.4 と Go が必要になる。
+Bun 1.5.0 と Go が必要になる。
 Node.js は使わない。
 リポジトリのルートで `nix develop .` を実行すると、共通の開発環境に入れる。
 Bun の版は `package.json` の `packageManager`、ルートの `flake.nix`、`scripts/bun_release.py` で揃え、`scripts/bun_release.py` が一致を確かめる。

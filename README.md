@@ -127,7 +127,7 @@ API_PORT=18080 WEB_PORT=13000 make dev
 ### 開発ツールのみを利用する場合
 
 ルートの`flake.nix`と`flake.lock`で、API、フロントエンド、infraに共通する開発ツールを管理する。
-Go、gopls、gofumpt、golangci-lint、Bun 1.4.4、PostgreSQL 17、AWS CLI、Terraform、zipを利用できる。
+Go、gopls、gofumpt、golangci-lint、Bun 1.5.0、PostgreSQL 17、AWS CLI、Terraform、zipを利用できる。
 フロントエンドはNode.jsを使わない（[ADR 0035](docs/adr/0035-run-frontend-on-bun.md)）。
 
 リポジトリのルートで開発シェルを起動する。
