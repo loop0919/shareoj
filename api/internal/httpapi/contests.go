@@ -291,6 +291,23 @@ func (p contestHandler) contestStandings(w http.ResponseWriter, r *http.Request,
 	writeAuthJSON(w, 200, result)
 }
 
+func (p contestHandler) contestWatch(w http.ResponseWriter, r *http.Request, owner string) {
+	id, ok := p.contestID(w, r, "contest_not_found")
+	if !ok {
+		return
+	}
+	onsite, ok := onsiteScope(w, r)
+	if !ok {
+		return
+	}
+	result, err := p.Contests.Watch(r.Context(), id, owner, onsite)
+	if err != nil {
+		contestError(w, err)
+		return
+	}
+	writeAuthJSON(w, 200, result)
+}
+
 func (p contestHandler) contestSubmissions(w http.ResponseWriter, r *http.Request, owner string) {
 	id, ok := p.contestID(w, r, "contest_not_found")
 	if !ok || !p.judging(w) {

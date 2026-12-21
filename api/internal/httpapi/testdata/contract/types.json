@@ -933,6 +933,25 @@
       ],
       "type": "object"
     },
+    "contests.WatchSubmission": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "problemIndex": {
+          "type": "integer"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "author",
+        "problemIndex",
+        "verdict"
+      ],
+      "type": "object"
+    },
     "folders.Folder": {
       "properties": {
         "id": {
@@ -2983,6 +3002,9 @@
     },
     "contests.Venue": {
       "$ref": "#/components/contests.Venue"
+    },
+    "contests.WatchSubmission": {
+      "$ref": "#/components/contests.WatchSubmission"
     },
     "folders.Folder": {
       "$ref": "#/components/folders.Folder"

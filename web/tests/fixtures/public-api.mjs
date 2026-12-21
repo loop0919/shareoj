@@ -187,6 +187,8 @@ const sharedContest = path => ({
   startsAt: '2026-09-10T00:00:00Z', endsAt: '2026-09-10T02:00:00Z', penaltyMinutes: 5,
   status: path.endsWith('99999999-9999-4999-8999-999999999999') ? 'scheduled' : 'running', canEdit: false, official: true, participating: false, canViewSubmissions: false, problems: [{ id: problem.id, title: problem.title, points: 100 }],
 })
+const watchId = 'cacacaca-caca-4aca-8aca-cacacacacaca'
+const watchContest = { ...sharedContest(watchId), onsiteDivision: true }
 createServer(async (req, res) => {
   if (refuseBusy(req, res)) return
   res.setHeader('Content-Type', 'application/json')
@@ -259,6 +261,12 @@ createServer(async (req, res) => {
       for await (const chunk of req) body += chunk
       return res.end(JSON.stringify({ route: 'private', path, query: new URL(req.url, 'http://localhost').search, method: req.method, type: req.headers['content-type'] ?? '', body }))
     }
+    if (path === `/my/contests/${watchId}`) return res.end(JSON.stringify({ ...watchContest, staff: true, canViewSubmissions: true }))
+    if (path === `/my/contests/${watchId}/watch`) {
+      const rows = [{ author: 'bob', problemIndex: 0, verdict: 'WJ' }, { author: 'carol', problemIndex: 0, verdict: 'AC', problemTitle: problem.title }]
+      return res.end(JSON.stringify(req.url.endsWith('?scope=onsite') ? rows.slice(1) : rows))
+    }
+    if (path === '/my/contests/88888888-8888-4888-8888-888888888888/watch') return res.writeHead(404).end('{}')
     // A contest whose staff check works, and one whose check fails.
     if (path === '/my/contests/bcbcbcbc-bcbc-4cbc-8cbc-bcbcbcbcbcbc') return res.end(JSON.stringify({ id: 'bcbcbcbc-bcbc-4cbc-8cbc-bcbcbcbcbcbc', staff: true, canViewSubmissions: true }))
     if (path === '/my/contests/bdbdbdbd-bdbd-4dbd-8dbd-bdbdbdbdbdbd') return res.writeHead(500).end('{}')
@@ -320,6 +328,8 @@ createServer(async (req, res) => {
     res.end(JSON.stringify({ ...featuredStandings, round }))
   }
   else if (path === '/featured') res.end(JSON.stringify(featured))
+  else if (path === `/contests/${watchId}`) res.end(JSON.stringify(watchContest))
+  else if (path === `/contests/${watchId}/standings`) res.end(JSON.stringify([{ rank: 1, handle: 'carol', points: 0, timeMs: 0, problems: {} }]))
   else if (path === '/contests/upcoming') res.end(JSON.stringify({ items: upcomingContests() }))
   else if (path === '/contests/running') res.end(JSON.stringify({ items: runningContests() }))
   else if (path === '/contests') {

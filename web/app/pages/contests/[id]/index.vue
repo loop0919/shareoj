@@ -34,6 +34,9 @@ const frozen = computed(() => {
 const canSwitchStandings = computed(() => contest.value?.canViewLiveStandings === true && frozen.value)
 const liveChosen = ref(false)
 const showLive = computed(() => liveChosen.value && canSwitchStandings.value)
+const canWatch = computed(() => contest.value?.staff || contest.value?.canWatch)
+const watching = ref(false)
+const showWatch = computed(() => activeView.value === 'standings' && canWatch.value && watching.value)
 // 全員 or オンサイトのみ, kept in the URL and shared by the standings and the submissions (ADR 0024).
 const { onsite: onsiteOnly } = useOnsiteScope(() => contest.value?.onsiteDivision === true)
 const teamContest = computed(() => contest.value?.teamMode === true)
@@ -265,7 +268,7 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
 </script>
 <template>
   <div v-if="contest" class="problem-page contest-page">
-    <div class="breadcrumb-row"><nav class="breadcrumb" aria-label="パンくずリスト"><template v-if="activeView === 'overview'"><NuxtLink to="/contests">コンテスト</NuxtLink><span aria-hidden="true">/</span><span>{{ contest.title }}</span></template><template v-else><NuxtLink :to="`/contests/${shortId(contest.id)}`">{{ contest.title }}</NuxtLink><span aria-hidden="true">/</span><span>{{ activeView === 'my-submissions' ? ownLabel : contestViews[activeView] }}</span></template></nav><TweetButton :title="contest.title" :url="`/contests/${shortId(contest.id)}`" /></div>
+    <div v-if="!showWatch" class="breadcrumb-row"><nav class="breadcrumb" aria-label="パンくずリスト"><template v-if="activeView === 'overview'"><NuxtLink to="/contests">コンテスト</NuxtLink><span aria-hidden="true">/</span><span>{{ contest.title }}</span></template><template v-else><NuxtLink :to="`/contests/${shortId(contest.id)}`">{{ contest.title }}</NuxtLink><span aria-hidden="true">/</span><span>{{ activeView === 'my-submissions' ? ownLabel : contestViews[activeView] }}</span></template></nav><TweetButton :title="contest.title" :url="`/contests/${shortId(contest.id)}`" /></div>
     <header v-if="activeView === 'overview'" class="problem-header">
       <div class="contest-heading">
         <h1>{{ contest.title }}</h1>
@@ -280,7 +283,7 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
       <p v-if="contest.teamMode" class="contest-scoring muted">チーム戦{{ contest.maxTeamSize ? `（1チーム${contest.maxTeamSize}人まで）` : '' }}</p>
       <p v-if="contest.onsiteDivision" class="contest-scoring muted">オンサイト参加とオープン参加の区分があります。</p>
     </header>
-    <ContestParticipation :contest="contest" :detailed="activeView === 'overview'" @joined="value => { contest = value; refreshStandings() }" />
+    <ContestParticipation v-if="!showWatch" :contest="contest" :detailed="activeView === 'overview'" @joined="value => { contest = value; refreshStandings() }" />
     <section v-if="activeView === 'overview'" id="overview" class="contest-section contest-description" aria-labelledby="overview-title">
       <h2 id="overview-title">概要</h2><ProblemMarkdown v-if="contest.description" :source="contest.description" /><p v-else class="muted">コンテストの説明はまだありません。</p>
       <p><NuxtLink to="/docs/contest-rules">ルール</NuxtLink></p>
@@ -298,9 +301,11 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
     <section v-if="activeView === 'standings'" id="standings" class="contest-section" aria-labelledby="standings-title">
       <header class="contest-section-heading"><h1 id="standings-title" ref="standingsTitle" tabindex="-1">公式順位表</h1><div class="standings-actions"><button v-if="contest.canRevealResults" type="button" class="editor-button contest-reveal" :disabled="revealing" :aria-busy="revealing" @click="reveal">{{ revealing ? '公開中…' : '結果を公開' }}</button><RefreshButton label="今すぐ更新" :busy="updating" :disabled="updating" @click="update" /></div></header>
       <p v-if="revealError" class="notice notice-error" role="alert">{{ revealError }}</p>
-      <div v-if="canSwitchStandings || contest.onsiteDivision" class="standings-filters">
+      <div v-if="canSwitchStandings || contest.onsiteDivision || canWatch" class="standings-filters">
         <InlineSwitch v-if="canSwitchStandings" v-model="liveChosen">凍結なしで表示</InlineSwitch>
         <InlineSwitch v-if="contest.onsiteDivision" v-model="onsiteOnly">オンサイトのみ表示</InlineSwitch>
+        <InlineSwitch v-if="canWatch" v-model="watching">最新の提出を表示</InlineSwitch>
+        <NuxtLink v-if="canWatch" :to="`/contests/${shortId(id)}/watch${onsiteOnly ? '?scope=onsite' : ''}`" target="_blank">観戦用画面を別タブで開く</NuxtLink>
       </div>
       <p v-if="frozen && !showLive" class="notice">{{ freezeTime }}以降の提出の結果は、結果発表まで伏せています。</p>
       <p v-if="onsiteOnly" class="muted standings-scope-note">オンサイト参加{{ teamContest ? 'のチームと個人' : 'の人' }}だけを、振り直した順位で表示しています。小さい数字は全体の順位です。</p>
@@ -308,6 +313,8 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
       <LoadingSpinner v-if="!standingsError && switchingStandings" label="順位表を読み込み中" />
       <p v-else-if="!standingsError && !standings?.length" class="contest-empty muted">{{ onsiteOnly ? 'オンサイトの参加者はまだいません。' : '参加者はまだいません。' }}</p>
       <ListToolbar v-if="showStandingsPages" :total="standingsTotal" :page="standingsPage" :size="standingsSize" unit="件" :link="pageLink" @update:size="resizeStandings" />
+      <div :class="{ 'standings-with-watch': showWatch }">
+      <div>
       <div v-if="!standingsError && !switchingStandings && contest.problems.length" class="content-table-scroll" role="region" aria-label="順位表のスクロール領域" tabindex="0" :aria-busy="updating">
         <table class="content-table standings-table">
           <thead><tr><th scope="col">順位</th><th scope="col">{{ teamContest ? 'チーム・個人' : 'ユーザー' }}</th><th scope="col">得点</th><th scope="col">時間</th><th v-for="(p, i) in contest.problems" :key="p.id || i" scope="col"><NuxtLink v-if="contest.status !== 'scheduled' && p.id" :to="contestProblemPath(contest.id, i)">{{ problemLabel(i) }}</NuxtLink><span v-else>{{ problemLabel(i) }}</span></th></tr></thead>
@@ -345,6 +352,11 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
         </table>
       </div>
       <PageNav v-if="showStandingsPages" class="standings-pages" :page="standingsPage" :last="standingsLast" :link="pageLink" />
+      </div>
+      <aside v-if="showWatch" aria-label="最新の提出">
+        <ContestWatch :key="String(onsiteOnly)" :id="id" :onsite="onsiteOnly" />
+      </aside>
+      </div>
     </section>
     <section v-if="activeView === 'submissions' || activeView === 'my-submissions'" :id="activeView" class="contest-section" :aria-labelledby="`${activeView}-title`">
       <h1 :id="`${activeView}-title`">{{ activeView === 'submissions' ? contestViews.submissions : ownLabel }}</h1>
@@ -430,7 +442,16 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
 /* A linked score keeps the colour that tells a full score from a partial one; the underline marks the link. */
 .standing-result a { color: inherit; }
 .standing-wrong { color: var(--color-error); }
-.standings-filters { display: flex; flex-wrap: wrap; gap: 0 24px; margin-bottom: 8px; }
+.standings-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; margin-bottom: 8px; }
+.standings-filters a { font-size: .8125rem; }
+.standings-with-watch { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) clamp(16rem, 23vw, 22rem); align-items: start; }
+.standings-with-watch aside { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow: auto; border: 1px solid var(--color-line); border-radius: 6px; }
+.contest-section:has(.standings-with-watch) { padding-top: 16px; }
+.contest-section:has(.standings-with-watch) .contest-section-heading { margin-bottom: 0; }
+@media (max-width: 63.999rem) {
+  .standings-with-watch { grid-template-columns: minmax(0, 1fr); }
+  .standings-with-watch aside { position: static; grid-row: 1; max-height: 32dvh; }
+}
 .standings-pages, .submissions-pages { margin-top: 16px; }
 .submission-conditions { margin-block: 8px 16px; }
 .submissions-unmatched { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }

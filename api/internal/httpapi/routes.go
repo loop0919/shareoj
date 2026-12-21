@@ -227,6 +227,7 @@ func registerRoutes(mux routeMux, d handlerDependencies) {
 	private("GET /my/contests/{id}/submissions", contests.contestSubmissions, true)
 	private("GET /my/contests/{id}/submissions/{submission}", contests.contestSubmission, true)
 	private("GET /my/contests/{id}/standings", contests.contestStandings, true)
+	private("GET /my/contests/{id}/watch", contests.contestWatch, true)
 	private("POST /my/contests/{id}/reveal", contests.revealContest, true)
 	private("GET /my/contests/{id}/team", contests.myTeam, false)
 	private("PUT /my/contests/{id}/team/code", contests.renewTeamCode, false)

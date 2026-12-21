@@ -27,7 +27,8 @@ export default defineEventHandler(async event => {
   // so what only staff can read stays off the screen, and their own submissions are refused; everyone else keeps the
   // session's view. A failed check throws instead of falling back to either.
   const streaming = streamingMode(event)
-  const staffView = streaming && (sessionRoute || mine) && await streamingContestView(event, path.split('/')[0] ?? '') === 'public'
+  const view = streaming && (sessionRoute || mine) ? await streamingContestView(event, path.split('/')[0] ?? '') : 'participant'
+  const staffView = view !== 'participant'
   if (staffView && mine) refuseStreaming()
   // Only staff who chose the table without the freeze go to the private route (ADR 0023); it answers others with the
   // frozen table, which everyone else gets from the public route, so the default view never depends on a session.
@@ -39,5 +40,8 @@ export default defineEventHandler(async event => {
     try { return await privateAPI(event, `/my/contests/${path}?${search}`, { streaming: true }) }
     catch (error) { if (!sessionRefused(error)) throw error }
   }
-  return publicContent(event, `/contests/${path}?${search}`)
+  const result = await publicContent(event, `/contests/${path}?${search}`)
+  // Keep all staff tools closed. Only the broadcast control may accompany the public contest.
+  if (view === 'staff' && !path.includes('/')) return { ...result as object, canWatch: true }
+  return result
 })

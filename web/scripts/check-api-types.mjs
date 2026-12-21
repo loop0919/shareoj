@@ -85,6 +85,7 @@ export const checked = [
   ['ContestDraftList', 'contests.DraftSummary', 'items[]'],
   ['SetterInvitation', 'contests.SetterInvitation'],
   ['Standing', 'contests.Standing'],
+  ['WatchSubmission', 'contests.WatchSubmission'],
   ['TeamSummary', 'contests.TeamSummary'],
   ['MyTeam', 'contests.Team'],
   ['Entrant', 'contests.Entrant'],

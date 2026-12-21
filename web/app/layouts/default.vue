@@ -66,6 +66,7 @@ useSubmissionWatch()
         </details>
       </nav>
       <div class="header-tools">
+        <ContestClock v-if="contestId" :id="contestId" />
         <StreamingBadge v-if="streaming" />
         <ThemeSelect />
         <NotificationBell v-if="user && !streaming" />
@@ -105,7 +106,6 @@ useSubmissionWatch()
         </ul>
       </nav>
     </footer>
-    <ContestClock v-if="contestId" :id="contestId" />
   </div>
 </template>
 
@@ -114,6 +114,11 @@ useSubmissionWatch()
  * pre-emit critique: P4 H5 E4 S5 R5 V4 */
 /* Room below the footer so the fixed contest clock never covers the end of the page. */
 .site-shell--contest { padding-bottom: 96px; }
+/* In the broadcast view the fixed clock would cover verdicts along the right edge. */
+@media (min-width: 64rem) {
+  .site-shell:has(.standings-with-watch) { max-width: 96rem; }
+  .site-shell:has(.standings-with-watch) .contest-clock { position: static; display: flex; align-items: center; gap: 10px; margin-right: 12px; padding: 4px 12px; box-shadow: none; }
+}
 .judge-banner { flex-shrink: 0; padding: 12px 16px; background: var(--color-surface); color: var(--color-ink); border-bottom: 2px solid var(--color-accent); font-size: .875rem; overflow-wrap: anywhere; }
 .site-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
 .site-header nav { position: relative; width: auto; justify-content: flex-end; gap: 0; }

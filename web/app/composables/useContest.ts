@@ -5,7 +5,7 @@ import type { Contest } from '~~/shared/types/contest'
 // that passes `reread` reads the contest once more when it opens after another page. Otherwise it would show the
 // contest as that page found it, such as a problem not yet solved there.
 export function useContest(id: MaybeRefOrGetter<string>, reread = false) {
-  const contest = useFetch<Contest>(() => `/api/contests/${encodeURIComponent(toValue(id))}`, { key: () => `contest:${toValue(id)}`, dedupe: 'defer' })
+  const contest = useFetch<Contest & { canWatch?: boolean }>(() => `/api/contests/${encodeURIComponent(toValue(id))}`, { key: () => `contest:${toValue(id)}`, dedupe: 'defer' })
   if (!reread || import.meta.server || useNuxtApp().isHydrating || contest.status.value !== 'success') return contest
   return Object.assign(contest.refresh().then(() => contest), contest)
 }

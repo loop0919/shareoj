@@ -216,6 +216,7 @@ const streamingCalls: Record<string, number> = {
   'api/contests/[...path].get.ts': 1,
   'api/my/code-runs/index.post.ts': 1,
   'api/my/code-runs/latest.get.ts': 1,
+  'api/my/contests/[id]/watch.get.ts': 1,
   'api/my/difficulty-votes/[id].ts': 1,
   'api/my/favorites/[id].ts': 1,
   'api/my/profile.ts': 1,

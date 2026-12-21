@@ -33,6 +33,7 @@ var responseTypes = map[string]any{
 	"contests.ScheduledContest":       contests.ScheduledContest{},
 	"contests.SetterInvitation":       contests.SetterInvitation{},
 	"contests.Standing":               contests.Standing{},
+	"contests.WatchSubmission":        contests.WatchSubmission{},
 	"contests.Team":                   contests.Team{},
 	"contests.TeamSummary":            contests.TeamSummary{},
 	"contests.Venue":                  contests.Venue{},

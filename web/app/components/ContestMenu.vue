@@ -78,6 +78,7 @@ watch(() => route.fullPath, close)
       <div ref="panel" class="submissions-menu-links" :style="panelStyle">
         <NuxtLink :to="link('my-submissions')" :aria-current="current('my-submissions')">{{ own }}</NuxtLink>
         <NuxtLink :to="link('submissions')" :aria-current="current('submissions')">{{ contestViews.submissions }}</NuxtLink>
+        <NuxtLink v-if="contest?.staff && !streaming" :to="`/contests/${shortId(id)}/watch`" target="_blank" @click="close">観戦用画面<span class="visually-hidden">（別タブで開く）</span></NuxtLink>
       </div>
     </details>
     <!-- A link to the whole list still lands in this place, so it stays marked there too. -->

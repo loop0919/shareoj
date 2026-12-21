@@ -64,6 +64,7 @@ export type Standing = {
   rank: number, overallRank?: number, handle: string, team?: TeamSummary | null, onsite?: boolean, points: number, score?: number, scoreText?: string, timeMs: number,
   problems: Record<string, StandingCell>,
 }
+export type WatchSubmission = { author: string, problemIndex: number, verdict: string }
 // authors are the contest's setters; canReadEditorial is the server's answer for this viewer. The page reads the API's
 // answer as it comes, without the defaults publicProblemSchema adds, so the fields the API leaves out when empty, false
 // or hidden (omitempty) are optional here.
