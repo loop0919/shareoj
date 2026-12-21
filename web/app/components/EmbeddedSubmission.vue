@@ -11,12 +11,14 @@ const fold = ref<HTMLDetailsElement>()
 const open = ref(false)
 const item = shallowRef<SubmissionEmbed>()
 const error = ref('')
+const siteUrl = useRuntimeConfig().public.siteUrl
 const detail = computed(() => {
   const run = item.value
   if (!run?.problemId) return
   const path = run.contestId ? `/contests/${shortId(run.contestId)}` : `/problems/${shortId(run.problemId)}`
   return `${path}/submissions/${shortId(props.id)}`
 })
+const detailUrl = computed(() => detail.value && new URL(detail.value, siteUrl).href)
 const code = computed(() => item.value ? renderCode(item.value.source, codeLanguage(item.value.runtime)) : '')
 
 const controller = new AbortController()
@@ -58,7 +60,10 @@ onBeforeUnmount(() => {
       <span v-else class="muted">{{ error || '読み込み中…' }}</span>
     </summary>
     <button v-if="error" type="button" class="editor-button" @click="load">再取得</button>
-    <div v-if="open && item" v-html="code" />
+    <template v-if="open && item">
+      <div v-html="code" />
+      <p v-if="detailUrl" class="submission-url">提出URL <a :href="detailUrl" target="_blank" rel="noopener noreferrer">{{ detailUrl }}</a></p>
+    </template>
   </details>
 </template>
 
@@ -66,4 +71,5 @@ onBeforeUnmount(() => {
 summary { overflow-wrap: anywhere; }
 summary a, summary .muted { margin-inline-start: .6em; font-weight: normal; font-size: .9em; }
 summary a { white-space: nowrap; }
+.submission-url { font-size: .875rem; overflow-wrap: anywhere; }
 </style>
