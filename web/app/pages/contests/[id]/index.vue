@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ObjectDirective } from 'vue'
 import { errorCode } from '~/utils/api-error'
 import { contestHasScores } from '~/utils/submission-conditions'
 import { formatScore } from '~/utils/score'
@@ -228,6 +229,20 @@ const cellLink = (row: Standing, cell: StandingCell) => standingSubmissionPath(i
 function cellTime(cell: StandingCell) {
   return cell.score === undefined ? cell.acceptedAt : cell.score > 0 ? cell.scoredAt ?? cell.acceptedAt : undefined
 }
+// Rows are keyed by participant or team, so a cell keeps its previous value even when it moves.
+// Newly mounted cells (including page and scope switches) have nothing to compare.
+const vStandingFlash: ObjectDirective<HTMLTableCellElement, string | number> = {
+  updated(cell, { value, oldValue }) {
+    if (value === oldValue || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const glow = { backgroundColor: 'rgb(48 203 137 / 25%)', boxShadow: 'inset 0 0 0 2px rgb(33 173 114 / 48%)' }
+    cell.animate([{ ...glow, offset: .1 }, { ...glow, offset: .3 }], 1600)
+  },
+}
+// A poll replaces every object. Compare what the cell displays, including the pending icon.
+function resultKey(cell?: StandingCell) {
+  if (!cell || !(cellScore(cell) || cell.wrong || cell.pending || cell.frozen)) return ''
+  return [cellScore(cell), !!cell.acceptedAt, cellTime(cell), cell.wrong, !!cell.pending, cell.frozen ?? 0].join('|')
+}
 // With partial scores, 「解いた」 means the full score (ADR 0025), so the footer names it.
 // A problem only a teammate solved says so, since its row differs from an own AC by colour alone.
 function solvedLabel(p: { partial?: boolean, solvedByTeam?: boolean }) {
@@ -322,14 +337,14 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
             <template v-for="row in standingLines" :key="row ? standingKey(row) : '⋮'">
             <tr v-if="!row" class="standing-gap" aria-hidden="true"><td :colspan="4 + contest.problems.length">⋮</td></tr>
             <tr v-else :class="{ 'standing-mine': isOwnStanding(row, profile?.handle) }">
-              <td>{{ row.rank }}<small v-if="onsiteOnly && row.overallRank" class="standing-overall">全体 {{ row.overallRank }} 位</small></td>
+              <td v-standing-flash="`${row.rank}/${onsiteOnly ? row.overallRank : ''}`">{{ row.rank }}<small v-if="onsiteOnly && row.overallRank" class="standing-overall">全体 {{ row.overallRank }} 位</small></td>
               <th scope="row">
                 <template v-if="row.team"><span class="standing-team">{{ row.team.name }}</span><span class="standing-members"><template v-for="(member, index) in row.team.members" :key="member"><span v-if="index">、</span><UserLink :handle="member" /></template></span></template>
                 <UserLink v-else :handle="row.handle" />
                 <span v-if="row.onsite && !onsiteOnly" class="standing-onsite">オンサイト</span>
                 <span v-if="isOwnStanding(row, profile?.handle)" class="visually-hidden">（自分）</span>
-              </th><td class="standing-total">{{ row.scoreText ?? row.points }}</td><td>{{ duration(row.timeMs) }}</td>
-              <td v-for="(p, i) in contest.problems" :key="p.id || i">
+              </th><td v-standing-flash="row.scoreText ?? row.points" class="standing-total">{{ row.scoreText ?? row.points }}</td><td v-standing-flash="duration(row.timeMs)">{{ duration(row.timeMs) }}</td>
+              <td v-for="(p, i) in contest.problems" :key="p.id || i" v-standing-flash="resultKey(row.problems[p.id])">
                 <template v-if="row.problems[p.id]">
                   <span class="standing-result">
                     <strong v-if="cellScore(row.problems[p.id]!)" :class="row.problems[p.id]!.acceptedAt ? 'standing-accepted' : 'standing-partial'"><NuxtLink v-if="cellLink(row, row.problems[p.id]!)" :to="cellLink(row, row.problems[p.id]!)">{{ cellScore(row.problems[p.id]!) }}<span class="visually-hidden">点の提出結果<template v-if="!row.problems[p.id]!.acceptedAt">（部分点）</template></span></NuxtLink><template v-else>{{ cellScore(row.problems[p.id]!) }}<span v-if="!row.problems[p.id]!.acceptedAt" class="visually-hidden">（部分点）</span></template></strong>
@@ -346,8 +361,8 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
             </template>
           </tbody>
           <tfoot>
-            <tr><th colspan="4" scope="row">{{ contest.partialScoring ? (onsiteOnly ? 'FA（初の満点・オンサイト）' : 'FA（初の満点）') : (onsiteOnly ? 'FA（初正解・オンサイト）' : 'FA（初正解）') }}</th><td v-for="(stat, i) in problemStats" :key="stat.id || i"><template v-if="stat.accepted"><span v-for="row in stat.first" :key="standingKey(row)" class="standing-fa"><template v-if="row.team">{{ row.team.name }}</template><UserLink v-else :handle="row.handle" /></span><small>{{ stat.time }}</small></template><span v-else class="muted">—</span></td></tr>
-            <tr><th colspan="4" scope="row">{{ teamContest ? `${solvedWord}数 / 提出数（チーム・個人${onsiteOnly ? '、オンサイト' : ''}）` : `${solvedWord}者数 / 提出者数${onsiteOnly ? '（オンサイト）' : ''}` }}</th><td v-for="(stat, i) in problemStats" :key="stat.id || i"><span class="standing-accepted">{{ stat.accepted }}</span> / {{ stat.submitted }}</td></tr>
+            <tr><th colspan="4" scope="row">{{ contest.partialScoring ? (onsiteOnly ? 'FA（初の満点・オンサイト）' : 'FA（初の満点）') : (onsiteOnly ? 'FA（初正解・オンサイト）' : 'FA（初正解）') }}</th><td v-for="(stat, i) in problemStats" :key="stat.id || i" v-standing-flash="stat.first.map(standingKey).join(',') + '/' + stat.time"><template v-if="stat.accepted"><span v-for="row in stat.first" :key="standingKey(row)" class="standing-fa"><template v-if="row.team">{{ row.team.name }}</template><UserLink v-else :handle="row.handle" /></span><small>{{ stat.time }}</small></template><span v-else class="muted">—</span></td></tr>
+            <tr><th colspan="4" scope="row">{{ teamContest ? `${solvedWord}数 / 提出数（チーム・個人${onsiteOnly ? '、オンサイト' : ''}）` : `${solvedWord}者数 / 提出者数${onsiteOnly ? '（オンサイト）' : ''}` }}</th><td v-for="(stat, i) in problemStats" :key="stat.id || i" v-standing-flash="stat.accepted + '/' + stat.submitted"><span class="standing-accepted">{{ stat.accepted }}</span> / {{ stat.submitted }}</td></tr>
           </tfoot>
         </table>
       </div>
