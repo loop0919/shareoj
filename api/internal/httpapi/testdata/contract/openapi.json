@@ -379,6 +379,9 @@
           "memoryLimitMb": {
             "type": "string"
           },
+          "problemAuthor": {
+            "type": "string"
+          },
           "publishedAt": {
             "format": "date-time",
             "type": "string"
@@ -423,6 +426,7 @@
         },
         "required": [
           "authors",
+          "problemAuthor",
           "canReadEditorial",
           "editorialHidden",
           "difficultyAverage",
@@ -2710,7 +2714,7 @@
     },
     "/contests/{id}/problems/{problem}": {
       "get": {
-        "description": "開始後に取得可能です。解説は終了後に公開されます。favoriteCountは開催中に付いたお気に入りも数えます。publishedAtはコンテスト終了日時です。authorはコンテストのオーナー、authorsはオーナーを先頭とするコンテストの作成者です。",
+        "description": "開始後に取得可能です。解説は終了後に公開されます。favoriteCountは開催中に付いたお気に入りも数えます。publishedAtはコンテスト終了日時です。problemAuthorはこの問題の作問者です。authorはコンテストのオーナー、authorsはオーナーを先頭とするコンテストの作成者です。",
         "operationId": "get-contests-id-problems-problem",
         "parameters": [
           {

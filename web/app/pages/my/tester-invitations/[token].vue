@@ -37,7 +37,7 @@ async function accept(problem: string) {
     <p v-if="loading" role="status">招待を確認しています…</p>
     <template v-else-if="invitation">
       <h2>{{ invitation.title.trim() || '無題の問題' }}</h2>
-      <p>作成者 <UserLink :handle="invitation.author" /></p>
+      <p>作問者 <UserLink :handle="invitation.author" /></p>
       <template v-if="invitation.joined"><p>この問題はすでに操作できます。</p><NuxtLink class="editor-button primary" :to="`/problems/new?problem=${invitation.id}`">問題を編集</NuxtLink></template>
       <template v-else>
         <p>テスターとして参加すると、非公開の問題文・解説・テストケースの閲覧や提出に加え、問題の編集・削除・リジャッジ・非公開に戻す操作、テスターリンクの発行、自分のコンテストへの登録ができます。公開と公開予約、定期便への応募は作者だけができます。</p>

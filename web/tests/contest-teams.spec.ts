@@ -19,7 +19,7 @@ const base: Contest = {
   teamMode: false, maxTeamSize: null, onsiteDivision: false, team: null, onsite: false,
   problems: [{ id: problemId, title: 'A + B', points: 100 }],
 }
-const problem = { id: problemId, title: 'A + B', author: 'alice', authors: ['alice'], testers: [], markdown: '足し算', editorial: '', timeLimitMs: '2000', memoryLimitMb: '512', hasSamples: false, canReadEditorial: false }
+const problem = { id: problemId, title: 'A + B', author: 'alice', authors: ['alice'], problemAuthor: 'alice', testers: [], markdown: '足し算', editorial: '', timeLimitMs: '2000', memoryLimitMb: '512', hasSamples: false, canReadEditorial: false }
 const submission = (id: string, author: string, createdAt = '2026-09-15T12:30:00Z'): Submission => ({
   id, author, problemId, problemTitle: 'A + B', problemVersion: 1, runtime: 'cpp17', sourceBytes: 120, status: 'DONE', createdAt,
   result: { verdict: 'WA', passed: 0, total: 1, cpuTimeMs: 2, memoryBytes: 1048576 },

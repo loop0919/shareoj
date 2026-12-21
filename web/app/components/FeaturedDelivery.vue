@@ -56,7 +56,7 @@ watch(() => props.page, () => { if (shown.easy || shown.hard) loadNames().catch(
               <NuxtLink v-else-if="staffed(slot) && shown[slot.slot] && named[slot.slot]" :to="`/problems/${shortId(named[slot.slot]!.problemId)}`">{{ named[slot.slot]!.title.trim() || '無題の問題' }}</NuxtLink>
               <template v-else>{{ page.current ? '非公開' : '???' }}</template>
             </h3>
-            <button v-if="staffed(slot)" type="button" class="delivery-reveal" :aria-pressed="shown[slot.slot]" aria-label="問題名を表示" :title="shown[slot.slot] ? '問題名を隠す' : '問題名を表示（writer・testerだけに表示）'" @click="toggleName(slot.slot)">
+            <button v-if="staffed(slot)" type="button" class="delivery-reveal" :aria-pressed="shown[slot.slot]" aria-label="問題名を表示" :title="shown[slot.slot] ? '問題名を隠す' : '問題名を表示（作問者・テスターだけに表示）'" @click="toggleName(slot.slot)">
               <svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /><path v-if="shown[slot.slot]" d="m4 4 16 16" /></svg>
             </button>
           </div>
@@ -66,8 +66,8 @@ watch(() => props.page, () => { if (shown.easy || shown.hard) loadNames().catch(
         </header>
         <template v-if="slot.kind !== 'missing'">
           <dl class="delivery-credits">
-            <div><dt>writer</dt><dd><UserLink :handle="slot.writer" /></dd></div>
-            <div><dt>tester</dt><dd><template v-if="slot.testers.length"><UserLink v-for="tester in slot.testers" :key="tester" :handle="tester" /></template><span v-else>—</span></dd></div>
+            <div><dt>作問者</dt><dd><UserLink :handle="slot.writer" /></dd></div>
+            <div><dt>テスター</dt><dd><template v-if="slot.testers.length"><UserLink v-for="tester in slot.testers" :key="tester" :handle="tester" /></template><span v-else>—</span></dd></div>
           </dl>
           <p v-if="page.current" class="delivery-note">{{ slot.editorialHidden ? `解説・他者の提出：${contestDate(slot.revealAt)} 公開` : '解説公開済み' }}</p>
         </template>

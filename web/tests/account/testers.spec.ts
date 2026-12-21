@@ -66,7 +66,7 @@ test('tester invitation requires consent, resumes after login, and grants shared
     await page.goto(`/problems/new?problem=${id}`)
     await expect(page.locator('#problem-title')).toHaveValue('テスターが編集した問題')
     await tester.goto(`/problems/${id}`)
-    await expect(tester.getByText('作成者 alice', { exact: true })).toBeVisible()
+    await expect(tester.getByText('作問者 alice', { exact: true })).toBeVisible()
     await tester.goto(link)
     await expect(tester.getByText('この問題はすでに操作できます。')).toBeVisible()
     await expect(tester.getByRole('button', { name: '許可する' })).toHaveCount(0)

@@ -12,7 +12,7 @@ test('a grouped problem saves through the editor, names what is missing, takes i
   page.on('dialog', dialog => void dialog.accept())
   await page.goto('/problems/new')
   await page.getByLabel('問題のタイトル').fill('部分点のテスト')
-  await page.getByRole('combobox', { name: '難易度（作成者設定）' }).click()
+  await page.getByRole('combobox', { name: '難易度（作問者設定）' }).click()
   await page.getByRole('option', { name: 'Lv.1', exact: true }).click()
   await page.getByRole('button', { name: 'テストケース', exact: true }).click()
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'テストケースを追加' }).click()

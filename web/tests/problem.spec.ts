@@ -34,7 +34,7 @@ test('a problem that a contest set links to the contest', async ({ page }, testI
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('problem-contest-mobile.png') })
   await page.goto('/problems/11111111-1111-4111-8111-111111111111')
-  await expect(page.locator('.problem-meta')).toContainText('作成者 alice')
+  await expect(page.locator('.problem-meta')).toContainText('作問者 alice')
   await expect(page.locator('.problem-meta')).not.toContainText('出題コンテスト')
 })
 
@@ -66,7 +66,9 @@ test('client navigation and hydration work without errors', async ({ page }) => 
     if (message.type() === 'error' || /hydration/i.test(message.text())) errors.push(message.text())
   })
   await page.goto('/problems')
+  await expect(page.getByRole('columnheader', { name: '作問者' })).toBeVisible()
   await page.getByRole('table').getByRole('link', { name: 'A + B', exact: true }).click()
+  await expect(page.locator('.problem-meta')).toContainText('作問者 alice')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('A + B')
   await expect(page).toHaveTitle('A + B | ShareOJ')
   await page.locator('.breadcrumb').getByRole('link', { name: '問題' }).click()

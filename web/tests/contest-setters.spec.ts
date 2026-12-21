@@ -367,7 +367,7 @@ test('a setter who already joined opens the contest from the invitation', async 
 })
 
 const runningContest = {
-  id: '88888888-8888-4888-8888-888888888888', title: '共同開催コンテスト', author: 'alice', authors: ['alice', 'bob'], problemAuthors: ['carol'], testers: [], description: '',
+  id: '88888888-8888-4888-8888-888888888888', title: '共同開催コンテスト', author: 'alice', authors: ['alice', 'bob'], problemAuthors: ['carol'], testers: ['alice'], description: '',
   startsAt: '2026-09-15T12:00:00Z', endsAt: '2099-09-15T14:00:00Z', penaltyMinutes: 5, version: 1, status: 'running',
   canEdit: false, participating: false, canViewSubmissions: false, problems: [{ id: '11111111-1111-4111-8111-111111111111', title: 'A + B', points: 100 }],
 }
@@ -376,12 +376,12 @@ for (const [role, flags, participation] of [
   ['setter', { official: false, staff: true, setter: true }, 'スタッフ（作成者・作問者・テスター）は公式参加の対象外です。'],
   ['former setter', { official: false, staff: false, setter: false, excluded: true }, 'このコンテストのスタッフを務めたため、参加できません。'],
 ] as const) {
-  test(`contest pages list every setter and explain the ${role}'s place`, async ({ page }) => {
+  test(`contest pages distinguish setters from the problem author and explain the ${role}'s place`, { tag: '@ADR-0022' }, async ({ page }) => {
     const contest = { ...runningContest, ...flags }
     await page.route(`**/api/contests/${contest.id}**`, route => {
       const path = new URL(route.request().url()).pathname
       if (path.endsWith('/standings')) return route.fulfill({ json: [] })
-      if (path.includes('/problems/')) return route.fulfill({ json: { id: contest.problems[0]!.id, title: 'A + B', author: 'alice', authors: ['alice', 'bob'], testers: [], markdown: '足し算', editorial: '', timeLimitMs: '2000', memoryLimitMb: '512', hasSamples: false, canReadEditorial: flags.staff } })
+      if (path.includes('/problems/')) return route.fulfill({ json: { id: contest.problems[0]!.id, title: 'A + B', author: 'alice', authors: ['alice', 'bob'], problemAuthor: 'carol', testers: ['alice'], markdown: '足し算', editorial: '', timeLimitMs: '2000', memoryLimitMb: '512', hasSamples: false, canReadEditorial: flags.staff } })
       return route.fulfill({ json: contest })
     })
     // The server render reads the fixture API, so refresh in the browser to use the routed contest.
@@ -401,7 +401,11 @@ for (const [role, flags, participation] of [
     else await expect(manage).toHaveCount(0)
     await page.getByRole('navigation', { name: 'コンテストメニュー' }).getByRole('link', { name: '問題', exact: true }).click()
     await page.getByRole('region', { name: 'コンテストの問題' }).getByRole('link', { name: 'A + B', exact: true }).click()
-    await expect(page.locator('.problem-meta')).toContainText('作成者 alice、bob')
+    const credits = page.locator('.problem-meta')
+    await expect(credits).toContainText('作問者 carol')
+    await expect(credits.getByRole('link', { name: 'carol' })).toHaveAttribute('href', '/users/carol')
+    await expect(credits).toContainText('テスター alice')
+    await expect(credits).not.toContainText('作成者')
     // Staff test at any time; a former setter waits for the end like everyone outside the contest.
     await expect(page.getByLabel('ソースコード', { exact: true })).toHaveCount(flags.staff ? 1 : 0)
   })
