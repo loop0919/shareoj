@@ -28,6 +28,7 @@ curl https://api.share-oj.net/problems
 | `/problems/{id}` | 公開問題の詳細 |
 | `/problems/{id}/samples` | 公開問題のサンプルケース |
 | `/problems/{id}/submissions` | 公開問題への提出の一覧 |
+| `/submissions/{submission}/embed` | [埋め込み](/docs/markdown#submission)用のコード、言語、判定、実行時間。`editorial` に問題 ID を指定すると、その問題の公開中の公式解説に掲載したテスト提出も取得できます。 |
 | `/contests` | コンテストの一覧 |
 | `/contests/upcoming` | 7日以内に開始するコンテスト（開始が近い順に最大5件） |
 | `/contests/running` | 開催中のコンテスト（終了が近い順に最大5件） |

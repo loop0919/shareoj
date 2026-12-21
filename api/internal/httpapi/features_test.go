@@ -310,6 +310,39 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		return w.request("PUT", path+"/publication", owner, map[string]any{"version": p.Version, "publish": true}, 200, nil)
 	}
 
+	step(`^"([^"]+)" が公開前の問題 "([^"]+)" に提出 "([^"]+)" を出している$`, func(ctx context.Context, owner, problem, name string) error {
+		run := newSubmissionID()
+		w.runs[name] = run
+		return w.exec(ctx, `INSERT INTO submissions(id,owner_id,problem_id,problem_version,problem_title,runtime,source,job,status,result,finished_at)
+ VALUES($1,$2,$3,1,$4,'cpp17','code','{"privateDraft":true}','DONE',$5::jsonb,now())`, run, owner, w.problems[problem], problem, acceptedResult)
+	})
+	step(`^"([^"]+)" が問題 "([^"]+)" の解説に提出 "([^"]+)" を載せて公開する$`, func(owner, name, run string) error {
+		return editAndPublish(owner, name, func(d *problems.Draft) { d.Editorial = "::submission " + w.runs[run] })
+	})
+	step(`^"([^"]+)" が問題 "([^"]+)" の解説から提出を外して保存する$`, func(owner, name string) error {
+		path := "/my/problems/" + w.problems[name]
+		var p problems.Problem
+		if err := w.request("GET", path, owner, nil, 200, &p); err != nil {
+			return err
+		}
+		p.Draft.Editorial = "解説"
+		return w.request("PUT", path, owner, map[string]any{"version": p.Version, "draft": p.Draft}, 200, nil)
+	})
+	step(`^問題 "([^"]+)" の解説で提出 "([^"]+)" のコードを一般の読者が(読める|読めない)$`, func(problem, run, want string) error {
+		path := "/submissions/" + w.runs[run] + "/embed?editorial=" + w.problems[problem]
+		if want == "読めない" {
+			return w.request("GET", path, "", nil, 404, nil)
+		}
+		var item submissions.Embed
+		if err := w.request("GET", path, "", nil, 200, &item); err != nil {
+			return err
+		}
+		if item.Source != "code" || item.Verdict != "AC" {
+			return fmt.Errorf("unexpected submission: %+v", item)
+		}
+		return nil
+	})
+
 	step(`^"([^"]+)" が問題 "([^"]+)" を集計コード方式で公開する$`, func(owner, name string) error {
 		return editAndPublish(owner, name, func(d *problems.Draft) {
 			*d = scoredDraft()

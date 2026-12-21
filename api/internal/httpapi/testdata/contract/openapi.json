@@ -664,6 +664,36 @@
         ],
         "type": "object"
       },
+      "Embed": {
+        "additionalProperties": false,
+        "properties": {
+          "contestId": {
+            "type": "string"
+          },
+          "cpuTimeMs": {
+            "format": "double",
+            "type": "number"
+          },
+          "problemId": {
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "source",
+          "verdict"
+        ],
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "properties": {
@@ -5080,6 +5110,79 @@
           }
         },
         "summary": "提出IDから公開提出を取得",
+        "tags": [
+          "submissions"
+        ]
+      }
+    },
+    "/submissions/{submission}/embed": {
+      "get": {
+        "description": "公開提出のコードと判定を返します。公開中の公式解説に掲載した同じ問題のテスト提出は、解説の公開中だけ取得できます。テスト提出では提出詳細へのリンク用の問題IDとコンテストIDを返しません。",
+        "operationId": "get-submissions-submission-embed",
+        "parameters": [
+          {
+            "description": "公式解説を表示する問題のID。",
+            "in": "query",
+            "name": "editorial",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "submission",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Embed"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "パラメータが不正"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "存在しない、または公開されていない"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "データベースまたはストレージを利用できない"
+          }
+        },
+        "summary": "Markdown に埋め込む提出",
         "tags": [
           "submissions"
         ]

@@ -5,9 +5,15 @@ import { renderProblemMarkdown } from '~/utils/problem-markdown'
 // A live preview re-renders while its source is edited. It marks source lines for scroll sync and
 // keeps folds open across renders: by position while the count is unchanged (such as while a title
 // is edited), otherwise by title.
-const props = defineProps<{ source: string, live?: boolean }>()
+const props = defineProps<{ source: string, live?: boolean, editorial?: string }>()
 const html = computed(() => renderProblemMarkdown(props.source, { sourceLines: props.live }))
 const body = ref<HTMLElement>()
+const embeds = shallowRef<HTMLElement[]>([])
+function findEmbeds() {
+  embeds.value = [...body.value?.querySelectorAll<HTMLElement>('[data-submission]') ?? []]
+}
+onMounted(findEmbeds)
+watch(html, findEmbeds, { flush: 'post' })
 const siteOrigin = new URL(useRuntimeConfig().public.siteUrl).origin
 const linkDialog = ref<HTMLDialogElement>()
 const linkTitleId = useId()
@@ -70,6 +76,9 @@ async function copyCode(event: MouseEvent) {
 <template>
   <!-- Raw HTML is disabled by the parser. Only its escaped output and trusted KaTeX markup are inserted. -->
   <div ref="body" class="markdown-body" @click="copyCode($event); confirmExternalLink($event)" @auxclick="confirmExternalLink" v-html="html" />
+  <Teleport v-for="(target, index) in embeds" :key="index" :to="target">
+    <EmbeddedSubmission :key="target.dataset.submission + ':' + editorial" :id="target.dataset.submission!" :title="target.dataset.title!" :editorial="editorial" />
+  </Teleport>
   <span class="code-copy-status" role="status">{{ copyMessage }}</span>
   <Teleport to="body">
     <dialog v-dialog-dismiss ref="linkDialog" class="leave-dialog" :aria-labelledby="linkTitleId">

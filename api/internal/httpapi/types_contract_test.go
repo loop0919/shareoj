@@ -58,6 +58,7 @@ var responseTypes = map[string]any{
 	"profiles.Ranking":                profiles.Ranking{},
 	"profiles.Profile":                profiles.Profile{},
 	"submissions.CodeRun":             submissions.CodeRun{},
+	"submissions.Embed":               submissions.Embed{},
 	"submissions.Submission":          submissions.Submission{},
 	"tags.Tag":                        tags.Tag{},
 }

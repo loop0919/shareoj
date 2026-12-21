@@ -79,7 +79,7 @@ useSharePreview({ title: () => problem.value!.title, path: () => `/problems/${sh
     <ProblemSubmissionList v-else-if="submissionView" :key="String(route.query.view)" :problem-id="problem.id" :mine="route.query.view === 'my-submissions'" :scored="!!problem.scoring" />
     <article v-else class="problem-body" aria-label="問題詳細">
       <template v-if="showingEditorial">
-        <ProblemMarkdown v-if="problem.editorial" :source="problem.editorial" />
+        <ProblemMarkdown v-if="problem.editorial" :source="problem.editorial" :editorial="problem.id" />
         <p v-else-if="problem.editorialHidden" class="muted">解説は公開待ちです。</p>
         <p v-else class="muted">解説はまだありません。</p>
         <UserEditorials v-if="!problem.isPrivate && !problem.editorialHidden" :problem-id="problem.id" />

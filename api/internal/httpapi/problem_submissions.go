@@ -70,6 +70,20 @@ func listConditions(w http.ResponseWriter, r *http.Request) (submissions.ListCon
 	return c, true
 }
 
+func (p submissionHandler) submissionEmbed(w http.ResponseWriter, r *http.Request) {
+	id, editorial := r.PathValue("submission"), r.URL.Query().Get("editorial")
+	if !problemID.MatchString(id) || (editorial != "" && !problemID.MatchString(editorial)) {
+		authError(w, 404, "submission_not_found")
+		return
+	}
+	if p.Submissions == nil {
+		authError(w, 503, "judging_unavailable")
+		return
+	}
+	item, err := p.Submissions.Embed(r.Context(), id, editorial)
+	writeSubmissionResponse(w, item, err)
+}
+
 func (p submissionHandler) publicProblemSubmissions(w http.ResponseWriter, r *http.Request) {
 	p.problemSubmissions(w, r, "")
 }
@@ -106,6 +120,10 @@ func (p submissionHandler) problemSubmissions(w http.ResponseWriter, r *http.Req
 		}
 		result, err = p.Submissions.ProblemList(r.Context(), pid, "", owner, scope, false, offset, conditions)
 	}
+	writeSubmissionResponse(w, result, err)
+}
+
+func writeSubmissionResponse(w http.ResponseWriter, result any, err error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		authError(w, 404, "submission_not_found")
 		return

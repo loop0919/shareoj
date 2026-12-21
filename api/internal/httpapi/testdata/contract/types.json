@@ -2677,6 +2677,34 @@
       ],
       "type": "object"
     },
+    "submissions.Embed": {
+      "properties": {
+        "contestId": {
+          "type": "string"
+        },
+        "cpuTimeMs": {
+          "type": "number"
+        },
+        "problemId": {
+          "type": "string"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runtime",
+        "source",
+        "verdict"
+      ],
+      "type": "object"
+    },
     "submissions.GroupScore": {
       "properties": {
         "cases": {
@@ -3068,6 +3096,9 @@
     },
     "submissions.CodeRun": {
       "$ref": "#/components/submissions.CodeRun"
+    },
+    "submissions.Embed": {
+      "$ref": "#/components/submissions.Embed"
     },
     "submissions.Submission": {
       "$ref": "#/components/submissions.Submission"

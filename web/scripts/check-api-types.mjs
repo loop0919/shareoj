@@ -92,6 +92,7 @@ export const checked = [
   ['Venue', 'contests.Venue'],
   ['Clarification', 'contests.Clarification'],
   ['ClarificationList', 'contests.Clarification', 'items[]'],
+  ['SubmissionEmbed', 'submissions.Embed'],
   ['Submission', 'submissions.Submission'],
   ['CodeRun', 'submissions.CodeRun'],
 ]

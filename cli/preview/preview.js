@@ -38,7 +38,7 @@ function show(next, data) {
   // Keep the current scroll position and open folds while editing.
   if (next !== page || data[next] !== draft[page]) {
     const open = next === page ? [...body.querySelectorAll('details')].map(fold => fold.open) : []
-    body.innerHTML = renderProblemMarkdown(data[next] ?? '')
+    body.innerHTML = renderProblemMarkdown(data[next] ?? '', { offline: true })
     body.querySelectorAll('details').forEach((fold, i) => { fold.open = open[i] ?? false })
     if (!body.childElementCount) body.textContent = '本文はまだありません。'
   }

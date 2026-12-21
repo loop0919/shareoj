@@ -232,6 +232,9 @@ createServer(async (req, res) => {
       id: '55555555-5555-4555-8555-555555555555', version: 1, publishedVersion: 0, updatedAt: '2026-09-10T00:00:00Z',
       draft: { title: '非公開の練習問題', markdown: '保存済みの問題文', editorial: '非公開の解説', timeLimitMs: '2000', memoryLimitMb: '512', testCases: [{ input: 'secret-input', output: 'secret-output' }] },
     }))
+    if (path === '/my/submissions/44444444-4444-4444-8444-444444444444/public') return res.end(JSON.stringify({
+      ...submission, id: '44444444-4444-4444-8444-444444444444', problemId: '55555555-5555-4555-8555-555555555555', source: 'int draft;',
+    }))
     // An unpublished error-judge problem; its preview leaves the margin out.
     if (path === '/my/problems/b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1') return res.end(JSON.stringify({
       id: 'b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1', version: 1, publishedVersion: 0, updatedAt: '2026-09-10T00:00:00Z',
@@ -340,6 +343,16 @@ createServer(async (req, res) => {
   else if (path === `/problems/${featuredProblem.id}`) res.end(JSON.stringify(featuredProblem))
   else if (path === '/tags') res.end(JSON.stringify({ items: tags }))
   else if (path === '/problems') problemList(req, res, false)
+  else if (path === '/problems/dddddddd-dddd-4ddd-8ddd-dddddddddddd') res.end(JSON.stringify({
+    ...problem, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    editorial: `::submission ${submission.id} 別解\n::submission 0WCfTognyye34UJm92NqYz`,
+  }))
+  else if (path === `/submissions/${submission.id}/embed`) res.end(JSON.stringify({
+    source: submission.source, runtime: submission.runtime, verdict: 'AC', cpuTimeMs: 2, problemId: problem.id, contestId: '88888888-8888-4888-8888-888888888888',
+  }))
+  else if (path === `/submissions/${problem.id}/embed` && new URL(req.url, 'http://localhost').searchParams.get('editorial') === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd') {
+    res.end(JSON.stringify({ source: 'print("<script>")', runtime: 'python314', verdict: 'WA', cpuTimeMs: 30 }))
+  }
   else if (path === `/problems/${problem.id}`) res.end(JSON.stringify(problem))
   else if (path === `/problems/${partialProblem.id}`) res.end(JSON.stringify({ ...partialProblem, contest: { id: partialContest.id, title: partialContest.title } }))
   else if (path === `/problems/${runTwiceProblem.id}`) res.end(JSON.stringify(runTwiceProblem))

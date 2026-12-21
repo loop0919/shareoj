@@ -54,3 +54,28 @@ test('private viewing can refresh an expired session', async ({ context }) => {
   expect(response.status()).toBe(200)
   expect((await response.json()).isPrivate).toBe(true)
 })
+
+test('draft submissions preview only in the matching editorial', { tag: '@ADR-0060' }, async ({ page, context }) => {
+  const run = '44444444-4444-4444-8444-444444444444'
+  const url = `/api/submissions/${run}/embed`
+  expect((await context.request.get(`${url}?editorial=${id}`)).status()).toBe(404)
+  await context.addCookies([{ name: 'openoj_access', value: 'valid-access', url: base }])
+  expect((await context.request.get(url)).status()).toBe(404)
+  expect((await context.request.get(`${url}?editorial=${run}`)).status()).toBe(404)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(`/problems/new?problem=${id}`)
+  await expect(page.locator('#problem-title')).toHaveValue('非公開の練習問題')
+  await page.getByRole('button', { name: '解説', exact: true }).click()
+  const source = page.locator('#problem-source')
+  const line = `::submission ${shortId(run)}`
+  await source.fill(line)
+  const preview = page.locator('.preview-document [data-submission]')
+  await expect(preview.locator('summary')).toContainText('AC')
+  await preview.locator('summary').click()
+  await expect(preview.locator('code')).toHaveText('int draft;')
+  await source.fill(`${line} テスターの解答`)
+  await expect(preview.locator('summary')).toContainText('テスターの解答')
+  await expect(preview.locator('code')).toBeVisible()
+  await source.fill('解説のみ')
+  await expect(preview).toHaveCount(0)
+})
