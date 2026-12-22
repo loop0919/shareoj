@@ -109,6 +109,7 @@ func (s *Store) ClaimCodeRun(ctx context.Context) (CodeRunJob, error) {
 
 // FinishCodeRun completes only the current attempt, once. A stale or repeated result changes nothing.
 func (s *Store) FinishCodeRun(ctx context.Context, id, attempt string, result CodeRunResult) error {
+	result.CompileLog = diagnosticText(result.CompileLog)
 	raw, err := json.Marshal(result)
 	if err != nil {
 		return err

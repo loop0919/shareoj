@@ -793,6 +793,55 @@ func TestCodeRunResultsFinishTheCurrentAttemptOnly(t *testing.T) {
 	}
 }
 
+func TestResultLogsWithNULAreStoredWithoutRetry(t *testing.T) {
+	ctx := context.Background()
+	job, err := json.Marshal(submissions.Job{
+		RunTwice: &problems.Generator{Runtime: "python314", Source: "judge"},
+		Cases:    []submissions.Case{{Name: "01"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newDispatchFixture(t, "", job, queuedJob(nil))
+	f.b.paused = true
+	f.codeRun(codeRunA, time.Minute)
+	const log = "対話\x00ログ\\u0000"
+	const want = "対話?ログ\\u0000"
+	one, memory := 1.0, int64(1024)
+	wa := submissions.Result{
+		RunTwice: true, Verdict: "WA", Total: 1, CheckerLog: log,
+		Cases: []submissions.CaseResult{{Name: "01", Verdict: "WA", CPUTimeMS: &one, WallTimeMS: &one, MemoryBytes: &memory}},
+	}
+	message := func(id string, result any) events.SQSMessage {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"submissionId": id, "attemptId": id, "codeRun": id == codeRunA, "result": result})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return events.SQSMessage{MessageId: id, Body: string(body)}
+	}
+	event := events.SQSEvent{Records: []events.SQSMessage{
+		message(f.ids[0], wa),
+		message(f.ids[1], submissions.Result{Verdict: "CE", CompileLog: log}),
+		message(codeRunA, submissions.CodeRunResult{Verdict: "CE", CompileLog: log}),
+	}}
+	if got := f.b.results(ctx, event); len(got.BatchItemFailures) != 0 {
+		t.Fatal(got)
+	}
+	for _, tc := range []struct{ id, verdict, field string }{
+		{f.ids[0], "WA", "checkerLog"}, {f.ids[1], "CE", "compileLog"}, {codeRunA, "CE", "compileLog"},
+	} {
+		var verdict, diagnostic string
+		err := f.b.db.QueryRow(ctx, `SELECT result->>'verdict',result->>$2::text FROM (
+			SELECT result FROM submissions WHERE id=$1 AND status='DONE'
+			UNION ALL SELECT result FROM code_runs WHERE id=$1 AND status='DONE'
+		) AS finished`, tc.id, tc.field).Scan(&verdict, &diagnostic)
+		if err != nil || verdict != tc.verdict || diagnostic != want {
+			t.Errorf("%s: verdict=%q log=%q err=%v", tc.id, verdict, diagnostic, err)
+		}
+	}
+}
+
 func TestOldWorkerJEFinishesTheCodeRun(t *testing.T) {
 	ctx := context.Background()
 	f := newDispatchFixture(t, "")
