@@ -473,6 +473,31 @@ def deploy_bridge(config, directory, state, maintenance):
     return current
 
 
+def bridge_only(config, directory, state):
+    """Install a compatible bridge without changing workers, request lanes or admission."""
+    digest = hashlib.sha256(Path(config['bridge_package']).read_bytes()).hexdigest()
+    if state.setdefault('bridge_packageSHA256', digest) != digest:
+        raise ValueError('bridge package changed; start a new run')
+    if state.get('status') == 'passed':
+        return
+    before = contest_guard(config)
+    if before['dispatchPaused'] or before['requestQueueUrl'] != lanes(config)['active_url']:
+        raise ValueError('bridge dispatch is paused or on an unexpected lane')
+    mapping = aws(config['region'], 'lambda', 'get-event-source-mapping', '--uuid', config['result_mapping'])
+    if mapping['State'] != 'Enabled' or mapping['FunctionArn'].split(':')[-1] != config['bridge']:
+        raise ValueError('result delivery is disabled or points to a different bridge')
+    settings = {key: before[key] for key in ('requestQueueUrl', 'runtimeDigest', 'previousRuntimeDigest', 'dispatchPaused')}
+    if state.setdefault('bridgeSettings', settings) != settings:
+        raise ValueError('bridge settings changed since preflight')
+    checkpoint(directory, state, 'bridge-preflight', bridgeOnly=True)
+    deploy_bridge(config, directory, state, maintenance=False)
+    after = database_status(config)
+    for key, value in settings.items():
+        if after[key] != value:
+            raise ValueError('bridge setting changed: ' + key)
+    checkpoint(directory, state, 'complete', status='passed')
+
+
 def stop_command(run_id):
     """Stop and disable the worker and keep a copy of what an install replaces.
 
@@ -2243,7 +2268,7 @@ def main():
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         sys.exit(VERDICT_EXIT[result['verdict']])
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'finish', 'run', 'prune', 'rolling', 'rolling-revert', 'reimage-restore',
+    parser.add_argument('action', choices=['prepare', 'finish', 'run', 'bridge', 'prune', 'rolling', 'rolling-revert', 'reimage-restore',
                                            'reimage-redo'])
     parser.add_argument('--node', help='For reimage-redo: the instance whose new root volume is discarded')
     parser.add_argument('--config', type=Path, required=True)
@@ -2280,6 +2305,16 @@ def main():
         save(config_path, config)
         state_path = directory / 'state.json'
         state = json.loads(state_path.read_text()) if state_path.exists() else {}
+        if state and bool(state.get('bridgeOnly')) != (args.action == 'bridge'):
+            raise ValueError('use a separate run directory for a bridge-only update')
+        if args.action == 'bridge':
+            try:
+                bridge_only(config, directory, state)
+            except BaseException as error:
+                if state.get('status') != 'passed':
+                    save(state_path, dict(state, bridgeOnly=True, status='failed', error=str(error)))
+                raise
+            return
         if args.action == 'prune':
             cleanup_after_success(config, directory, state, strict=True)
             return
