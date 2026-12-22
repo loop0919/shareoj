@@ -4,10 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"judge/api/internal/testfiles"
 )
+
+// PostgreSQL jsonb cannot store NUL. Replace it only in diagnostics, using one
+// byte so even a full log keeps its original size and the end of the message.
+func diagnosticText(log string) string {
+	return strings.ReplaceAll(log, "\x00", "?")
+}
 
 func (s *Store) Finish(ctx context.Context, id string, result Result) error {
 	return s.FinishAttempt(ctx, id, "", result)
@@ -108,6 +115,8 @@ func (s *Store) FinishAttempt(ctx context.Context, id, attempt string, result Re
 		f.Key = ""
 		f.Version = ""
 	}
+	result.CheckerLog = diagnosticText(result.CheckerLog)
+	result.CompileLog = diagnosticText(result.CompileLog)
 	data, err := json.Marshal(result)
 	if err != nil {
 		return err

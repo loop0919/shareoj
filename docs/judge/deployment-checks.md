@@ -80,6 +80,20 @@ nohup python3 judge/rollout.py run --config judge/.build/rollout.json \
 同じ端末から同じAPIへ同時に2つの更新を実行することも拒否する。
 別端末との排他は行わないため、更新作業の運用者は1人に限定する。
 
+### bridgeのコードだけを更新する
+
+稼働中のワーカーの結果をそのまま読めて、ジョブの形式、DBスキーマ、環境変数を変えない修正には、`bridge`を使える。
+コンテストの保護時間帯は`rolling`と同じ条件で確認する。
+受付と送り出しを続けたまま、現在の配布物を退避してbridgeを更新し、コードのハッシュとDBへの接続、要求キューとランタイムの設定を確認する。
+ワーカーは更新しない。配布物を変えたら、新しい実行ディレクトリを使う。
+
+```sh
+make -C api package-judge
+export JUDGE_RELEASE_RUN="judge/.build/bridge-$(date -u +%Y%m%dT%H%M%SZ)"
+python3 judge/rollout.py bridge --config judge/.build/rollout.json --run-dir "$JUDGE_RELEASE_RUN"
+python3 judge/rollout.py verdict --run-dir "$JUDGE_RELEASE_RUN"
+```
+
 ### 受付停止と排出の判定
 
 bridgeを先に更新し、IAM認証付きのLambda呼び出し`{"operation":"deployment-status"}`でDBを確認する。

@@ -144,6 +144,40 @@ class RolloutTests(PublishedFixture, unittest.TestCase):
                         self.assertTrue(all(c.args[2] == {'JUDGE_ENABLED_RUNTIMES': 'python314,whitespace13'} for c in update.call_args_list))
                         sync.assert_called_once_with(config, directory, digest, config['publish_runtimes'], previous='old')
 
+    def test_bridge_only_checks_the_contest_and_leaves_the_lane_and_runtime_in_place(self):
+        live = dict(nextContestWindowAt=None, requestQueueUrl='a', runtimeDigest='current',
+                    previousRuntimeDigest='old', dispatchPaused=False, previousInFlight=0)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(rollout, 'database_status') as status, \
+                patch.object(rollout, 'lanes', return_value=dict(active_url='a')), patch.object(rollout, 'aws') as aws, \
+                patch.object(rollout, 'deploy_bridge') as deploy:
+            directory = Path(tmp)
+            package = directory / 'test.zip'
+            package.write_bytes(b'bridge')
+            config = dict(bridge_package=str(package), bridge='bridge', region='test', result_mapping='test')
+            state = {}
+            for blocked in (dict(nextContestWindowAt='2020-01-01T00:00:00Z'), dict(dispatchPaused=True), dict(requestQueueUrl='b')):
+                status.return_value = {**live, **blocked}
+                with self.assertRaises(ValueError):
+                    rollout.bridge_only(config, directory, state)
+            status.return_value = live
+            aws.return_value = dict(State='Disabled', FunctionArn='function:bridge')
+            with self.assertRaisesRegex(ValueError, 'result delivery'):
+                rollout.bridge_only(config, directory, state)
+            aws.return_value = dict(State='Enabled', FunctionArn='function:bridge')
+            deploy.assert_not_called()
+            status.side_effect = [live, dict(live, runtimeDigest='other'), live, live]
+            with self.assertRaisesRegex(ValueError, 'runtimeDigest'):
+                rollout.bridge_only(config, directory, state)
+            self.assertEqual(rollout.verdict(directory)['verdict'], 'unfinished')
+            deploy.reset_mock()
+            rollout.bridge_only(config, directory, state)
+            self.assertEqual(rollout.verdict(directory)['verdict'], 'passed')
+            rollout.bridge_only(config, directory, state)
+            package.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'package changed'):
+                rollout.bridge_only(config, directory, state)
+            deploy.assert_called_once_with(config, directory, state, maintenance=False)
+
     def test_legacy_bridge_null_is_not_an_empty_database(self):
         def invoke(region, *args):
             Path(args[-1]).write_text('null')
