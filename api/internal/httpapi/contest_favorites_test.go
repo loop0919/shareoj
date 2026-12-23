@@ -89,3 +89,47 @@ func TestContestFavoritesPostgres(t *testing.T) {
 		t.Fatalf("carol favorites after the end: %+v", got)
 	}
 }
+
+// @ADR-0061
+func TestFavoriteListPostgres(t *testing.T) {
+	f := newTeamTest(t, "alice", "bob")
+	const (
+		first  = "f3000000-0000-4000-8000-000000000001"
+		second = "f3000000-0000-4000-8000-000000000002"
+		cid    = "f3000000-0000-4000-8000-000000000003"
+	)
+	list := func(query string) offsetResponse[problems.FavoriteProblem] {
+		t.Helper()
+		var page offsetResponse[problems.FavoriteProblem]
+		f.decode(f.request("GET", "/my/favorites"+query, "bob", nil, 200), &page)
+		return page
+	}
+	f.request("GET", "/my/favorites", "", nil, 401)
+	f.problem(first)
+	f.problem(second)
+	f.create(cid, first, nil)
+	f.schedule(cid, "running")
+	f.request("PUT", "/my/favorites/"+first, "bob", map[string]bool{"favorited": true}, 200)
+	page := list("")
+	if len(page.Items) != 1 || page.Items[0].Contest == nil || page.Items[0].Contest.ID != cid || page.Items[0].Difficulty != nil {
+		t.Fatalf("running: %+v", page)
+	}
+	f.exec("UPDATE contests SET hidden_at=now() WHERE id=$1", cid)
+	if page = list(""); page.Items == nil || len(page.Items) != 0 {
+		t.Fatalf("hidden: %+v", page)
+	}
+	f.exec("UPDATE contests SET hidden_at=NULL WHERE id=$1", cid)
+	f.schedule(cid, "ended")
+	f.request("PUT", "/my/problems/"+second+"/publication", "alice", map[string]any{"version": 1, "publish": true}, 200)
+	f.request("PUT", "/my/favorites/"+second, "bob", map[string]bool{"favorited": true}, 200)
+	if page = list("?limit=1"); len(page.Items) != 1 || !page.HasMore || page.Items[0].ID != second {
+		t.Fatalf("first page: %+v", page)
+	}
+	if page = list("?limit=1&offset=1"); len(page.Items) != 1 || page.HasMore || page.Items[0].ID != first || page.Items[0].Contest != nil || page.Items[0].Difficulty == nil {
+		t.Fatalf("released: %+v", page)
+	}
+	f.request("PUT", "/my/problems/"+second+"/publication", "alice", map[string]any{"version": 2, "publish": false}, 200)
+	if page = list(""); len(page.Items) != 1 || page.Items[0].ID != first {
+		t.Fatalf("unpublished: %+v", page)
+	}
+}

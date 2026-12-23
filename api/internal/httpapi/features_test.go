@@ -310,6 +310,20 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		return w.request("PUT", path+"/publication", owner, map[string]any{"version": p.Version, "publish": true}, 200, nil)
 	}
 
+	step(`^"([^"]+)" が問題 "([^"]+)" をお気に入り(に追加する|から外す)$`, func(owner, name, action string) error {
+		return w.request("PUT", "/my/favorites/"+w.problems[name], owner, map[string]bool{"favorited": action == "に追加する"}, 200, nil)
+	})
+	step(`^"([^"]+)" のお気に入り(?:には問題 "([^"]+)" だけがある|は空である)$`, func(owner, name string) error {
+		var page offsetResponse[problems.FavoriteProblem]
+		if err := w.request("GET", "/my/favorites", owner, nil, 200, &page); err != nil {
+			return err
+		}
+		if name == "" && len(page.Items) == 0 || name != "" && len(page.Items) == 1 && page.Items[0].ID == w.problems[name] {
+			return nil
+		}
+		return fmt.Errorf("%s のお気に入り: %+v", owner, page)
+	})
+
 	step(`^"([^"]+)" が公開前の問題 "([^"]+)" に提出 "([^"]+)" を出している$`, func(ctx context.Context, owner, problem, name string) error {
 		run := newSubmissionID()
 		w.runs[name] = run

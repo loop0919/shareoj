@@ -46,6 +46,7 @@ GET /my/contests/{id}/submissions/{submission}	sign-in
 GET /my/contests/{id}/team	sign-in
 GET /my/contests/{id}/watch	sign-in
 GET /my/difficulty-votes/{id}	sign-in
+GET /my/favorites	sign-in
 GET /my/favorites/{id}	sign-in
 GET /my/featured	sign-in
 GET /my/featured/next	sign-in

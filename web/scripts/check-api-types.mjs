@@ -38,6 +38,7 @@ export const checked = [
   ['readinessSchema', 'problems.Readiness'],
   ['accountProblemSchema', 'problems.Problem'],
   ['accountListSchema', 'problems.Summary', 'items[]'],
+  ['favoriteListSchema', 'problems.FavoriteProblem', 'items[]'],
   ['contestScheduleSchema', 'contests.ScheduledContest', 'items[]'],
   ['featuredPageSchema', 'problems.FeaturedPage'],
   ['featuredPlanSchema', 'problems.FeaturedPlan'],

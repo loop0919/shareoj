@@ -69,3 +69,4 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0058](0058-profile-statistics.md) | Accepted（解答・作問の実績は0059で一部変更） | プロフィールに実績と項目ごとの順位を表示する |
 | [0059](0059-count-partial-ac.md) | Accepted | 部分点のACも正解者数に含める |
 | [0060](0060-embed-submissions.md) | Accepted | 公式解説に公開前のテスト提出を掲載できるようにする |
+| [0061](0061-list-favorite-problems.md) | Accepted | マイページに自分がお気に入りに追加した問題を表示する |

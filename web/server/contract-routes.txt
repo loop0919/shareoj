@@ -37,6 +37,7 @@
 /api/my/contests/:id/watch	GET	api/my/contests/[id]/watch.get.ts
 /api/my/contests/drafts	GET	api/my/contests/drafts.get.ts
 /api/my/difficulty-votes/:id	*	api/my/difficulty-votes/[id].ts
+/api/my/favorites	GET	api/my/favorites/index.get.ts
 /api/my/favorites/:id	*	api/my/favorites/[id].ts
 /api/my/featured	GET	api/my/featured.get.ts
 /api/my/featured/next	GET	api/my/featured/next.get.ts
