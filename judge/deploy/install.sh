@@ -19,7 +19,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   build-essential pkg-config libcap-dev libseccomp-dev libsystemd-dev python3 python3-boto3 \
   libssl3t64 libffi8 libbz2-1.0 liblzma5 libsqlite3-0 libreadline8t64 libzstd1 libncursesw6 libxml2 libedit2 zlib1g-dev libicu74
 # UID/GID belongs exclusively to the sandbox, never to an operator/service.
-for sandbox_id in 60000 60001; do
+for sandbox_id in 60000 60001 60002; do
 if getent passwd "$sandbox_id" >/dev/null || getent group "$sandbox_id" >/dev/null; then
   echo 'Sandbox UID/GID must remain unassigned' >&2
   exit 1
@@ -33,8 +33,8 @@ install -m 0755 "$build_dir/isolate" /usr/local/bin/isolate
 install -d -m 700 /opt/judge /opt/judge/assets /root/.aws
 install -d -m 755 /opt/judge/sandbox-etc /var/local/lib/isolate
 # Only a minimal synthetic /etc is visible to submissions.
-printf 'root:x:0:0:root:/:/usr/sbin/nologin\nisolate:x:60000:60000::/box:/usr/sbin/nologin\nisolate1:x:60001:60001::/box:/usr/sbin/nologin\n' > /opt/judge/sandbox-etc/passwd
-printf 'root:x:0:\nisolate:x:60000:\nisolate1:x:60001:\n' > /opt/judge/sandbox-etc/group
+printf 'root:x:0:0:root:/:/usr/sbin/nologin\nisolate:x:60000:60000::/box:/usr/sbin/nologin\nisolate1:x:60001:60001::/box:/usr/sbin/nologin\nisolate2:x:60002:60002::/box:/usr/sbin/nologin\n' > /opt/judge/sandbox-etc/passwd
+printf 'root:x:0:\nisolate:x:60000:\nisolate1:x:60001:\nisolate2:x:60002:\n' > /opt/judge/sandbox-etc/group
 chmod 644 /opt/judge/sandbox-etc/*
 install -m 0644 host.py tolerance.py sandbox.py interactive.py interactive_smoke.py testlib_smoke.py worker.py telemetry.py pool.py smoke.py fingerprint.py runtimes.py language-smoke.json /opt/judge/
 bash ./install-runtime.sh "$(cat runtime-archive.sha256)" "$(cat runtime-tree-bytes)" "${JUDGE_RUNTIME_URL:-}"
@@ -47,7 +47,7 @@ lock_root = /run/isolate/locks
 cg_root = auto:/run/judge/cgroup
 first_uid = 60000
 first_gid = 60000
-num_boxes = 2
+num_boxes = 3
 restricted_init = 1
 CONFIG
 /usr/local/bin/isolate --check-config
