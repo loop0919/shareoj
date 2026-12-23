@@ -1,5 +1,17 @@
 [
   {
+    "id": "GHSA-42h4-gpjh-8xhf",
+    "package": "domutils",
+    "until": "2027-01-10",
+    "reason": "Nuxtのビルド時にSVGOがcss-select経由で使う。本番のLambdaバンドルに含まれず、利用者の入力を処理しない。css-select 6の依存範囲は3.x。"
+  },
+  {
+    "id": "GHSA-67qx-9g9r-35qr",
+    "package": "domutils",
+    "until": "2027-01-10",
+    "reason": "Nuxtのビルド時にSVGOがcss-select経由で使う。本番のLambdaバンドルに含まれず、フィードの読み取り機能も使わない。css-select 6の依存範囲は3.x。"
+  },
+  {
     "id": "GHSA-v5rq-49vh-5v5c",
     "package": "@simple-git/argv-parser",
     "until": "2027-01-10",

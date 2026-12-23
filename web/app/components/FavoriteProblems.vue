@@ -23,12 +23,7 @@ onMounted(load)
 
 <template>
   <section class="draft-library" aria-labelledby="favorites-heading">
-    <header class="draft-library-heading">
-      <div>
-        <h2 id="favorites-heading">お気に入りの問題</h2>
-        <p class="muted">この一覧は自分だけが見られます。</p>
-      </div>
-    </header>
+    <h2 id="favorites-heading">お気に入りの問題</h2>
     <div v-if="items.length" class="content-table-scroll">
       <table class="content-table content-table--cards" aria-labelledby="favorites-heading">
         <thead><tr><th scope="col">タイトル</th><th scope="col">作問者</th><th scope="col">難易度</th><th scope="col">正解状況</th></tr></thead>
@@ -61,7 +56,7 @@ onMounted(load)
 </template>
 
 <style scoped>
-#favorites-heading { margin: 0 0 8px; }
+#favorites-heading { margin: 0 0 32px; }
 .content-table tr.solved { background: var(--color-accent-soft); }
 @media (max-width: 39.999rem) { .content-table td.unavailable { display: none; } }
 small { display: block; font-weight: 400; }
