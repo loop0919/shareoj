@@ -40,6 +40,7 @@ class CommunicationTests(unittest.TestCase):
             result = interactive.relay(processes, observe, wall, log.append, 'communication', second=channel)
             return result, ''.join(log)
 
+    # @ADR-0062
     def test_two_way_binary_and_independent_eof(self):
         participant = """import sys
 role = input()

@@ -36,6 +36,7 @@ type PublicProblem struct {
 	FavoriteCount          int64      `json:"favoriteCount"`
 	HasSamples             bool       `json:"hasSamples"`
 	Interactive            bool       `json:"interactive,omitempty"`
+	Communication          bool       `json:"communication,omitempty"`
 	RunTwice               bool       `json:"runTwice,omitempty"`
 	SpecialJudge           bool       `json:"specialJudge,omitempty"`
 	IgnoreCase             bool       `json:"ignoreCase,omitempty"`
@@ -221,6 +222,7 @@ func (p *PublicProblem) SetStatement(d Draft) {
 	p.MemoryLimitMB = d.MemoryLimitMB
 	p.SpecialJudge = d.Checker != nil
 	p.Interactive = d.Interactor != nil
+	p.Communication = d.communication()
 	p.RunTwice = d.RunTwice != nil
 	p.IgnoreCase = d.IgnoreCase
 	p.ErrorJudge = nil

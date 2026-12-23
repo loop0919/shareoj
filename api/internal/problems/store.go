@@ -32,8 +32,8 @@ type Generator struct {
 	Protocol string `json:"protocol,omitempty"`
 }
 
-func (g Generator) ValidJudgeProtocol() bool {
-	return g.Protocol == "" || g.Protocol == "legacy" ||
+func (g Generator) validJudgeProtocol(interactor bool) bool {
+	return g.Protocol == "" || g.Protocol == "legacy" || (interactor && g.Protocol == "communication") ||
 		(g.Protocol == "testlib" && (g.Runtime == "cpp23-gcc" || g.Runtime == "cpp23-clang"))
 }
 

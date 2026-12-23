@@ -126,6 +126,7 @@ samples = ["sample1"]
 ```
 
 スペシャルジャッジは `[checker]`、インタラクティブは `[interactor]`、2ステップ形式の2ステップ用ジャッジは `[run_twice]` に `source` と `runtime` を書きます。
+コミュニケーション形式では `[interactor]` に `protocol = "communication"` を指定し、テーブルの前に `memory_limit_mb = 256` のように1〜256の値を書きます。
 testlib形式の判定コードでは、`protocol = "testlib"` も指定します。
 判定コードの書き方は[判定方法の設定](/docs/checkers)を見てください。
 

@@ -70,3 +70,4 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0059](0059-count-partial-ac.md) | Accepted | 部分点のACも正解者数に含める |
 | [0060](0060-embed-submissions.md) | Accepted | 公式解説に公開前のテスト提出を掲載できるようにする |
 | [0061](0061-list-favorite-problems.md) | Accepted | マイページに自分がお気に入りに追加した問題を表示する |
+| [0062](0062-communication-judge.md) | Accepted | 提出を2つ同時に起動するコミュニケーション形式を加える |

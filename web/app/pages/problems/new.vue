@@ -72,9 +72,13 @@ const activeMarkdown = computed({
 })
 // Typed limits take any multiple of 5 ms; the buttons move through 5 ms and the multiples of 100 ms.
 const timeLimitOptions = [5, ...Array.from({ length: 50 }, (_, index) => (index + 1) * 100)]
+const maxMemory = computed(() => draft.interactor?.protocol === 'communication' ? 256 : 512)
+watch(maxMemory, limit => {
+  if (Number(draft.memoryLimitMb) > limit) draft.memoryLimitMb = String(limit)
+})
 const memoryLimitPresets = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
 // Keep in-range memory limits from older drafts selectable.
-const memoryLimitOptions = computed(() => [...new Set([...memoryLimitPresets, Number(draft.memoryLimitMb)])].filter(value => value >= 1 && value <= 512).sort((a, b) => a - b))
+const memoryLimitOptions = computed(() => [...new Set([...memoryLimitPresets, Number(draft.memoryLimitMb)])].filter(value => value >= 1 && value <= maxMemory.value).sort((a, b) => a - b))
 // Below these, some languages exceed the limit just by starting.
 const lowLimits = computed(() => Number(draft.timeLimitMs) < 100 || Number(draft.memoryLimitMb) < 64)
 // Typing 256 passes through 25, so the warning waits until a limit is entered.
@@ -190,7 +194,7 @@ const inputSnippet = '\n```input\n$N$\n$A_1 \\quad A_2 \\quad \\cdots \\quad A_N
         </div>
         <div>
           <div class="field-heading"><span class="limit-field-label" id="memory-limit-label">メモリ制限 <span>MiB</span></span></div>
-          <LimitStepper id="memory-limit" v-model="draft.memoryLimitMb" :options="memoryLimitOptions" :default-value="512" label="メモリ制限" labelledby="memory-limit-label" :disabled="!ready || publishing" @typing="limitTyping.memory = $event" />
+          <LimitStepper id="memory-limit" v-model="draft.memoryLimitMb" :options="memoryLimitOptions" :default-value="maxMemory" label="メモリ制限" labelledby="memory-limit-label" :disabled="!ready || publishing" @typing="limitTyping.memory = $event" />
         </div>
         <p v-if="lowLimits && !limitTyping.time && !limitTyping.memory" id="limit-warning" class="limit-warning" role="status">100 ms未満または64 MiB未満では、起動だけで制限を超える言語があります。提出の出力もメモリ制限に数えます。</p>
       </div>

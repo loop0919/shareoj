@@ -410,6 +410,20 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		return nil
 	})
 
+	step(`^"([^"]+)" が問題 "([^"]+)" をコミュニケーション形式で公開する$`, func(owner, name string) error {
+		return editAndPublish(owner, name, func(d *problems.Draft) {
+			d.Interactor = &problems.Generator{Runtime: "python314", Protocol: "communication", Source: "# private mediator"}
+		})
+	})
+	step(`^問題 "([^"]+)" の公開情報にコミュニケーション形式と各256 MiBの制限があり判定コードは含まれない$`, func(name string) error {
+		status, body := w.serve("GET", "/problems/"+w.problems[name], "", nil)
+		var p problems.PublicProblem
+		if status != 200 || json.Unmarshal([]byte(body), &p) != nil || !p.Communication || !p.Interactive || p.MemoryLimitMB != "256" || strings.Contains(body, "private mediator") {
+			return fmt.Errorf("communication problem: %d %s", status, body)
+		}
+		return nil
+	})
+
 	step(`^"([^"]+)" が問題 "([^"]+)" を(通常判定|誤差ジャッジ)で英字の大小を(区別する|区別しない)設定にして公開する$`, func(owner, name, mode, setting string) error {
 		return editAndPublish(owner, name, func(d *problems.Draft) {
 			d.IgnoreCase = setting == "区別しない"

@@ -177,9 +177,14 @@
   },
   "dependencies": {
     "scoring": ["tests"],
-    "checker": { "properties": { "ignore_case": { "const": false }, "interactor": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
-    "interactor": { "properties": { "ignore_case": { "const": false }, "checker": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
-    "run_twice": { "properties": { "ignore_case": { "const": false }, "checker": false, "interactor": false, "error_judge": false }, "additionalProperties": true },
+    "checker": { "properties": { "checker": { "properties": { "protocol": { "not": { "const": "communication" } } }, "additionalProperties": true }, "ignore_case": { "const": false }, "interactor": false, "run_twice": false, "error_judge": false }, "additionalProperties": true },
+    "interactor": {
+      "properties": { "ignore_case": { "const": false }, "checker": false, "run_twice": false, "error_judge": false },
+      "additionalProperties": true,
+      "if": { "properties": { "interactor": { "required": ["protocol"], "properties": { "protocol": { "const": "communication" } }, "additionalProperties": true } }, "additionalProperties": true },
+      "then": { "required": ["memory_limit_mb"], "properties": { "memory_limit_mb": { "maximum": 256 } }, "additionalProperties": true }
+    },
+    "run_twice": { "properties": { "run_twice": { "properties": { "protocol": { "not": { "const": "communication" } } }, "additionalProperties": true }, "ignore_case": { "const": false }, "checker": false, "interactor": false, "error_judge": false }, "additionalProperties": true },
     "error_judge": { "properties": { "checker": false, "interactor": false, "run_twice": false }, "additionalProperties": true }
   },
   "if": {
@@ -261,10 +266,10 @@
         "source": { "$ref": "#/definitions/source" },
         "runtime": { "$ref": "#/definitions/runtime" },
         "protocol": {
-          "description": "判定コードの形式。legacy は現行形式で、省略したときと同じ。testlib は testlib.h を使う形式で、cpp23-gcc と cpp23-clang だけが対応する。",
+          "description": "判定コードの形式。communication は [interactor] 専用で、memory_limit_mb は各プロセス256以下。legacy は現行形式で、省略したときと同じ。testlib は testlib.h を使う形式で、cpp23-gcc と cpp23-clang だけが対応する。",
           "type": "string",
-          "pattern": "^(legacy|testlib)?$",
-          "anyOf": [{ "enum": ["legacy", "testlib"] }, true]
+          "pattern": "^(legacy|testlib|communication)?$",
+          "anyOf": [{ "enum": ["legacy", "testlib", "communication"] }, true]
         }
       },
       "if": { "required": ["protocol"], "properties": { "protocol": { "const": "testlib" } }, "additionalProperties": true },

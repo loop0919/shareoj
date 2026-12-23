@@ -46,6 +46,7 @@ class InteractiveTests(unittest.TestCase):
                 self.assertIn(f'--cg-mem={memory * 1024}', commands[0])
                 self.assertIn('--cg-mem=524288', commands[1])
 
+    # @ADR-0062
     def test_communication_boxes_and_larger_submission_peak(self):
         from test_checker import job
         request = job()

@@ -47,6 +47,23 @@ def login(args, pool, user):
                    {'username': user['username'], 'password': password})['access_token']
 
 
+COMMUNICATION_JUDGE = """import os, sys
+x, y = map(int, open(sys.argv[1]).read().split())
+with os.fdopen(3) as reader, os.fdopen(4, 'w') as writer:
+    print('A', x, flush=True)
+    print('B', y, file=writer, flush=True)
+    print(int(input()), file=writer, flush=True)
+    assert int(reader.readline()) == x + y
+"""
+
+COMMUNICATION_SOURCE = """role, value = input().split()
+if role == 'A':
+    print(value, flush=True)
+else:
+    print(int(value) + int(input()), flush=True)
+"""
+
+
 def create_test_user(args, pool, cleanup_path, users, tokens, kind, title, cases):
     """Create a throwaway user with a profile and one private problem, and add it to users and its token to tokens.
 
@@ -65,6 +82,9 @@ def create_test_user(args, pool, cleanup_path, users, tokens, kind, title, cases
     user['problem'] = str(uuid.uuid4())
     save(cleanup_path, dict(pool=pool, api=args.api_url, users=users))
     draft = dict(title=title, markdown='非公開の一時テスト', timeLimitMs='1000', memoryLimitMb='315', testCases=cases)
+    if kind == 'comm':
+        draft.update(memoryLimitMb='256', interactor=dict(runtime=args.runtime, protocol='communication',
+                                                        source=COMMUNICATION_JUDGE))
     request(args.api_url, 'PUT', '/my/problems/' + user['problem'], dict(version=0, draft=draft), token)
 
 
@@ -92,7 +112,8 @@ def cleanup(args, pool, users, path):
 
 
 def assert_result(result, expected):
-    if result['verdict'] != 'TLE' or result['total'] != 4 or result['passed'] != expected.count('AC') or \
+    verdict = next((v for v in expected if v != 'AC'), 'AC')
+    if result['verdict'] != verdict or result['total'] != len(expected) or result['passed'] != expected.count('AC') or \
             [case['verdict'] for case in result['cases']] != expected:
         raise ValueError('unexpected judge result: ' + json.dumps(result))
     for case in result['cases']:
@@ -294,12 +315,15 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--instance', action='append', default=[], help='Specify every running host to require concurrent judging')
     parser.add_argument('--cleanup', action='store_true')
+    parser.add_argument('--communication', action='store_true', help='After API publication, verify communication AC and WA')
     parser.add_argument('--watch', action='store_true', help='Keep submitting and record the wait before judging starts')
     parser.add_argument('--stop-file', type=Path, help='--watch ends once this file exists')
     parser.add_argument('--switch-at-file', type=Path, help='--watch reads the epoch seconds of the lane switch from here')
     parser.add_argument('--interval', type=float, default=WATCH_CADENCE, help='--watch submits every this many seconds')
     args = parser.parse_args()
     args.api_url = args.api_url.rstrip('/')
+    if args.communication and (args.watch or args.instance):
+        parser.error('--communication runs separately from --watch and parallel checks')
     if args.watch and not (args.stop_file and args.switch_at_file):
         parser.error('--watch needs --stop-file and --switch-at-file')
     if not args.api_url.startswith('https://'):
@@ -326,19 +350,29 @@ def main():
     users, results, tokens = [], [], []
     save(args.report, dict(status='running', results=[]))
     try:
-        for _ in range(2):
-            create_test_user(args, pool, cleanup_path, users, tokens, 'smoke', 'ジャッジ配布検証',
-                             [dict(name='case' + str(n), input=str(n), output='0', isSample=True) for n in range(1, 5)])
+        if args.communication:
+            create_test_user(args, pool, cleanup_path, users, tokens, 'comm', '通信の確認',
+                             [dict(name='sum', input='3 5', output='', isSample=True)])
+        else:
+            for _ in range(2):
+                create_test_user(args, pool, cleanup_path, users, tokens, 'smoke', 'ジャッジ配布検証',
+                                 [dict(name='case' + str(n), input=str(n), output='0', isSample=True) for n in range(1, 5)])
         for batch in range(2):
             pending = []
-            for i, (user, token) in enumerate(zip(users, tokens)):
-                sample = batch == 1 and i == 1
-                condition = 'n in (1, 3)' if batch == 0 or sample else 'n == 1'
-                source = 'n=int(input())\nif ' + condition + ':\n while True: pass\nprint(0)\n'
+            if args.communication:
+                source = COMMUNICATION_SOURCE if batch == 0 else COMMUNICATION_SOURCE.replace('+ int(input())', '- int(input())')
                 item = request(args.api_url, 'POST', '/my/submissions',
-                               dict(problemId=user['problem'], runtime=args.runtime, source=source, easyTest=sample), token)
-                expected = ['TLE', 'AC', 'TLE', 'SKIPPED'] if batch == 0 else ['TLE', 'AC', 'TLE', 'AC'] if sample else ['TLE', 'AC', 'AC', 'AC']
-                pending.append((item['id'], token, expected))
+                               dict(problemId=users[0]['problem'], runtime=args.runtime, source=source, easyTest=False), tokens[0])
+                pending.append((item['id'], tokens[0], ['AC' if batch == 0 else 'WA']))
+            else:
+                for i, (user, token) in enumerate(zip(users, tokens)):
+                    sample = batch == 1 and i == 1
+                    condition = 'n in (1, 3)' if batch == 0 or sample else 'n == 1'
+                    source = 'n=int(input())\nif ' + condition + ':\n while True: pass\nprint(0)\n'
+                    item = request(args.api_url, 'POST', '/my/submissions',
+                                   dict(problemId=user['problem'], runtime=args.runtime, source=source, easyTest=sample), token)
+                    expected = ['TLE', 'AC', 'TLE', 'SKIPPED'] if batch == 0 else ['TLE', 'AC', 'TLE', 'AC'] if sample else ['TLE', 'AC', 'AC', 'AC']
+                    pending.append((item['id'], token, expected))
             deadline = time.monotonic() + 480
             while pending:
                 for submission, token, expected in pending[:]:
@@ -362,7 +396,7 @@ def main():
             save(args.report, dict(status='failed', results=results, cleanup='incomplete'))
             raise
     save(args.report, dict(status='passed', results=results, workers=evidence, cleanup='complete'))
-    print('API smoke: 4 passed; temporary problems and users removed; report:', args.report)
+    print(f'API smoke: {len(results)} passed; temporary problems and users removed; report:', args.report)
 
 
 if __name__ == '__main__':

@@ -58,6 +58,10 @@ func JudgeCodeRuntime(runtime string) bool {
 	return strings.TrimSuffix(strings.TrimSuffix(runtime, "-isolate"), "-local") != "text"
 }
 
+func (d Draft) communication() bool {
+	return d.Interactor != nil && d.Interactor.Protocol == "communication"
+}
+
 func ValidDraft(d Draft, knownRuntimes []string) bool {
 	if d.Difficulty != nil && (*d.Difficulty < 1 || *d.Difficulty > 10) {
 		return false
@@ -88,7 +92,7 @@ func ValidDraft(d Draft, knownRuntimes []string) bool {
 			continue
 		}
 
-		if !slices.Contains(knownRuntimes, code.Runtime) || !JudgeCodeRuntime(code.Runtime) || !code.ValidJudgeProtocol() || len(code.Source) > 65536 || !utf8.ValidString(code.Source) || strings.ContainsRune(code.Source, 0) {
+		if !slices.Contains(knownRuntimes, code.Runtime) || !JudgeCodeRuntime(code.Runtime) || !code.validJudgeProtocol(code == d.Interactor) || len(code.Source) > 65536 || !utf8.ValidString(code.Source) || strings.ContainsRune(code.Source, 0) {
 			return false
 		}
 	}
@@ -139,7 +143,7 @@ func ValidDraft(d Draft, knownRuntimes []string) bool {
 	memory, e2 := strconv.Atoi(d.MemoryLimitMB)
 	return utf8.RuneCountInString(d.Title) <= 120 && utf8.RuneCountInString(d.Markdown) <= 100000 && utf8.RuneCountInString(d.Editorial) <= 100000 &&
 		!strings.ContainsRune(d.Title+d.Markdown+d.Editorial, '\x00') && len(d.TimeLimitMS) <= 10 && len(d.MemoryLimitMB) <= 10 &&
-		e2 == nil && memory >= 1 && memory <= 512
+		e2 == nil && memory >= 1 && memory <= 512 && (!d.communication() || memory <= 256)
 }
 
 // MaxFullScore bounds a problem's full score like a contest's points, and MaxScoringGroups the number of its groups.

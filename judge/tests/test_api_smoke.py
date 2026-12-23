@@ -109,3 +109,47 @@ class APISmokeTests(unittest.TestCase):
             return {'StandardOutputContent': '\n'.join(json.dumps(e) for e in events)}
         with patch.object(smoke, 'aws', side_effect=fake_aws), patch.object(smoke.time, 'sleep'):
             self.assertEqual(smoke.parallel_check(args, args.instance)['mi-c'], [])
+
+    def test_communication_waits_for_both_verdicts_and_cleans_up(self):
+        submissions, deleted = [], []
+
+        def request(base, method, path, data=None, token=''):
+            if path == '/runtimes':
+                return dict(maintenance=False, items=[dict(id='python314')])
+            if path == '/auth/login':
+                return dict(access_token='test-token')
+            if method == 'PUT' and path.startswith('/my/problems/'):
+                draft = data['draft']
+                self.assertEqual(draft['memoryLimitMb'], '256')
+                self.assertEqual(draft['interactor']['protocol'], 'communication')
+            if path == '/my/submissions':
+                submissions.append(data['source'])
+                return dict(id=str(len(submissions)))
+            if path.startswith('/my/submissions/'):
+                verdict = 'AC' if path.endswith('/1') else 'WA'
+                return dict(status='DONE', result=dict(verdict=verdict, passed=int(verdict == 'AC'),
+                                                       total=1, cases=[dict(verdict=verdict)]))
+            if method == 'DELETE':
+                deleted.append(path)
+            return dict(version=1)
+
+        with tempfile.TemporaryDirectory() as name:
+            report = Path(name, 'report.json')
+            argv = ['smoke-api.py', '--function', 'test-api', '--api-url', 'https://test.invalid',
+                    '--communication', '--report', str(report)]
+            with patch.object(sys, 'argv', argv), patch.object(smoke, 'request', side_effect=request), \
+                    patch.object(smoke, 'aws', return_value={'Environment': {'Variables': {'COGNITO_USER_POOL_ID': 'pool'}}}), \
+                    patch.object(smoke, 'cognito'):
+                smoke.main()
+            saved = json.loads(report.read_text())
+            self.assertEqual([r['cases'] for r in saved['results']], [['AC'], ['WA']])
+            self.assertEqual(saved['cleanup'], 'complete')
+            self.assertEqual(len(deleted), 1)
+            self.assertNotEqual(submissions[0], submissions[1])
+
+    def test_communication_accepts_one_answer_and_rejects_another(self):
+        smoke.assert_result(dict(verdict='AC', passed=1, total=1, cases=[dict(verdict='AC')]), ['AC'])
+        wrong = dict(verdict='WA', passed=0, total=1, cases=[dict(verdict='WA')])
+        smoke.assert_result(wrong, ['WA'])
+        with self.assertRaises(ValueError):
+            smoke.assert_result(wrong, ['AC'])

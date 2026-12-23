@@ -313,6 +313,9 @@
           "canReadEditorial": {
             "type": "boolean"
           },
+          "communication": {
+            "type": "boolean"
+          },
           "contest": {
             "$ref": "#/components/schemas/ProblemContest"
           },
@@ -1527,6 +1530,9 @@
         "properties": {
           "author": {
             "type": "string"
+          },
+          "communication": {
+            "type": "boolean"
           },
           "contest": {
             "$ref": "#/components/schemas/ProblemContest"
