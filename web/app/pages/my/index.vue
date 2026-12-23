@@ -7,7 +7,7 @@ const router = useRouter()
 const folderView = computed(() => !!profile.value?.folderView)
 const contentTabs = [['problems', '自分の問題'], ['testing', 'テスト中の問題'], ['posts', '記事']] as const
 const libraryTabs = [['library', '問題と記事']] as const
-const commonTabs = [['contests', 'コンテスト'], ['statistics', '実績'], ['events', '通知']] as const
+const commonTabs = [['contests', 'コンテスト'], ['statistics', '実績'], ['favorites', 'お気に入り'], ['events', '通知']] as const
 const tabs = computed(() => [...(folderView.value ? libraryTabs : contentTabs), ...commonTabs])
 const activeContent = computed({
   get: () => {
@@ -72,11 +72,13 @@ async function switchFolderView(enabled: boolean) {
     <ContentLibrary v-else-if="activeContent === 'library'" />
     <ContestList v-if="activeContent === 'contests'" v-model:status="statusFilter" mine />
     <ProfileStatistics v-if="activeContent === 'statistics'" :key="profile.handle" :handle="profile.handle" own />
+    <FavoriteProblems v-if="activeContent === 'favorites'" :key="profile.handle" />
     <EventHistory v-if="activeContent === 'events'" />
   </section>
 </template>
 <style scoped src="../../assets/css/profile.css"></style>
 <style scoped>
+@media (max-width: 600px) { .profile-identity { flex-basis: 10rem; } }
 /* The beta's switch sits above the tabs, with a line on what it does and where to send feedback. */
 .folder-view-switch { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; margin-top: 24px; }
 .folder-view-switch p { margin: 0; }

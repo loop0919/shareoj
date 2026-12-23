@@ -44,6 +44,7 @@ var responseTypes = map[string]any{
 	"posts.Editorial":                 posts.Editorial{},
 	"posts.Post":                      posts.Post{},
 	"problems.Draft":                  problems.Draft{},
+	"problems.FavoriteProblem":        problems.FavoriteProblem{},
 	"problems.FeaturedApplication":    problems.FeaturedApplication{},
 	"problems.FeaturedPage":           problems.FeaturedPage{},
 	"problems.FeaturedPlan":           problems.FeaturedPlan{},

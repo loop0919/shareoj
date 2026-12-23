@@ -1322,6 +1322,58 @@
       ],
       "type": "object"
     },
+    "problems.FavoriteContest": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "position"
+      ],
+      "type": "object"
+    },
+    "problems.FavoriteProblem": {
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "contest": {
+          "$ref": "#/components/problems.FavoriteContest"
+        },
+        "difficulty": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "solved": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "author",
+        "difficulty",
+        "solved"
+      ],
+      "type": "object"
+    },
     "problems.FeaturedApplication": {
       "properties": {
         "enteredAt": {
@@ -3058,6 +3110,9 @@
     },
     "problems.Draft": {
       "$ref": "#/components/problems.Draft"
+    },
+    "problems.FavoriteProblem": {
+      "$ref": "#/components/problems.FavoriteProblem"
     },
     "problems.FeaturedApplication": {
       "$ref": "#/components/problems.FeaturedApplication"

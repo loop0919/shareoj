@@ -248,6 +248,7 @@ func registerRoutes(mux routeMux, d handlerDependencies) {
 	private("GET /my/difficulty-votes/{id}", problems.difficultyVote, true)
 	private("PUT /my/difficulty-votes/{id}", problems.difficultyVote, true)
 	private("DELETE /my/difficulty-votes/{id}", problems.difficultyVote, true)
+	private("GET /my/favorites", problems.favorites, true)
 	private("GET /my/favorites/{id}", problems.favorite, true)
 	private("PUT /my/favorites/{id}", problems.favorite, true)
 	private("GET /my/folders", folders.list, false)
