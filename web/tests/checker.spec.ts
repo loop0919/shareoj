@@ -523,7 +523,7 @@ test('問題ページに誤差ジャッジの条件を表示する', { tag: '@AD
   expect(preview.errorJudge).toEqual({ mode: 'relative', epsilon: '1e-9' })
 })
 
-test('コミュニケーション形式は各256 MiBまでで、保存後も通信方法を保つ', { tag: '@ADR-0062' }, async ({ page }) => {
+test('双方向コミュニケーションは各256 MiBまでで、保存後も通信方法を保つ', { tag: '@ADR-0062' }, async ({ page }) => {
   await page.route('**/api/runtimes', route => route.fulfill({ json: { items: runtimes } }))
   await Promise.all([page.waitForResponse('**/api/runtimes'), page.goto('/problems/new?fresh=1')])
   await page.getByLabel('問題のタイトル').fill('情報交換')
@@ -531,8 +531,8 @@ test('コミュニケーション形式は各256 MiBまでで、保存後も通�
   const method = page.getByRole('combobox', { name: '判定方法', exact: true })
   await method.selectOption('communication')
   await expect(page.getByLabel('判定コードの形式')).toHaveCount(0)
-  await page.getByLabel('コミュニケーション用ジャッジの言語').selectOption('python314')
-  await page.getByLabel('コミュニケーション用ジャッジ', { exact: true }).fill('print(1)')
+  await page.getByLabel('双方向コミュニケーション用ジャッジの言語').selectOption('python314')
+  await page.getByLabel('双方向コミュニケーション用ジャッジ', { exact: true }).fill('print(1)')
   const saved = page.waitForResponse(response => response.url().includes('/api/my/problems/') && response.request().method() === 'PUT')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   const { draft } = (await saved).request().postDataJSON()

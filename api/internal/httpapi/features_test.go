@@ -410,12 +410,12 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		return nil
 	})
 
-	step(`^"([^"]+)" が問題 "([^"]+)" をコミュニケーション形式で公開する$`, func(owner, name string) error {
+	step(`^"([^"]+)" が問題 "([^"]+)" を双方向コミュニケーションで公開する$`, func(owner, name string) error {
 		return editAndPublish(owner, name, func(d *problems.Draft) {
 			d.Interactor = &problems.Generator{Runtime: "python314", Protocol: "communication", Source: "# private mediator"}
 		})
 	})
-	step(`^問題 "([^"]+)" の公開情報にコミュニケーション形式と各256 MiBの制限があり判定コードは含まれない$`, func(name string) error {
+	step(`^問題 "([^"]+)" の公開情報に双方向コミュニケーションと各256 MiBの制限があり判定コードは含まれない$`, func(name string) error {
 		status, body := w.serve("GET", "/problems/"+w.problems[name], "", nil)
 		var p problems.PublicProblem
 		if status != 200 || json.Unmarshal([]byte(body), &p) != nil || !p.Communication || !p.Interactive || p.MemoryLimitMB != "256" || strings.Contains(body, "private mediator") {

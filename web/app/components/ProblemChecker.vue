@@ -67,7 +67,7 @@ const protocol = computed({
   set: (value: 'legacy' | 'testlib') => { if (code.value) code.value.protocol = value },
 })
 watch(supportsTestlib, supported => { if (!supported && protocol.value === 'testlib') protocol.value = 'legacy' })
-const codeLabel = computed(() => runTwice.value ? '2ステップ用ジャッジ' : communication.value ? 'コミュニケーション用ジャッジ' : interactor.value ? '対話用ジャッジ' : '検証コード')
+const codeLabel = computed(() => runTwice.value ? '2ステップ用ジャッジ' : communication.value ? '双方向コミュニケーション用ジャッジ' : interactor.value ? '対話用ジャッジ' : '検証コード')
 const specOpen = useState('code-spec-open', () => false)
 const opening = ref(false)
 const openError = ref('')
@@ -96,7 +96,7 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
           <option value="errorJudge">誤差ジャッジ</option>
           <option value="special">スペシャルジャッジ</option>
           <option value="interactive">インタラクティブ（対話形式）</option>
-          <option value="communication">コミュニケーション形式</option>
+          <option value="communication">双方向コミュニケーション</option>
           <option value="runTwice">2ステップ形式（Run-twice）</option>
         </select>
       </div>

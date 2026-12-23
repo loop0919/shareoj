@@ -108,7 +108,7 @@ samples = ["sample1"]
 出力生成器の答えは、手計算できる例や独立した愚直解と照合します。
 
 スペシャルジャッジを使う場合は `[checker]` に、対話形式を使う場合は `[interactor]` に、2ステップ形式を使う場合は `[run_twice]` に `source` と `runtime` を指定します。
-コミュニケーション形式では `[interactor]` に `protocol = "communication"` を指定し、テーブルの前に `memory_limit_mb = 256` のように1〜256の値を書きます。
+双方向コミュニケーションでは `[interactor]` に `protocol = "communication"` を指定し、テーブルの前に `memory_limit_mb = 256` のように1〜256の値を書きます。
 `protocol = "legacy"` または `protocol = "testlib"` を指定できるのは、この3種類だけです。
 `testlib` は `cpp23-gcc` と `cpp23-clang` に対応します。
 生成器には `protocol` を指定しません。
