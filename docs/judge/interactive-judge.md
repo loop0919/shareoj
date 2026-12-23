@@ -67,9 +67,9 @@ n = int(input())
 print(2 * n, flush=True)
 ```
 
-## コミュニケーション形式
+## 双方向コミュニケーション
 
-[ADR 0062](../adr/0062-communication-judge.md) に従い、作問画面の「コミュニケーション形式」は `interactor.protocol` に `communication` を保存する。
+[ADR 0062](../adr/0062-communication-judge.md) に従い、作問画面の「双方向コミュニケーション」は `interactor.protocol` に `communication` を保存する。
 公開APIでは `interactive` と `communication` をともに true にする。サンプル検証、部分点、診断の公開範囲は対話形式と同じにする。
 [ジャッジコードと提出の例](../../web/app/content/docs/checkers.md#communication) を参照。
 
@@ -93,7 +93,7 @@ CPU時間、経過時間、最大メモリは、各項目について提出2つ�
 | --- | --- |
 | 同時採点 | 1提出。1ケース内で提出と対話用ジャッジを同時実行 |
 | 各コンパイル | CPU 30秒、経過40秒、1 GiB。順番に実行 |
-| 提出の実行メモリ | 1〜512 MiB（コミュニケーション形式では各1〜256 MiB） |
+| 提出の実行メモリ | 1〜512 MiB（双方向コミュニケーションでは各1〜256 MiB） |
 | 対話用ジャッジの実行メモリ | 512 MiB |
 | 提出のCPU時間 | 問題設定の5〜5,000 ms |
 | 対話用ジャッジのCPU時間 | ケースごとに5秒 |

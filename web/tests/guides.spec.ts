@@ -12,7 +12,7 @@ for (const [slug, codeBlocks, tables] of [['generator', 3, 1], ['checkers', 9, 6
     await expect(body.locator('pre.highlighted-code')).toHaveCount(codeBlocks)
     await expect(body.locator('table')).toHaveCount(tables)
     if (slug === 'checkers') {
-      await expect(body.locator('#communication')).toHaveText('コミュニケーション形式')
+      await expect(body.locator('#communication')).toHaveText('双方向コミュニケーション')
       await expect(body.locator('pre code').filter({ hasText: 'os.fdopen(3)' })).toContainText('os.fdopen(4, "w")')
     }
     for (const code of await body.locator('pre code').all()) {
