@@ -86,7 +86,7 @@ with open(sys.argv[1], 'wb', buffering=0) as file:
         self.assertEqual(nursery(8), [1])
         self.assertEqual(nursery(1), [1])
         self.assertEqual(nursery(1024, compile_phase=True), [51])
-        self.assertEqual(nursery(256, interactor=True), [25])
+        self.assertEqual(nursery(512, interactor=True), [51])
 
     def test_fsharp_compiles_without_msbuild_and_ships_its_core_library(self):
         runtime = RUNTIMES['fsharp10-isolate']
@@ -109,7 +109,7 @@ with open(sys.argv[1], 'wb', buffering=0) as file:
     def test_dotnet_languages_share_one_sandbox_without_write_xor_execute(self):
         # Same heap caps per role and the compiler's 256 open files. W^X would cap the JIT's code at the file size limit.
         wx = '--env=DOTNET_EnableWriteXorExecute=0'
-        for memory, role in ((512, {}), (64, {}), (1024, dict(compile_phase=True)), (256, dict(interactor=True))):
+        for memory, role in ((512, {}), (64, {}), (1024, dict(compile_phase=True)), (512, dict(interactor=True))):
             with self.subTest(memory=memory, **role):
                 csharp = sandbox.run_args('csharp14-isolate', 1, 4, memory, **role)
                 self.assertIn(wx, csharp)

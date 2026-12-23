@@ -8,7 +8,7 @@ export const testSetLimit = 512 << 20
 export const testFileSchema = z.object({ id: z.string().uuid(), size: z.number().int().positive().max(testFileLimit), sha256: z.string().regex(/^[a-f0-9]{64}$/) })
 export type TestFile = z.infer<typeof testFileSchema>
 export const generatorSchema = z.object({ runtime: z.string().max(64).default('cpp23-gcc'), source: z.string().default('') })
-const judgeCodeSchema = generatorSchema.extend({ protocol: z.enum(['legacy', 'testlib']).optional() }).refine(
+const judgeCodeSchema = generatorSchema.extend({ protocol: z.enum(['legacy', 'testlib', 'communication']).optional() }).refine(
   code => code.protocol !== 'testlib' || ['cpp23-gcc', 'cpp23-clang'].includes(code.runtime),
   { message: 'testlib形式ではC++23のGCCまたはClangを選んでください。' },
 )
@@ -41,9 +41,9 @@ export type Scoring = z.infer<typeof scoringSchema>
 
 export const problemDraftSchema = z.object({
   difficulty: difficultySchema,
-  checker: judgeCodeSchema.nullable().default(null),
+  checker: judgeCodeSchema.refine(code => code.protocol !== 'communication').nullable().default(null),
   interactor: judgeCodeSchema.nullable().default(null),
-  runTwice: judgeCodeSchema.nullable().default(null),
+  runTwice: judgeCodeSchema.refine(code => code.protocol !== 'communication').nullable().default(null),
   ignoreCase: z.boolean().default(false),
   errorJudge: errorJudgeSchema.nullable().default(null),
   generators: generatorsSchema.default(emptyGenerators),

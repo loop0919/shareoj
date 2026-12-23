@@ -11,18 +11,19 @@ import interactive
 
 
 class InteractiveTests(unittest.TestCase):
-    def execute_stubbed(self, request, **prepare_program):
+    def execute_stubbed(self, request, boxes=2, **prepare_program):
         commands = []
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for i in range(2):
+            for i in range(boxes):
                 (root / str(i) / 'box').mkdir(parents=True)
             def invoke(args, *, box_id=0, **kwargs):
                 return subprocess.CompletedProcess(args, 0, stdout=str(root / str(box_id)).encode())
             def popen(command, **kwargs):
                 commands.append(command)
                 meta = Path(next(arg.removeprefix('--meta=') for arg in command if arg.startswith('--meta=')))
-                meta.write_text('time:0.1\ntime-wall:0.2\ncg-mem:1024')
+                memory = [1024, 4096, 2048][len(commands) - 1]
+                meta.write_text(f'time:0.1\ntime-wall:0.2\ncg-mem:{memory}')
                 return Mock(returncode=0, poll=Mock(return_value=0))
             with patch.object(interactive.sandbox, 'invoke', invoke), \
                     patch.object(interactive.sandbox, 'META', root / 'meta'), \
@@ -43,17 +44,35 @@ class InteractiveTests(unittest.TestCase):
                 result, commands = self.execute_stubbed(request, return_value=['/box/main'])
                 self.assertEqual(result['verdict'], 'AC')
                 self.assertIn(f'--cg-mem={memory * 1024}', commands[0])
-                self.assertIn('--cg-mem=262144', commands[1])
+                self.assertIn('--cg-mem=524288', commands[1])
+
+    # @ADR-0062
+    def test_communication_boxes_and_larger_submission_peak(self):
+        from test_checker import job
+        request = job()
+        request.update(memoryLimitMb=256, interactor=request.pop('checker') | dict(protocol='communication'))
+        files = []
+        def prepare(box, runtime, binary, private, **kwargs):
+            files.append(private)
+            return ['/box/main']
+        result, commands = self.execute_stubbed(request, boxes=3, side_effect=prepare)
+        self.assertEqual(result['memoryBytes'], 2048 * 1024)
+        self.assertEqual(len(commands), 3)
+        for i, command in enumerate(commands):
+            self.assertIn(f'--box-id={i}', command)
+            self.assertIn('--cg-mem=524288' if i == 1 else '--cg-mem=262144', command)
+            self.assertEqual('--inherit-fds' in command, i == 1)
+            self.assertEqual(files[i] is not None, i == 1)
 
     def test_interactor_heap_caps_stay_fixed_while_the_submission_scales(self):
         from test_checker import job
         v8 = '--max-old-space-size='
-        expected = {'java25-isolate': ('-Xmx', {64: '32m', 256: '128m', 512: '256m'}, '128m'),
-                    'csharp14-isolate': ('--env=DOTNET_GCHeapHardLimit=', {64: '0x1800000', 256: '0x6000000', 512: '0xc000000'}, '0x8000000'),
-                    'go127-isolate': ('--env=GOMEMLIMIT=', {64: '48MiB', 256: '192MiB', 512: '384MiB'}, '160MiB'),
-                    'ruby-truffle40-isolate': ('--env=RUBYOPT=', {64: '--vm.Xmx32m', 256: '--vm.Xmx128m', 512: '--vm.Xmx256m'}, '--vm.Xmx96m'),
-                    'javascript-node24-isolate': ('--env=NODE_OPTIONS=', {64: v8 + '40', 256: v8 + '160', 512: v8 + '320'}, v8 + '128'),
-                    'typescript-deno29-isolate': ('--env=DENO_V8_FLAGS=', {64: v8 + '40', 256: v8 + '160', 512: v8 + '320'}, v8 + '128')}
+        expected = {'java25-isolate': ('-Xmx', {64: '32m', 256: '128m', 512: '256m'}, '256m'),
+                    'csharp14-isolate': ('--env=DOTNET_GCHeapHardLimit=', {64: '0x1800000', 256: '0x6000000', 512: '0xc000000'}, '0xc000000'),
+                    'go127-isolate': ('--env=GOMEMLIMIT=', {64: '48MiB', 256: '192MiB', 512: '384MiB'}, '384MiB'),
+                    'ruby-truffle40-isolate': ('--env=RUBYOPT=', {64: '--vm.Xmx32m', 256: '--vm.Xmx128m', 512: '--vm.Xmx256m'}, '--vm.Xmx256m'),
+                    'javascript-node24-isolate': ('--env=NODE_OPTIONS=', {64: v8 + '40', 256: v8 + '160', 512: v8 + '320'}, v8 + '320'),
+                    'typescript-deno29-isolate': ('--env=DENO_V8_FLAGS=', {64: v8 + '40', 256: v8 + '160', 512: v8 + '320'}, v8 + '320')}
         for name, (prefix, submission, interactor) in expected.items():
             for memory, value in submission.items():
                 with self.subTest(runtime=name, memory=memory):
@@ -72,7 +91,7 @@ class InteractiveTests(unittest.TestCase):
         for memory in (1, 16, 64, 256, 512):
             with self.subTest(memory=memory):
                 self.assertEqual([arg for arg in interactive.sandbox.java_heap(command, memory, interactor=True)
-                                  if arg.startswith('-Xm')], ['-Xms16m', '-Xmx128m'])
+                                  if arg.startswith('-Xm')], ['-Xms16m', '-Xmx256m'])
 
     def run_pair(self, source, interactor, wall=3, statuses=None, protocol='legacy', points=False):
         processes = [subprocess.Popen([sys.executable, '-c', code], stdin=subprocess.PIPE,

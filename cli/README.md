@@ -243,6 +243,7 @@ samples = ["sample1"]
 詳細は [生成器ガイド](../web/app/content/docs/generator.md) を参照してください。
 
 カスタム判定器は `[checker]`、対話プログラムは `[interactor]`、2ステップ用ジャッジは `[run_twice]` に同じ `source` と `runtime` を指定します。
+コミュニケーション形式では `[interactor]` に `protocol = "communication"` を指定し、テーブルの前に `memory_limit_mb = 256` のように1〜256の値を書きます。
 これらのテーブルだけ `protocol = "legacy"` または `protocol = "testlib"` を指定できます。
 `testlib` は `cpp23-gcc` と `cpp23-clang` に対応し、生成器には `protocol` を指定しません。
 

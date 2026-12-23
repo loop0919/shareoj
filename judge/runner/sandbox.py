@@ -207,23 +207,23 @@ def run_args(runtime, cpu, wall, memory, *, compile_phase=False, meta=None, inte
     # Metadata and saved artifacts remain outside the sandbox.
     environment = list(ENVIRONMENT) + RUNTIMES[runtime].get('env', [])
 
-    def heap(compiling, interacting, at_512):
+    def heap(compiling, at_512):
         # Compilation and the interactor keep fixed caps; a submission's cap scales with its memory limit.
-        return compiling if compile_phase else interacting if interactor else scaled_heap(at_512, memory)
+        return compiling if compile_phase else at_512 if interactor else scaled_heap(at_512, memory)
 
     if runtime in ('csharp14-isolate', 'fsharp10-isolate'):
-        environment.append('DOTNET_GCHeapHardLimit=' + hex(heap(512, 128, 192) * 1024 * 1024))
+        environment.append('DOTNET_GCHeapHardLimit=' + hex(heap(512, 192) * 1024 * 1024))
     if runtime == 'go127-isolate':
-        environment.append('GOMEMLIMIT=' + str(heap(384, 160, 384)) + 'MiB')
+        environment.append('GOMEMLIMIT=' + str(heap(384, 384)) + 'MiB')
     if runtime == 'ruby-truffle40-isolate':
-        environment.append('RUBYOPT=--vm.Xmx' + str(heap(640, 96, 256)) + 'm')
+        environment.append('RUBYOPT=--vm.Xmx' + str(heap(640, 256)) + 'm')
     if runtime.startswith(('javascript-node', 'typescript-node')) or (compile_phase and runtime.startswith('typescript-bun')):
-        environment.append('NODE_OPTIONS=--max-old-space-size=' + str(heap(640, 128, 320)))
+        environment.append('NODE_OPTIONS=--max-old-space-size=' + str(heap(640, 320)))
     if runtime.startswith(('javascript-deno', 'typescript-deno')):
-        environment.append('DENO_V8_FLAGS=--max-old-space-size=' + str(heap(640, 128, 320)))
+        environment.append('DENO_V8_FLAGS=--max-old-space-size=' + str(heap(640, 320)))
     if runtime == 'commonlisp-sbcl26-isolate':
         # SBCL's default (5% of its 1 GiB dynamic space) suits 512 MiB; the dynamic space itself stays above the limit.
-        environment.append('SBCL_BYTES_CONSED_BETWEEN_GCS=' + str(heap(51, 25, 51) * 1024 * 1024))
+        environment.append('SBCL_BYTES_CONSED_BETWEEN_GCS=' + str(heap(51, 51) * 1024 * 1024))
     return [f'--meta={META if meta is None else meta}', f'--time={cpu}', f'--wall-time={wall}',
             f'--cg-mem={memory * 1024}', '--processes=32' if interactive else '--processes=64',
             # Pinned isolate 2.7: allow file locks only for the fixed Go build command.
@@ -254,7 +254,7 @@ def java_heap(command, memory, *, interactor=False):
     """The Java command with its -Xmx256m and -Xms16m (the values at 512 MiB) replaced for this run."""
     # The interactor keeps a fixed cap; a submission's cap scales with its memory limit. The JVM refuses a maximum
     # heap below 2 MiB, or an initial heap above the maximum, so a low limit ends in the cgroup's MLE instead.
-    maximum = 128 if interactor else max(2, scaled_heap(256, memory))
+    maximum = 256 if interactor else max(2, scaled_heap(256, memory))
     replaced = {'-Xmx256m': f'-Xmx{maximum}m', '-Xms16m': f'-Xms{min(16, maximum)}m'}
     return [replaced.get(arg, arg) for arg in command]
 

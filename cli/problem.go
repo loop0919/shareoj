@@ -220,11 +220,13 @@ func readMarkdown(root *os.Root, name string) (string, error) {
 
 var runtimeID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-func loadProgram(root *os.Root, config codeConfig, judge bool) (program, error) {
+func loadProgram(root *os.Root, config codeConfig, role string) (program, error) {
 	p := program{Runtime: config.Runtime, Protocol: config.Protocol}
-	if !runtimeID.MatchString(p.Runtime) || (!judge && p.Protocol != "") ||
-		(judge && p.Protocol != "" && p.Protocol != "legacy" && p.Protocol != "testlib") ||
-		(p.Protocol == "testlib" && p.Runtime != "cpp23-gcc" && p.Runtime != "cpp23-clang") {
+	validProtocol := p.Protocol == "" ||
+		role != "" && p.Protocol == "legacy" ||
+		role != "" && p.Protocol == "testlib" && (p.Runtime == "cpp23-gcc" || p.Runtime == "cpp23-clang") ||
+		role == "interactor" && p.Protocol == "communication"
+	if !runtimeID.MatchString(p.Runtime) || !validProtocol {
 		return p, errors.New("invalid runtime/protocol (testlib requires cpp23-gcc or cpp23-clang)")
 	}
 	var err error
@@ -277,6 +279,9 @@ type built struct {
 }
 
 func buildDraft(root *os.Root, c problemConfig) (built, error) {
+	if c.Interactor != nil && c.Interactor.Protocol == "communication" && c.MemoryMB > 256 {
+		return built{}, errors.New("communication requires memory_limit_mb between 1 and 256 per process")
+	}
 	if !validText(c.Title, 120) || c.TimeMS < 5 || c.TimeMS > 5000 || c.TimeMS%5 != 0 || c.MemoryMB < 1 || c.MemoryMB > 512 {
 		return built{}, errors.New("title must be at most 120 characters; time_limit_ms: 5..5000 in steps of 5; memory_limit_mb: 1..512")
 	}
@@ -317,7 +322,7 @@ func buildDraft(root *os.Root, c problemConfig) (built, error) {
 		if !slices.Contains(generatorRoles, role) {
 			return built{}, fmt.Errorf("unknown generator: %s", role)
 		}
-		p, err := loadProgram(root, config, false)
+		p, err := loadProgram(root, config, "")
 		if err != nil {
 			return built{}, fmt.Errorf("%s generator: %w", role, err)
 		}
@@ -355,7 +360,7 @@ func buildDraft(root *os.Root, c problemConfig) (built, error) {
 	}
 	for role, config := range judges {
 		if config != nil {
-			p, err := loadProgram(root, *config, true)
+			p, err := loadProgram(root, *config, role)
 			if err != nil {
 				return built{}, fmt.Errorf("%s: %w", role, err)
 			}
@@ -429,7 +434,7 @@ func loadScoring(root *os.Root, c problemConfig) (scoring, error) {
 			return s, errors.New(`[scoring.aggregator] requires mode = "aggregate"`)
 		}
 		// The aggregator runs in the judge's sandbox and has no protocol to choose.
-		p, err := loadProgram(root, *a, false)
+		p, err := loadProgram(root, *a, "")
 		if err != nil {
 			return s, fmt.Errorf("scoring aggregator: %w", err)
 		}

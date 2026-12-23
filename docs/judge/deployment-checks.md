@@ -937,6 +937,17 @@ python3 judge/smoke-api.py --function judge-dev-api --api-url https://api.share-
 対象を`api-report.cleanup.json`に保存するため、AIがユーザー名をログから探し直す必要はない。
 このファイルにパスワードやトークンは保存しない。
 
+### コミュニケーション形式の確認
+
+ワーカーの配布に合格し、APIがコミュニケーション形式の保存を受け付けるようになってから実行する。
+非公開の問題で提出1から提出2へ整数を渡し、和を答えたらAC、差を答えたらWAになることを確認する。
+後片付けは通常のAPIテストと同じ手順を使う。
+
+```sh
+python3 judge/smoke-api.py --function judge-dev-api --api-url https://api.share-oj.net \
+  --communication --report "$JUDGE_RELEASE_RUN/communication.json"
+```
+
 ## 負荷試験
 
 `judge/load-test.py`は、コンテストと同じ形の負荷を本番にかけ、持ちこたえたかを報告する。

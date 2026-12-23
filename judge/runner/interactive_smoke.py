@@ -46,14 +46,16 @@ def run(runtime, requested, fixtures, judge):
     js = 'import {readSync,writeSync} from "node:fs"; const b=new Uint8Array(1); for(let n=10;n<12;n++){writeSync(1,n+"\\n");let s="";while(readSync(0,b,0,1,null)&&b[0]!==10)s+=String.fromCharCode(b[0]);if(Number(s)!==2*n)throw new Error("answer");}'
     deno = 'const b=new Uint8Array(1);for(let n=10;n<12;n++){Deno.stdout.writeSync(new TextEncoder().encode(n+"\\n"));let s="";while(Deno.stdin.readSync(b)&&b[0]!==10)s+=String.fromCharCode(b[0]);if(Number(s)!==2*n)throw new Error("answer");}'
     solution = '#include <cstdio>\nint main(){int n;while(scanf("%d",&n)==1){printf("%d\\n",2*n);fflush(stdout);}}'
-    def check(name, source, code, want, *, submitted='cpp23-gcc-isolate', cases=None, memory=512):
+    def check(name, source, code, want, *, submitted='cpp23-gcc-isolate', cases=None, memory=512, protocol=None):
         job = dict(runtime=submitted, runtimeDigest=runtime, source=source,
                    interactor=dict(runtime=name.removesuffix('-isolate'), source=code),
                    timeLimitMs=1000, memoryLimitMb=memory,
                    cases=cases or [dict(input='10', output='private expected')] * 2)
+        if protocol:
+            job['interactor']['protocol'] = protocol
         result = judge(job, runtime)
         assert result['verdict'] == want, (name, want, result)
-        print(name, 'interactive', want, 'OK', flush=True)
+        print(name, protocol or 'interactive', want, 'OK', flush=True)
         return result
     allocate = solution.replace('int n;', 'volatile char* p=new char[MEMORY<<20];for(int i=0;i<(MEMORY<<20);i+=4096)p[i]=1;int n;')
     for memory in (64, 315, 512):
@@ -90,7 +92,7 @@ def run(runtime, requested, fixtures, judge):
             response = 'import System.IO\nimport Control.Monad\nmain = replicateM_ 2 $ do { n <- readLn :: IO Int; print (2*n); hFlush stdout }'
         if response is not None:
             check('cpp23-gcc-isolate', response, c, 'AC', submitted=name)
-        # Library fixtures also execute under the interactor's 256 MiB limit.
+        # Library fixtures also execute under the interactor's 512 MiB limit.
         for fixture in fixtures[name]:
             if fixture['verdict'] != 'AC':
                 continue
@@ -132,14 +134,34 @@ print(int(input())*2,flush=True)
 '''
     result = check('python314-isolate', private_solution, private, 'AC', submitted='python314-isolate')
     assert 'private diagnostic' in result['checkerLog']
-    # The 768 MiB allocation stays live on both sides, plus files and relay buffers.
+    # Keep both allocations live, plus files and relay buffers.
     stress = '''import sys
 memory=bytearray(MEMORY*1024*1024)
 for offset in range(0,len(memory),4096): memory[offset]=1
 with open('working-file','wb') as f: f.write(b'x'*(16*1024*1024))
 '''
     check('python314-isolate', stress.replace('MEMORY', '420') + 'print(int(input())*2,flush=True)',
-          stress.replace('MEMORY', '180') + 'print(10,flush=True)\nassert int(input())==20', 'AC', submitted='python314-isolate')
+          stress.replace('MEMORY', '420') + 'print(10,flush=True)\nassert int(input())==20', 'AC', submitted='python314-isolate')
+    # All three boxes hold their allocations simultaneously. Only the judge has the private files and FD 3/4.
+    participant = stress.replace('MEMORY', '190') + '''import os
+role = input()
+assert os.getuid() == {'A': 60000, 'B': 60002}[role]
+assert not os.path.exists('/box/test-input')
+print(int(input()) + 1, flush=True)
+'''
+    mediator = stress.replace('MEMORY', '420') + '''import os
+assert os.getuid() == 60001
+reader, writer = os.fdopen(3), os.fdopen(4, 'w')
+print('A', flush=True)
+print('B', file=writer, flush=True)
+print(open(sys.argv[1]).read().strip(), flush=True)
+print(input(), file=writer, flush=True)
+assert int(reader.readline()) == 12
+'''
+    check('python314-isolate', participant, mediator, 'AC', submitted='python314-isolate',
+          memory=256, protocol='communication')
+    check('python314-isolate', participant, mediator.replace('== 12', '== 13'), 'WA',
+          submitted='python314-isolate', memory=256, protocol='communication')
     for source, code, want in [
         ('int main(){}', 'invalid interactor', 'JE'),
         ('invalid solution', c, 'CE'),

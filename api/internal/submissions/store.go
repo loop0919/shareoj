@@ -256,7 +256,8 @@ func judgeReady(draft, runtime, checkerRuntimes, sampleCheck string) string {
 	unset := func(key string) string {
 		return `COALESCE(` + draft + `->'` + key + `','null'::jsonb) = 'null'::jsonb`
 	}
-	return `(` + draft + `->>'memoryLimitMb')::int BETWEEN 1 AND 512
+	return `(` + draft + `->>'memoryLimitMb')::int BETWEEN 1 AND
+    CASE WHEN ` + draft + `->'interactor'->>'protocol'='communication' THEN 256 ELSE 512 END
   AND (COALESCE(` + draft + `->>'ignoreCase','false')='false' OR
     (` + unset("checker") + ` AND ` + unset("interactor") + ` AND ` + unset("runTwice") + `))
   AND (` + unset("checker") + ` OR

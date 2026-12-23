@@ -20,14 +20,16 @@ const available = computed(() => savedJudgeCodeRuntimes(catalog.value, catalogEr
 let previousCode: ProblemDraft['checker'] = null
 // The margin the judge uses when the draft names none.
 const defaultMargin = '0.1'
+const communication = computed(() => interactor.value?.protocol === 'communication')
 const method = computed({
-  get: () => errorJudge.value ? 'errorJudge' : runTwice.value ? 'runTwice' : interactor.value ? 'interactive' : checker.value ? 'special' : 'normal',
+  get: () => errorJudge.value ? 'errorJudge' : runTwice.value ? 'runTwice' : communication.value ? 'communication' : interactor.value ? 'interactive' : checker.value ? 'special' : 'normal',
   set: value => {
     const runtime = preferredRuntime(available.value)
-    const previous = runTwice.value ?? interactor.value ?? checker.value ?? previousCode ?? { runtime, source: '', protocol: runtime === 'cpp23-gcc' ? 'testlib' : 'legacy' }
+    const current = runTwice.value ?? interactor.value ?? checker.value ?? previousCode ?? { runtime, source: '', protocol: runtime === 'cpp23-gcc' ? 'testlib' : 'legacy' }
+    const previous = current.protocol === 'communication' ? { ...current, protocol: 'legacy' as const } : current
     previousCode = previous
     checker.value = value === 'special' ? previous : null
-    interactor.value = value === 'interactive' ? previous : null
+    interactor.value = value === 'communication' ? { ...previous, protocol: 'communication' } : value === 'interactive' ? previous : null
     runTwice.value = value === 'runTwice' ? previous : null
     if (value !== 'normal' && value !== 'errorJudge') ignoreCase.value = false
     // The error judge has settings and no code, so like 通常判定 it sets the code aside. It starts from its defaults.
@@ -58,15 +60,14 @@ watch(marginInvalid, invalid => { settingError.value = invalid ? marginMessage :
 // 絶対誤差 reads as plain 誤差 in the sentence.
 const errorWording = computed(() => !errorJudge.value || errorJudge.value.mode === 'absolute' ? '誤差' : errorJudgeModeLabel(errorJudge.value.mode))
 const code = computed(() => runTwice.value ?? interactor.value ?? checker.value)
-// Both modes talk to the judge over stdin/stdout, with the same limits and testlib entry point.
 const talking = computed(() => !!(interactor.value ?? runTwice.value))
 const supportsTestlib = computed(() => ['cpp23-gcc', 'cpp23-clang'].includes(code.value?.runtime ?? ''))
 const protocol = computed({
-  get: () => code.value?.protocol ?? 'legacy',
+  get: () => code.value?.protocol === 'testlib' ? 'testlib' : 'legacy',
   set: (value: 'legacy' | 'testlib') => { if (code.value) code.value.protocol = value },
 })
 watch(supportsTestlib, supported => { if (!supported && protocol.value === 'testlib') protocol.value = 'legacy' })
-const codeLabel = computed(() => runTwice.value ? '2ステップ用ジャッジ' : interactor.value ? '対話用ジャッジ' : '検証コード')
+const codeLabel = computed(() => runTwice.value ? '2ステップ用ジャッジ' : communication.value ? 'コミュニケーション用ジャッジ' : interactor.value ? '対話用ジャッジ' : '検証コード')
 const specOpen = useState('code-spec-open', () => false)
 const opening = ref(false)
 const openError = ref('')
@@ -95,6 +96,7 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
           <option value="errorJudge">誤差ジャッジ</option>
           <option value="special">スペシャルジャッジ</option>
           <option value="interactive">インタラクティブ（対話形式）</option>
+          <option value="communication">コミュニケーション形式</option>
           <option value="runTwice">2ステップ形式（Run-twice）</option>
         </select>
       </div>
@@ -106,7 +108,7 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
             <RuntimeOptions :items="available" :languages="catalog?.languages" />
           </select>
         </div>
-        <div class="checker-option">
+        <div v-if="!communication" class="checker-option">
           <label for="checker-protocol">判定コードの形式</label>
           <select id="checker-protocol" v-model="protocol" :disabled="disabled">
             <option value="legacy">現行形式（標準入力と終了コード）</option>
@@ -119,11 +121,13 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
       <span>英字の大文字と小文字を区別しない（例：Yes と YES）</span>
     </InlineSwitch>
     <template v-if="code">
+      <p v-if="communication" class="muted">同じ提出を2つの環境で同時に実行します。各プロセスのメモリ制限は「問題設定」で指定します。256 MiBを超える設定は、この形式を選ぶと256 MiBに下がります。</p>
       <details class="code-spec" :open="specOpen" @toggle="specOpen = ($event.target as HTMLDetailsElement).open">
         <summary><svg class="editor-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>{{ codeLabel }}の仕様</summary>
         <dl>
           <template v-if="talking">
-            <div><dt>対話</dt><dd>標準入力で提出の発言を読み、標準出力で応答します。応答を待つ前に flush してください。</dd></div>
+            <div v-if="communication"><dt>通信</dt><dd>提出1とは標準入力と標準出力、提出2とはFD 3で読み取り、FD 4で書き込みます。役割はジャッジから伝え、送信後にflushしてください。<NuxtLink to="/docs/checkers#communication" target="_blank" rel="noopener noreferrer">コード例 ↗</NuxtLink></dd></div>
+            <div v-else><dt>対話</dt><dd>標準入力で提出の発言を読み、標準出力で応答します。応答を待つ前に flush してください。</dd></div>
             <div><dt>初期情報</dt><dd>テスト入力は自動で送りません。入力ファイルから読み、必要な情報を出力してください。</dd></div>
           </template>
           <div v-else-if="protocol === 'legacy'"><dt>標準入力</dt><dd>提出の出力</dd></div>
@@ -136,7 +140,7 @@ const error = computed(() => code.value && (!hasSource(code.value.runtime, code.
           <div v-else><dt>引数</dt><dd>入力・提出出力（ouf）・正解（ans）のファイルパス（この順）</dd></div>
           <div v-if="protocol === 'legacy'"><dt>結果</dt><dd>終了コード0で正解、それ以外（assert の失敗を含む）で不正解</dd></div>
           <div v-else><dt>結果</dt><dd><code>quitf(_ok, …)</code> で正解、<code>_wa</code>・<code>_pe</code> で不正解、<code>_fail</code> でJE。<template v-if="aggregate"><code>quitp</code> に整数（0〜1,000,000）を渡すと、正解とし、その値をケースの点にします。小数の <code>quitp</code> と <code>_pc</code> はJEです。</template><template v-else><code>quitp</code> は、「集計コードで採点する」をオンにした問題でだけ使えます。</template></dd></div>
-          <div><dt>制限</dt><dd>各ケースCPU 5秒・{{ talking ? 256 : 512 }} MiB。超えるとJEになります。</dd></div>
+          <div><dt>制限</dt><dd>各ケースCPU 5秒・512 MiB。超えるとJEになります。</dd></div>
         </dl>
       </details>
       <SourceCodeEditor v-model="code.source" :runtime="code.runtime" :label="codeLabel" :disabled="disabled" />

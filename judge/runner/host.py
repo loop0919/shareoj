@@ -78,7 +78,10 @@ def validate_job(job, runtime):
             raise ValueError('judge code runtime or mode')
         source = code.get('source')
         protocol = code.get('protocol', 'legacy')
-        if protocol not in ('legacy', 'testlib') or (protocol == 'testlib' and code['runtime'] not in ('cpp23-gcc', 'cpp23-clang')):
+        if protocol == 'communication':
+            if field != 'interactor' or type(job.get('memoryLimitMb')) is not int or job['memoryLimitMb'] > 256:
+                raise ValueError('communication role or memory limit')
+        elif protocol not in ('legacy', 'testlib') or (protocol == 'testlib' and code['runtime'] not in ('cpp23-gcc', 'cpp23-clang')):
             raise ValueError('judge code protocol')
         validate_judge_code(code)
     if type(job.get('easyTest', False)) is not bool or (job.get('easyTest') and (job.get('generate') or job.get('validate'))):

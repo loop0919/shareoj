@@ -30,3 +30,35 @@ func TestValidDraftLimitRanges(t *testing.T) {
 		}
 	}
 }
+
+// @ADR-0062
+func TestCommunicationLimitsAndStatement(t *testing.T) {
+	code := &Generator{Runtime: "python314", Protocol: "communication", Source: "private"}
+	d := Draft{TimeLimitMS: "1000", MemoryLimitMB: "256", Interactor: code}
+	runtimes := []string{"python314"}
+	if !ValidDraft(d, runtimes) {
+		t.Fatal("expected a communication interactor")
+	}
+	var page PublicProblem
+	page.SetStatement(d)
+	if !page.Communication || !page.Interactive {
+		t.Fatal("missing communication indicator")
+	}
+	d.MemoryLimitMB = "257"
+	if ValidDraft(d, runtimes) {
+		t.Fatal("accepted over 256 MiB per participant")
+	}
+	d.MemoryLimitMB = "256"
+	d.Interactor, d.Checker = nil, code
+	if ValidDraft(d, runtimes) {
+		t.Fatal("accepted communication checker")
+	}
+	d.Checker, d.RunTwice = nil, code
+	if ValidDraft(d, runtimes) {
+		t.Fatal("accepted communication run-twice")
+	}
+	page.SetStatement(d)
+	if page.Communication {
+		t.Fatal("carried communication over to another method")
+	}
+}

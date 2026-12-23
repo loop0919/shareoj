@@ -71,7 +71,7 @@ class SmokeReportTests(unittest.TestCase):
         self.assertEqual(report['failedRuntimes'], ['cpp23-gcc-isolate'])
         baseline = iter(['AC', 'WA', 'CE', 'TLE', 'TLE', 'MLE', 'MLE', 'AC', 'OLE', 'AC', 'AC', 'AC', 'AC', 'AC', 'AC',
                          'AC', 'MLE', 'AC', 'MLE', 'AC', 'MLE', 'MLE', 'TLE'])
-        output, error = self.run_smoke(judge, AssertionError('interactor exceeded 256 MiB'))
+        output, error = self.run_smoke(judge, AssertionError('interactor exceeded 512 MiB'))
         self.assertIsInstance(error, SystemExit)
         report = json.loads(output.splitlines()[-1])
         self.assertEqual(report['passedRuntimes'], [])
