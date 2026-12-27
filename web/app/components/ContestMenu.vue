@@ -88,7 +88,8 @@ watch(() => route.fullPath, close)
 </template>
 
 <style scoped>
-.contest-menu { margin-bottom: -1px; overflow-x: auto; scrollbar-width: none; }
+.contest-menu { display: flex; flex: 1; position: relative; margin-bottom: -1px; overflow-x: auto; scrollbar-width: none; }
+.contest-menu a { display: inline-flex; align-items: center; min-height: 44px; white-space: nowrap; font-size: .875rem; text-decoration: none; }
 .contest-menu::-webkit-scrollbar { display: none; }
 /* The scroll box clips outlines, so the focus ring is drawn inside the item. */
 .contest-menu > a:focus-visible, .submissions-menu summary:focus-visible { outline-offset: -3px; }

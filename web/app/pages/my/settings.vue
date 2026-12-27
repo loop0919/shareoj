@@ -4,7 +4,8 @@ const { profile } = useAccount()
 const route = useRoute()
 const router = useRouter()
 const { streaming } = useStreamingMode()
-const allTabs = [['identity', 'プロフィール'], ['services', '外部サービス'], ['visibility', '公開設定'], ['security', '認証設定'], ['notifications', 'プッシュ通知'], ['streaming', '配信モード'], ['deletion', 'アカウント削除']] as const
+const showTopTimer = useContestTimerSetting()
+const allTabs = [['identity', 'プロフィール'], ['services', '外部サービス'], ['visibility', '公開設定'], ['display', '表示設定'], ['security', '認証設定'], ['notifications', 'プッシュ通知'], ['streaming', '配信モード'], ['deletion', 'アカウント削除']] as const
 type Tab = typeof allTabs[number][0]
 // Streaming mode leaves only its own item, whatever ?tab= asks for.
 const tabs = computed(() => streaming.value ? allTabs.filter(([key]) => key === 'streaming') : allTabs)
@@ -25,6 +26,11 @@ const tab = computed<Tab>({
       <ProfileForm v-if="tab === 'identity'" :initial="profile" part="identity" />
       <ProfileForm v-else-if="tab === 'services'" :initial="profile" part="services" />
       <StatisticsSettings v-else-if="tab === 'visibility'" />
+      <section v-else-if="tab === 'display'">
+        <h2>コンテスト</h2>
+        <InlineSwitch v-model="showTopTimer" describedby="top-timer-help">画面上部にも残り時間を表示する</InlineSwitch>
+        <p id="top-timer-help" class="muted">開催中はスクロールしても残り時間が画面上部に残ります。この設定はブラウザごとに保存されます。</p>
+      </section>
       <AccountSecurity v-else-if="tab === 'security'" />
       <BrowserNotificationSettings v-else-if="tab === 'notifications'" />
       <AccountDeletion v-else />

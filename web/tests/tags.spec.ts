@@ -68,9 +68,10 @@ test('problem tags stay hidden until the viewer turns them on for the page', { t
   // Post tags are not spoilers and are always shown.
   await page.goto(`/blog/${postId}`)
   await expect(page.getByRole('list', { name: 'タグ' }).getByRole('link')).toHaveText(['DP', 'Rust'])
-  // The settings no longer carry a display tab.
-  await page.goto('/my/settings')
-  await expect(page.getByRole('navigation', { name: '設定の項目' }).getByRole('button', { name: '表示' })).toHaveCount(0)
+  // Display settings are back for the contest timer, but tags still belong to each page.
+  await page.goto('/my/settings?tab=display')
+  await expect(page.getByRole('button', { name: '表示設定' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(toggle).toHaveCount(0)
 })
 
 test('signed-out viewers can show problem tags from the problem list', { tag: ['@ADR-0026', '@ADR-0029'] }, async ({ page }, testInfo) => {

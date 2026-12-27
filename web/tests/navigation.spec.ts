@@ -107,6 +107,22 @@ test('contest pages replace the site menu with the contest menu', async ({ page 
   await expect(siteMenu).toBeVisible()
 })
 
+test('the last five minutes change the clock color even without the top timer', { tag: '@ADR-0063' }, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.clock.setFixedTime(new Date('2026-09-10T01:54:59Z'))
+  await page.goto('/contests/88888888-8888-4888-8888-888888888888?view=standings')
+  const value = page.locator('.contest-clock-value')
+  await expect(value).toHaveText('0:05:01')
+  await expect(value).toHaveCSS('color', 'rgb(24, 121, 78)')
+  await page.clock.setFixedTime(new Date('2026-09-10T01:55:00Z'))
+  await expect(value).toHaveText('0:05:00')
+  await expect(value).toHaveCSS('color', 'rgb(162, 79, 5)')
+  await expect(page.locator('.contest-top-timer')).toHaveCount(0)
+  await page.clock.setFixedTime(new Date('2026-09-10T02:00:00Z'))
+  await expect(value).toHaveText('11:00:00')
+  await expect(value).not.toHaveCSS('color', 'rgb(162, 79, 5)')
+})
+
 test('contest pages keep a clock for the start, the end, and the time after it', async ({ page }) => {
   const clock = page.locator('.contest-clock')
   await page.clock.setFixedTime(new Date('2026-09-07T22:58:57Z'))

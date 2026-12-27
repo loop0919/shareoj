@@ -8,6 +8,7 @@ const closedPage = useClosedPage()
 const editorLayout = computed(() => !!route.meta.editorLayout && !pageError.value && !closedPage.value)
 // Contest pages swap the site menu for the contest's own menu. Error pages and the closed screen keep the site menu.
 const contestId = computed(() => !pageError.value && !closedPage.value && String(route.name ?? '').startsWith('contests-id') ? fullId(route.params.id) : '')
+const contestClock = useTemplateRef('contestClock')
 const { data: judgeCatalog, error: judgeCatalogError, refresh: refreshJudge } = await useJudgeCatalog()
 function refreshVisibleJudge() { if (document.visibilityState === 'visible') void refreshJudge({ dedupe: 'defer' }) }
 // A refresh during hydration reuses Nuxt's server payload.
@@ -45,9 +46,8 @@ useSubmissionWatch()
     </div>
     <header v-if="!editorLayout" class="site-header" :class="{ 'site-header--contest': contestId }">
       <NuxtLink class="wordmark" to="/" aria-label="ShareOJ ホーム">Share<span>OJ</span><span class="wordmark-beta">(β)</span></NuxtLink>
-      <ContestHeaderTitle v-if="contestId" :id="contestId" class="contest-title" />
-      <ContestMenu v-if="contestId" :id="contestId" />
-      <nav v-else aria-label="メインナビゲーション">
+      <ContestHeaderTitle v-if="contestId" :id="contestId" :timer-phase="contestClock?.topPhase" class="contest-title" />
+      <nav v-if="!contestId" aria-label="メインナビゲーション">
         <div class="nav-links">
           <NuxtLink to="/">ホーム</NuxtLink>
           <NuxtLink to="/problems">問題</NuxtLink>
@@ -66,7 +66,7 @@ useSubmissionWatch()
         </details>
       </nav>
       <div class="header-tools">
-        <ContestClock v-if="contestId" :id="contestId" />
+        <ContestClock v-if="contestId" ref="contestClock" :id="contestId" :key="contestId" />
         <StreamingBadge v-if="streaming" />
         <ThemeSelect />
         <NotificationBell v-if="user && !streaming" />
@@ -74,6 +74,9 @@ useSubmissionWatch()
         <NuxtLink v-else to="/login">ログイン</NuxtLink>
       </div>
     </header>
+    <div v-if="contestId && !editorLayout" id="contest-bar">
+      <ContestMenu :id="contestId" />
+    </div>
     <StreamingOffDialog />
     <StreamingCover />
     <PolicyNotice v-if="!editorLayout" />
@@ -117,7 +120,8 @@ useSubmissionWatch()
 /* In the broadcast view the fixed clock would cover verdicts along the right edge. */
 @media (min-width: 64rem) {
   .site-shell:has(.standings-with-watch) { max-width: 96rem; }
-  .site-shell:has(.standings-with-watch) .contest-clock { position: static; display: flex; align-items: center; gap: 10px; margin-right: 12px; padding: 4px 12px; box-shadow: none; }
+  .site-shell:has(.standings-with-watch) :deep(.contest-clock) { position: static; display: flex; align-items: center; gap: 10px; margin-right: 12px; padding: 4px 12px; box-shadow: none; }
+  .site-shell:has(.standings-with-watch):has(.contest-top-timer) :deep(.contest-clock) { display: none; }
 }
 .judge-banner { flex-shrink: 0; padding: 12px 16px; background: var(--color-surface); color: var(--color-ink); border-bottom: 2px solid var(--color-accent); font-size: .875rem; overflow-wrap: anywhere; }
 .site-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -146,16 +150,23 @@ useSubmissionWatch()
   .nav-links a, .create-menu summary { padding-inline: 10px; }
 }
 /* Contest pages: the contest title sits beside the wordmark and its menu becomes a tab row on the header line. */
-.site-header--contest { row-gap: 4px; padding-bottom: 0; }
+.site-header--contest { min-height: 0; row-gap: 4px; padding-bottom: 4px; border-bottom: 0; }
 .site-header--contest .contest-title { grid-column: 2; grid-row: 1; justify-self: start; max-width: 100%; }
 .site-header--contest .contest-title::before { content: ''; flex-shrink: 0; width: 1px; height: 24px; background: var(--color-line); }
 .site-header--contest .header-tools { grid-column: 3; grid-row: 1; }
-.site-header--contest .contest-menu { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; gap: 0; flex-wrap: nowrap; }
+#contest-bar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--color-line); }
+#contest-bar:has(.contest-top-timer) { position: sticky; top: 0; z-index: 15; background: var(--color-paper); }
+:global(html:has(.contest-top-timer)) { --contest-bar-height: 45px; scroll-padding-top: var(--contest-bar-height); }
+/* On small screens only the timer sticks. The menu keeps its full width and horizontal scrolling. */
+@media (max-width: 47.999rem) {
+  #contest-bar:has(.contest-top-timer) { display: contents; }
+  #contest-bar:has(.contest-top-timer) .contest-menu { margin-bottom: 0; }
+  #contest-bar :deep(.contest-top-timer) { position: sticky; top: 0; z-index: 15; background: var(--color-paper); border-bottom: 1px solid var(--color-line); }
+}
 @media (max-width: 59.999rem) {
   .site-header--contest .contest-title { grid-column: 1 / -1; grid-row: 2; }
   .site-header--contest .contest-title::before { display: none; }
   .site-header--contest .header-tools { grid-column: 2; }
-  .site-header--contest .contest-menu { grid-row: 3; }
 }
 .create-menu { font-size: .875rem; }
 .create-menu summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; list-style: none; color: var(--color-accent); }

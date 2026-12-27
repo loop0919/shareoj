@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const props = defineProps<{ id: string }>()
 const { data: contest } = useContest(() => props.id)
+const showTopTimer = useContestTimerSetting()
 // The clock starts after mounting so the server's time never meets the browser's at hydration.
 const now = ref<number>()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -30,20 +31,37 @@ const clock = computed(() => {
   const startsAt = new Date(contest.value.startsAt).getTime()
   const endsAt = new Date(contest.value.endsAt).getTime()
   if (now.value < startsAt) return { phase: 'scheduled', label: '開始まで', value: countdown(startsAt - now.value) }
-  if (now.value < endsAt) return { phase: 'running', label: '終了まで', value: countdown(endsAt - now.value) }
+  const remaining = endsAt - now.value
+  if (remaining > 0) return { phase: 'running', label: '終了まで', value: countdown(remaining), urgent: remaining <= 5 * 60_000 }
   return { phase: 'ended', ...jstClock(now.value) }
 })
+// Keep the end visible to someone who watched the countdown, without pinning a bar on past contests.
+const topPhase = computed<'running' | 'ended' | undefined>((previous) => {
+  if (!showTopTimer.value) return
+  if (clock.value?.phase === 'running') return 'running'
+  if (previous && clock.value?.phase === 'ended') return 'ended'
+})
+defineExpose({ topPhase })
 </script>
 <template>
-  <button v-if="clock" type="button" class="contest-clock" :data-phase="clock.phase" :aria-pressed="faded" :title="faded ? 'クリックで元の濃さに戻す' : 'クリックで薄くする'" @click="faded = !faded">
+  <button v-if="clock" type="button" class="contest-clock" :class="{ urgent: clock.urgent }" :data-phase="clock.phase" :aria-pressed="faded" :title="faded ? 'クリックで元の濃さに戻す' : 'クリックで薄くする'" @click="faded = !faded">
     <span class="contest-clock-label">{{ clock.label }}</span>
     <span class="contest-clock-value">{{ clock.value }}</span>
   </button>
+  <Teleport v-if="topPhase && clock" to="#contest-bar">
+    <div class="contest-top-timer" :class="{ urgent: clock.urgent }">
+      <template v-if="clock.phase === 'running'">残り <span class="contest-clock-value">{{ clock.value }}</span></template>
+      <strong v-else>コンテスト終了</strong>
+    </div>
+  </Teleport>
 </template>
 <style scoped>
 .contest-clock { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: grid; justify-items: end; padding: 8px 18px; border: 2px solid var(--color-accent); border-radius: 8px; background: var(--color-paper); box-shadow: 0 4px 12px #0002; color: var(--color-ink); font: inherit; line-height: 1.4; cursor: pointer; transition: opacity .15s; }
 .contest-clock[aria-pressed="true"] { opacity: .1; }
 .contest-clock-label { color: var(--color-muted); font-size: .8125rem; }
 .contest-clock-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.contest-clock[data-phase="running"] .contest-clock-value { color: var(--color-accent); }
+.contest-top-timer { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; color: var(--color-muted); font-size: .875rem; line-height: 1.4; white-space: nowrap; }
+.contest-top-timer strong { color: var(--color-ink); font-size: 1.125rem; }
+.contest-clock[data-phase="running"] .contest-clock-value, .contest-top-timer .contest-clock-value { color: var(--color-accent); }
+.contest-clock.urgent .contest-clock-value, .contest-top-timer.urgent .contest-clock-value { color: light-dark(#a24f05, #ffc071); }
 </style>
