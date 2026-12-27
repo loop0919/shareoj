@@ -69,12 +69,24 @@ test('display settings opt this browser into a sticky contest timer', { tag: '@A
   await expect(corner).toHaveText('終了まで0:04:00')
   await expect(top).toHaveText('残り 0:04:00')
   for (const timer of [top, corner]) await expect(timer.locator('.contest-clock-value')).toHaveCSS('color', 'rgb(255, 192, 113)')
-  for (const width of [1280, 320]) {
+  const menu = page.getByRole('navigation', { name: 'コンテストメニュー' })
+  for (const width of [1280, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 600 })
     await page.evaluate(() => window.scrollTo(0, 450))
+    await expect(page.locator('.site-header')).not.toBeInViewport()
+    await expect(menu).toBeInViewport({ ratio: 1 })
     await expect(top).toBeInViewport({ ratio: 1 })
-    expect((await top.boundingBox())!.y).toBeLessThan(2)
+    const timerBox = (await top.boundingBox())!
+    const menuBox = (await menu.boundingBox())!
+    expect(timerBox.y).toBeLessThan(2)
+    expect(menuBox.y).toBeLessThan(2)
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(timerBox.x)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    if (width < 768) {
+      await menu.evaluate(el => { el.scrollLeft = el.scrollWidth })
+      await expect(menu.getByRole('link', { name: 'コード実行' })).toBeInViewport({ ratio: 1 })
+      expect(await top.boundingBox()).toEqual(timerBox)
+    }
   }
   await page.clock.setFixedTime(new Date('2026-09-10T02:00:00Z'))
   await expect(top).toHaveText('コンテスト終了')
@@ -85,9 +97,11 @@ test('display settings opt this browser into a sticky contest timer', { tag: '@A
   await page.goto('/my/settings?tab=display')
   await toggle.uncheck()
   await page.clock.setFixedTime(new Date('2026-09-10T01:56:00Z'))
-  await page.goto(contest)
+  await page.goto(contest + '/A')
   await expect(corner).toHaveText('終了まで0:04:00')
   await expect(top).toHaveCount(0)
+  await page.evaluate(() => window.scrollTo(0, 450))
+  await expect(menu).not.toBeInViewport()
 })
 
 test('password users change their password; Google users are told why they cannot', async ({ page }) => {

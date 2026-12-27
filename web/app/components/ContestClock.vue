@@ -64,4 +64,11 @@ defineExpose({ topPhase })
 .contest-top-timer strong { color: var(--color-ink); font-size: 1.125rem; }
 .contest-clock[data-phase="running"] .contest-clock-value, .contest-top-timer .contest-clock-value { color: var(--color-accent); }
 .contest-clock.urgent .contest-clock-value, .contest-top-timer.urgent .contest-clock-value { color: light-dark(#a24f05, #ffc071); }
+/* The menu scrolls horizontally up to the divider. Keep the countdown in view. */
+@media (max-width: 47.999rem) {
+  .contest-top-timer { position: relative; gap: 4px; padding-inline-start: 8px; border-inline-start: 1px solid var(--color-line); font-size: .8125rem; }
+  .contest-top-timer::before { content: ''; position: absolute; inset: 0 100% 0 auto; margin-right: 1px; width: 12px; background: linear-gradient(to right, transparent, var(--color-paper)); pointer-events: none; }
+  .contest-top-timer .contest-clock-value { font-size: 1.125rem; }
+  .contest-top-timer strong { font-size: .875rem; }
+}
 </style>

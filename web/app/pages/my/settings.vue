@@ -29,7 +29,7 @@ const tab = computed<Tab>({
       <section v-else-if="tab === 'display'">
         <h2>コンテスト</h2>
         <InlineSwitch v-model="showTopTimer" describedby="top-timer-help">画面上部にも残り時間を表示する</InlineSwitch>
-        <p id="top-timer-help" class="muted">開催中はスクロールしても残り時間が画面上部に残ります。この設定はブラウザごとに保存されます。</p>
+        <p id="top-timer-help" class="muted">開催中はスクロールしてもメニューと残り時間が画面上部に残ります。この設定はブラウザごとに保存されます。</p>
       </section>
       <AccountSecurity v-else-if="tab === 'security'" />
       <BrowserNotificationSettings v-else-if="tab === 'notifications'" />
