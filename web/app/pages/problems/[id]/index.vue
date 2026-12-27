@@ -98,7 +98,5 @@ useSharePreview({ title: () => problem.value!.title, path: () => `/problems/${sh
 .problem-meta { flex: 1; padding-top: 8px; }
 .problem-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; }
 .tags-hint { font-size: .8125rem; }
-.problem-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; max-width: 100%; margin-left: auto; }
-.problem-actions :deep(.favorite-control) { margin: 0; max-width: 100%; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .problem-summary { flex-wrap: wrap; } .problem-meta { flex-basis: 100%; } }
 </style>

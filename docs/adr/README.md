@@ -72,3 +72,4 @@ Architecture Decision Record（ADR）は、採用した設計だけでなく、�
 | [0061](0061-list-favorite-problems.md) | Accepted | マイページに自分がお気に入りに追加した問題を表示する |
 | [0062](0062-communication-judge.md) | Accepted | 提出を2つ同時に起動する双方向コミュニケーションを加える |
 | [0063](0063-contest-countdown.md) | Accepted | コンテストの残り5分を色で知らせ、画面上部にも残り時間を表示できるようにする |
+| [0064](0064-contest-difficulty-votes.md) | Accepted | コンテストの問題に難易度を投票できるようにし、集計は終了後に公開する |

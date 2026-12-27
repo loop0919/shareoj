@@ -310,6 +310,30 @@ func (w *world) steps(sc *godog.ScenarioContext) []*regexp.Regexp {
 		return w.request("PUT", path+"/publication", owner, map[string]any{"version": p.Version, "publish": true}, 200, nil)
 	}
 
+	step(`^"([^"]+)" が問題 "([^"]+)" の難易度に (\d+) を投票する$`, func(owner, name string, level int) error {
+		return w.request("PUT", "/my/difficulty-votes/"+w.problems[name], owner, map[string]int{"difficulty": level}, 200, nil)
+	})
+	step(`^"([^"]+)" が問題 "([^"]+)" で確認できるのは自分の評価 (\d+) だけである$`, func(owner, name string, level int) error {
+		var vote problems.DifficultyVote
+		if err := w.request("GET", "/my/difficulty-votes/"+w.problems[name], owner, nil, 200, &vote); err != nil {
+			return err
+		}
+		if vote.Difficulty == nil || *vote.Difficulty != level || vote.Average != nil || vote.Count != 0 || !slices.Equal(vote.Distribution, make([]int64, 10)) {
+			return fmt.Errorf("%s の評価: %+v", owner, vote)
+		}
+		return nil
+	})
+	step(`^コンテストの問題 "([^"]+)" の難易度は (\d+) 票で平均 (\d+) である$`, func(name string, count int64, average int) error {
+		var p contests.ContestProblem
+		if err := w.request("GET", "/contests/"+w.contest+"/problems/"+w.problems[name], "", nil, 200, &p); err != nil {
+			return err
+		}
+		if p.DifficultyVoteCount != count || p.DifficultyAverage == nil || *p.DifficultyAverage != float64(average) {
+			return fmt.Errorf("難易度の票数 %d、平均 %v", p.DifficultyVoteCount, p.DifficultyAverage)
+		}
+		return nil
+	})
+
 	step(`^"([^"]+)" が問題 "([^"]+)" をお気に入り(に追加する|から外す)$`, func(owner, name, action string) error {
 		return w.request("PUT", "/my/favorites/"+w.problems[name], owner, map[string]bool{"favorited": action == "に追加する"}, 200, nil)
 	})

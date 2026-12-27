@@ -494,10 +494,14 @@ func (s *Store) Problem(ctx context.Context, id, pid, viewer string) (ContestPro
 	var editorial bool
 	var others []string
 	err := s.Pool.QueryRow(ctx, `SELECT cp.problem_id,cp.draft,u.handle,`+coSetters+`,writer.handle,c.ends_at,featured_reveal_at(d.id),COALESCE(statement_timestamp()<featured_reveal_at(d.id),false),
- (statement_timestamp()>=c.ends_at OR contest_problem_access(c.id,cp.problem_id,$3)),(SELECT count(*) FROM problem_favorites f WHERE f.problem_id=cp.problem_id)
+ (statement_timestamp()>=c.ends_at OR contest_problem_access(c.id,cp.problem_id,$3)),(SELECT count(*) FROM problem_favorites f WHERE f.problem_id=cp.problem_id),
+ CASE WHEN statement_timestamp()>=c.ends_at THEN (SELECT avg(difficulty)::float8 FROM problem_difficulty_votes WHERE problem_id=d.id) END,
+ CASE WHEN statement_timestamp()>=c.ends_at THEN (SELECT count(*) FROM problem_difficulty_votes WHERE problem_id=d.id) ELSE 0 END,
+ CASE WHEN statement_timestamp()>=c.ends_at THEN ARRAY(SELECT (SELECT count(*) FROM problem_difficulty_votes WHERE problem_id=d.id AND difficulty=level) FROM generate_series(1,10) level ORDER BY level) END
  FROM contest_problems cp JOIN contests c ON c.id=cp.contest_id JOIN problem_drafts d ON d.id=cp.problem_id JOIN user_profiles u ON u.owner_id=c.owner_id
  JOIN user_profiles writer ON writer.owner_id=d.owner_id
- WHERE c.id=$1 AND cp.problem_id=$2 AND (statement_timestamp()>=c.starts_at OR contest_problem_access(c.id,cp.problem_id,$3))`, id, pid, viewer).Scan(&p.ID, &raw, &p.Author, &others, &p.ProblemAuthor, &p.PublishedAt, &p.EditorialRevealAt, &p.EditorialHidden, &editorial, &p.FavoriteCount)
+ WHERE c.id=$1 AND cp.problem_id=$2 AND (statement_timestamp()>=c.starts_at OR contest_problem_access(c.id,cp.problem_id,$3))`, id, pid, viewer).Scan(&p.ID, &raw, &p.Author, &others, &p.ProblemAuthor, &p.PublishedAt, &p.EditorialRevealAt, &p.EditorialHidden, &editorial, &p.FavoriteCount,
+		&p.DifficultyAverage, &p.DifficultyVoteCount, &p.DifficultyDistribution)
 	if err != nil {
 		return p, err
 	}

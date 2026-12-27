@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { shortId } from '~~/shared/utils/short-id'
-const props = defineProps<{ problemId: string, average: number | null, count: number, distribution: number[] }>()
+const props = defineProps<{ problemId: string, average: number | null, count: number, distribution?: number[], contestPath?: string, hideResults?: boolean }>()
 const emit = defineEmits<{ updated: [average: number | null, count: number] }>()
 const dialog = ref<HTMLDialogElement>()
 const selectionKey = ref(0)
@@ -11,11 +11,18 @@ function open() {
   selected.value = voted.value
   message.value = ''
   dialog.value?.showModal()
+  if (!ready.value && !loading.value && !error.value) void load()
 }
 const { user } = useAccount()
 const average = ref(props.average)
 const count = ref(props.count)
-const distribution = ref(props.distribution)
+const distribution = ref(props.distribution ?? [])
+// The contest page fetches the public totals again when the contest ends.
+watch(() => props.distribution, value => {
+  average.value = props.average
+  count.value = props.count
+  distribution.value = value ?? []
+})
 const largestCount = computed(() => Math.max(1, ...distribution.value))
 const selected = ref<number | null>(null)
 const voted = ref<number | null>(null)
@@ -30,8 +37,9 @@ async function load() {
   error.value = ''; message.value = ''
   selected.value = null; voted.value = null
   average.value = props.average; count.value = props.count
-  distribution.value = props.distribution
-  if (!user.value) { loading.value = false; return }
+  distribution.value = props.distribution ?? []
+  // Avoid an extra request per contestant when everyone opens the problem at the start.
+  if (!user.value || (props.contestPath && !dialog.value?.open)) { loading.value = false; return }
   loading.value = true
   try {
     const result = await $fetch(`/api/my/difficulty-votes/${props.problemId}`)
@@ -80,8 +88,9 @@ onBeforeUnmount(() => { requestVersion++ })
           <button type="button" class="editor-button close-button" aria-label="閉じる" :disabled="loading" @click="dialog?.close()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
         </header>
         <p class="muted">難易度を1〜10段階で評価できます。投票はあとから変更・取り消しできます。</p>
-        <p>難易度（投票） <strong>{{ average === null ? '未投票' : `Lv.${average.toFixed(1)}` }}</strong> <span class="muted">（{{ count }}票）</span></p>
-        <details ref="distributionDetails" class="vote-distribution">
+        <p v-if="hideResults" class="muted">投票の平均・票数・分布はコンテスト終了後に公開されます。</p>
+        <p v-else>難易度（投票） <strong>{{ average === null ? '未投票' : `Lv.${average.toFixed(1)}` }}</strong> <span class="muted">（{{ count }}票）</span></p>
+        <details v-if="!hideResults" ref="distributionDetails" class="vote-distribution">
           <summary>投票の分布</summary>
           <section aria-label="難易度の投票分布">
           <p v-if="count === 0" class="muted">まだ投票はありません。</p>
@@ -105,7 +114,7 @@ onBeforeUnmount(() => { requestVersion++ })
             <button class="editor-button primary" :disabled="loading || !ready || selected === null || selected === voted" @click="save()">{{ voted === null ? '投票する' : '投票を変更' }}</button>
           </footer>
         </template>
-        <NuxtLink v-else :to="{ path: '/login', query: { next: `/problems/${shortId(problemId)}` } }">ログインして難易度を投票</NuxtLink>
+        <NuxtLink v-else :to="{ path: '/login', query: { next: contestPath ?? `/problems/${shortId(problemId)}` } }">ログインして難易度を投票</NuxtLink>
       </dialog>
     </Teleport>
   </div>

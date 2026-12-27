@@ -179,7 +179,8 @@ code { font-family: var(--font-code); }
 /* Shared problem and contest document layout. */
 .problem-body { max-width: 52rem; padding-block: 32px 64px; }
 .problem-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-bottom: 12px; }
-.problem-summary > .favorite-control { margin: 0 0 0 auto; }
+.problem-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; max-width: 100%; margin-left: auto; }
+.problem-summary .problem-actions .favorite-control { margin: 0; max-width: 100%; overflow-wrap: anywhere; }
 .problem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
 .problem-meta p { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; overflow-wrap: anywhere; min-width: 0; }
 /* Titles match the profile name rather than the page-wide heading size. */
