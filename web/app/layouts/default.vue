@@ -154,9 +154,12 @@ useSubmissionWatch()
 .site-header--contest .contest-title { grid-column: 2; grid-row: 1; justify-self: start; max-width: 100%; }
 .site-header--contest .contest-title::before { content: ''; flex-shrink: 0; width: 1px; height: 24px; background: var(--color-line); }
 .site-header--contest .header-tools { grid-column: 3; grid-row: 1; }
-#contest-bar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--color-line); }
-#contest-bar:has(.contest-top-timer) { position: sticky; top: 0; z-index: 15; background: var(--color-paper); }
-:global(html:has(.contest-top-timer)) { --contest-bar-height: 45px; scroll-padding-top: var(--contest-bar-height); }
+:global(html:has(#contest-bar)) { --contest-bar-height: 45px; scroll-padding-top: var(--contest-bar-height); }
+#contest-bar {
+  position: sticky; top: 0; z-index: 15; min-height: var(--contest-bar-height);
+  display: flex; justify-content: space-between; align-items: center;
+  background: var(--color-paper); border-bottom: 1px solid var(--color-line);
+}
 @media (max-width: 47.999rem) {
   /* Leave room for the last link to clear the fade beside the timer. */
   #contest-bar:has(.contest-top-timer) .contest-menu::after { content: ''; flex: 0 0 12px; }

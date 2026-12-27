@@ -101,7 +101,10 @@ test('display settings opt this browser into a sticky contest timer', { tag: '@A
   await expect(corner).toHaveText('終了まで0:04:00')
   await expect(top).toHaveCount(0)
   await page.evaluate(() => window.scrollTo(0, 450))
-  await expect(menu).not.toBeInViewport()
+  await expect(menu).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.site-header')).not.toBeInViewport()
+  await menu.getByRole('link', { name: '順位表' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('公式順位表')
 })
 
 test('password users change their password; Google users are told why they cannot', async ({ page }) => {
