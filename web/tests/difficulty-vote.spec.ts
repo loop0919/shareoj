@@ -1,4 +1,77 @@
 import { expect, test } from './fixtures/account'
+import { shortId } from '../shared/utils/short-id'
+
+const contestId = '88888888-8888-4888-8888-888888888888'
+const problemId = '11111111-1111-4111-8111-111111111111'
+const contestPath = `/contests/${shortId(contestId)}/A`
+const totals = { difficultyAverage: 6, difficultyVoteCount: 2, difficultyDistribution: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0] }
+
+test('contest voting shows only my vote until the contest ends', { tag: '@ADR-0064' }, async ({ page }) => {
+  let difficulty: number | null = null
+  const methods: string[] = []
+  await page.route('**/api/my/favorites/*', route => route.fulfill({ json: { favorited: false, favoriteCount: 0 } }))
+  await page.route(`**/api/my/difficulty-votes/${problemId}`, route => {
+    const method = route.request().method()
+    methods.push(method)
+    if (method === 'PUT') difficulty = route.request().postDataJSON().difficulty
+    if (method === 'DELETE') difficulty = null
+    // Even a stale response with totals must not show through during the contest.
+    return route.fulfill({ json: { difficulty, ...totals } })
+  })
+  await page.goto(contestPath, { waitUntil: 'networkidle' })
+  const trigger = page.getByRole('button', { name: '難易度評価' })
+  const panel = page.getByRole('dialog', { name: '難易度評価' })
+  const select = panel.getByLabel('あなたの評価')
+  expect(methods).toEqual([])
+  await trigger.click()
+  await expect(select).toBeEnabled()
+  await expect(panel).toContainText('コンテスト終了後に公開')
+  await expect(panel).not.toContainText('Lv.6.0')
+  await expect(panel).not.toContainText('2票')
+  await expect(panel.locator('details')).toHaveCount(0)
+  await select.click()
+  await page.getByRole('option', { name: 'Lv.4', exact: true }).click()
+  await panel.getByRole('button', { name: '投票する' }).click()
+  await expect(panel).not.toBeVisible()
+  await expect(page.locator('.problem-meta')).not.toContainText('難易度（投票）')
+  await page.reload()
+  await expect(page.getByRole('button', { name: /お気に入り/ })).toBeEnabled()
+  await trigger.click()
+  await expect(select).toContainText('Lv.4')
+  await select.click()
+  await page.getByRole('option', { name: 'Lv.5', exact: true }).click()
+  await panel.getByRole('button', { name: '投票を変更' }).click()
+  await trigger.click()
+  await expect(select).toContainText('Lv.5')
+  await panel.getByRole('button', { name: '投票を取り消す' }).click()
+  await expect(panel).not.toBeVisible()
+  expect(methods).toEqual(['GET', 'PUT', 'GET', 'PUT', 'DELETE'])
+})
+
+test('a guest returns to the contest after login and sees totals only after the end', { tag: '@ADR-0064' }, async ({ page }) => {
+  await page.clock.install()
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }))
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto(contestPath, { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: '難易度評価' }).click()
+  const panel = page.getByRole('dialog', { name: '難易度評価' })
+  const href = await panel.getByRole('link', { name: 'ログインして難易度を投票' }).getAttribute('href')
+  expect(new URL(href!, page.url()).searchParams.get('next')).toBe(contestPath)
+  await expect(panel.locator('details')).toHaveCount(0)
+  await expect(panel.getByRole('combobox')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.route(`**/api/contests/${contestId}**`, async route => {
+    const response = await route.fetch()
+    const update = route.request().url().includes('/problems/') ? totals : { status: 'ended' }
+    return route.fulfill({ json: { ...await response.json(), ...update } })
+  })
+  await page.clock.fastForward(61_000)
+  await expect(page.locator('.problem-meta')).toContainText('Lv.6.0')
+  await expect(panel).toContainText('（2票）')
+  await panel.getByText('投票の分布', { exact: true }).click()
+  await expect(panel.getByRole('listitem').nth(3)).toContainText('1票')
+  await expect(panel.getByRole('listitem').nth(7)).toContainText('1票')
+})
 
 test('difficulty voting supports reload, changes, failed saves, and withdrawal', async ({ page }) => {
   let difficulty: number | null = null

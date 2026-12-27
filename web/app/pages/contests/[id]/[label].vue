@@ -17,6 +17,11 @@ if (error.value || !problem.value || !contest.value) throw createError({ statusC
 // The editorial has no tab; 解説 links to it (ADR 0034).
 const showingEditorial = computed(() => route.query.view === 'editorial')
 const problemPath = contestProblemPath(id, index)
+function updateVote(average: number | null, count: number) {
+  if (!problem.value || contest.value?.status !== 'ended') return
+  problem.value.difficultyAverage = average
+  problem.value.difficultyVoteCount = count
+}
 const title = computed(() => contestProblemTitle(index, problem.value!.title))
 // Staff test the problems at any time; others submit once registered, or as practice after the end. Former staff are
 // neither, so they see no form until the end (ADR 0022).
@@ -40,7 +45,24 @@ useSharePreview({ title: () => title.value, path: problemPath, description: () =
 <template>
   <div v-if="problem && contest" class="problem-page">
     <div class="breadcrumb-row"><nav class="breadcrumb" aria-label="パンくずリスト"><NuxtLink :to="`/contests/${shortId(id)}`">{{ contest.title }}</NuxtLink><span aria-hidden="true">/</span><NuxtLink v-if="showingEditorial" :to="`/contests/${shortId(id)}?view=editorials`">解説</NuxtLink><NuxtLink v-else :to="`/contests/${shortId(id)}?view=problems`">問題</NuxtLink><span aria-hidden="true">/</span><span>{{ title }}</span></nav><TweetButton v-if="contest.status !== 'scheduled'" :title="title" :url="problemPath" /></div>
-    <header class="problem-header"><p v-if="showingEditorial" class="eyebrow editorial-eyebrow">解説</p><h1><ContestProblemTitle :index="index" :title="problem.title" /></h1><div class="problem-summary"><div class="problem-meta muted"><ProblemCredits :author="problem.problemAuthor" :testers="problem.testers" /><p v-if="!problem.scoring">配点 {{ contest.problems.find(p => p.id === problem!.id)?.points }} 点</p></div><ProblemFavorite :problem-id="problem.id" :count="problem.favoriteCount" :next="problemPath" /></div><dl class="limits"><div><dt>実行時間制限</dt><dd>{{ Number(problem.timeLimitMs) / 1000 }} 秒</dd></div><div><dt>メモリ制限</dt><dd>{{ problem.memoryLimitMb }} MiB</dd></div></dl><ProblemScoring v-if="problem.scoring" :scoring="problem.scoring" /></header>
+    <header class="problem-header">
+      <p v-if="showingEditorial" class="eyebrow editorial-eyebrow">解説</p>
+      <h1><ContestProblemTitle :index="index" :title="problem.title" /></h1>
+      <div class="problem-summary">
+        <div class="problem-meta muted">
+          <ProblemCredits :author="problem.problemAuthor" :testers="problem.testers" />
+          <p v-if="!problem.scoring">配点 {{ contest.problems.find(p => p.id === problem!.id)?.points }} 点</p>
+          <p v-if="contest.status === 'ended'">難易度（投票） <strong>{{ problem.difficultyAverage == null ? '未投票' : `Lv.${problem.difficultyAverage.toFixed(1)}` }}</strong> <span>（{{ problem.difficultyVoteCount ?? 0 }}票）</span></p>
+        </div>
+        <div class="problem-actions">
+          <ProblemFavorite :problem-id="problem.id" :count="problem.favoriteCount" :next="problemPath" />
+          <ProblemDifficultyVote :problem-id="problem.id" :contest-path="problemPath" :hide-results="contest.status !== 'ended'"
+            :average="problem.difficultyAverage ?? null" :count="problem.difficultyVoteCount ?? 0" :distribution="problem.difficultyDistribution" @updated="updateVote" />
+        </div>
+      </div>
+      <dl class="limits"><div><dt>実行時間制限</dt><dd>{{ Number(problem.timeLimitMs) / 1000 }} 秒</dd></div><div><dt>メモリ制限</dt><dd>{{ problem.memoryLimitMb }} MiB</dd></div></dl>
+      <ProblemScoring v-if="problem.scoring" :scoring="problem.scoring" />
+    </header>
     <article class="problem-body">
       <template v-if="showingEditorial"><ProblemMarkdown v-if="problem.editorial" :source="problem.editorial" :editorial="problem.id" /><p v-else class="muted">解説は終了後に公開されます。終了後も表示されない場合は未登録です。</p><UserEditorials v-if="contest.status === 'ended'" :problem-id="problem.id" /></template>
       <template v-else><ProblemMarkdown :source="problem.markdown" /><ProblemJudgeNotes :problem="problem" brief /><ContestParticipation :contest="contest" @joined="value => contest = value" /><SubmissionForm v-if="canSubmit" :has-samples="problem.hasSamples" :problem-id="problem.id" :contest-id="contest.id" :team="team" /></template>

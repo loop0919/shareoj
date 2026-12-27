@@ -460,7 +460,7 @@ useSharePreview({ enabled: () => !!contest.value, type: 'website', title: () => 
 .standings-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; margin-bottom: 8px; }
 .standings-filters a { font-size: .8125rem; }
 .standings-with-watch { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) clamp(16rem, 23vw, 22rem); align-items: start; }
-.standings-with-watch aside { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow: auto; border: 1px solid var(--color-line); border-radius: 6px; }
+.standings-with-watch aside { position: sticky; top: calc(12px + var(--contest-bar-height, 0px)); max-height: calc(100dvh - 24px - var(--contest-bar-height, 0px)); overflow: auto; border: 1px solid var(--color-line); border-radius: 6px; }
 .contest-section:has(.standings-with-watch) { padding-top: 16px; }
 .contest-section:has(.standings-with-watch) .contest-section-heading { margin-bottom: 0; }
 @media (max-width: 63.999rem) {

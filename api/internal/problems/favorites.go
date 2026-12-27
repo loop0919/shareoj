@@ -27,21 +27,21 @@ type FavoriteContest struct {
 	Position int    `json:"position"`
 }
 
-// Use the same access check for the list and the button. A contest supplies the
+// Favorites and difficulty votes use the same access check. A contest supplies the
 // snapshot and link only while the problem has no public page. $1 is the viewer.
-const favoriteContestJoin = `
+const visibleContestJoin = `
  LEFT JOIN contest_problems cp ON cp.problem_id=d.id AND d.published_draft IS NULL
  LEFT JOIN contests c ON c.id=cp.contest_id AND c.hidden_at IS NULL
   AND (statement_timestamp()>=c.starts_at OR contest_problem_access(c.id,cp.problem_id,$1))`
 
-const favoriteVisible = `(d.published_draft IS NOT NULL OR c.id IS NOT NULL)`
+const visibleProblem = `(d.published_draft IS NOT NULL OR c.id IS NOT NULL)`
 
 func (s *Store) Favorites(ctx context.Context, owner string, offset, limit int) ([]FavoriteProblem, error) {
 	rows, err := s.pool.Query(ctx, `SELECT d.id,COALESCE(d.published_draft,cp.draft)->>'title',u.handle,
  (d.published_draft->>'difficulty')::integer,d.published_draft IS NOT NULL AND `+ownSolved("$1")+`,
  c.id,c.title,cp.position
- FROM problem_favorites f JOIN problem_drafts d ON d.id=f.problem_id JOIN user_profiles u ON u.owner_id=d.owner_id`+favoriteContestJoin+`
- WHERE f.owner_id=$1 AND `+favoriteVisible+`
+ FROM problem_favorites f JOIN problem_drafts d ON d.id=f.problem_id JOIN user_profiles u ON u.owner_id=d.owner_id`+visibleContestJoin+`
+ WHERE f.owner_id=$1 AND `+visibleProblem+`
  ORDER BY COALESCE(d.published_at,c.starts_at) DESC,d.id DESC OFFSET $2 LIMIT $3`, owner, offset, limit)
 	if err != nil {
 		return nil, err
@@ -70,8 +70,8 @@ func (s *Store) Favorite(ctx context.Context, owner, id string, value *bool) (Fa
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var found string
-	err = tx.QueryRow(ctx, `SELECT d.id FROM problem_drafts d`+favoriteContestJoin+`
- WHERE d.id=$2 AND `+favoriteVisible+` FOR SHARE OF d`, owner, id).Scan(&found)
+	err = tx.QueryRow(ctx, `SELECT d.id FROM problem_drafts d`+visibleContestJoin+`
+ WHERE d.id=$2 AND `+visibleProblem+` FOR SHARE OF d`, owner, id).Scan(&found)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, ErrNotFound
 	}

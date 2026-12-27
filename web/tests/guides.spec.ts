@@ -158,7 +158,8 @@ test('each guide names its reader above the title and in the lists', async ({ pa
 test('the contest guides split joining from ranking', async ({ page }) => {
   await page.goto('/docs/contest-participation')
   const joining = page.locator('article .markdown-body')
-  for (const id of ['join', 'team', 'onsite', 'clarifications', 'my-submissions']) await expect(joining.locator(`#${id}`)).toHaveCount(1)
+  for (const id of ['join', 'timer', 'team', 'onsite', 'clarifications', 'my-submissions']) await expect(joining.locator(`#${id}`)).toHaveCount(1)
+  await expect(joining.getByRole('link', { name: '表示設定' })).toHaveAttribute('href', '/my/settings?tab=display')
   await expect(joining.locator('img[src="/images/docs/contest-join.png"]')).toHaveCount(1)
   await expect(joining.locator('#penalty')).toHaveCount(0)
   await expect(joining).toContainText('チームメイトには表示しません')

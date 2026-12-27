@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { contestDate, contestStatus } from '~~/shared/types/contest'
 import { shortId } from '~~/shared/utils/short-id'
-const props = defineProps<{ id: string }>()
+const props = defineProps<{ id: string, timerPhase?: 'running' | 'ended' }>()
 const { data: contest } = useContest(() => props.id)
+// The countdown can cross a boundary before the next poll updates the badge.
+const status = computed(() => props.timerPhase ?? contest.value?.status)
 // A same-day end shows only its time: 2026/09/13 18:58 〜 19:00.
 const period = computed(() => {
   if (!contest.value) return null
@@ -15,7 +17,7 @@ const period = computed(() => {
 <template>
   <div v-if="contest && period" class="contest-header-title">
     <NuxtLink class="contest-header-name" :to="`/contests/${shortId(contest.id)}`"><span>{{ contest.title }}</span></NuxtLink>
-    <span class="contest-header-status" :data-status="contest.status">{{ contestStatus[contest.status] }}</span>
+    <span v-if="status" class="contest-header-status" :data-status="status">{{ contestStatus[status] }}</span>
     <span class="contest-header-period"><time :datetime="contest.startsAt">{{ period.start }}</time> 〜 <time :datetime="contest.endsAt">{{ period.end }}</time></span>
   </div>
 </template>
